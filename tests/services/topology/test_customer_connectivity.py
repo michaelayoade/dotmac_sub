@@ -202,3 +202,19 @@ def test_search_includes_healthy_assets(db_session):
             choice.name == term
             for choice in search_scopes(db_session, scope=scope, query=term)
         )
+
+
+def test_search_can_return_full_active_inventory(db_session):
+    db_session.add_all(
+        [PopSite(name=f"Selector BTS {index:02}", is_active=True) for index in range(30)]
+        + [PopSite(name="Selector BTS inactive", is_active=False)]
+    )
+    db_session.flush()
+
+    choices = search_scopes(
+        db_session, scope=ConnectivityScope.basestation, query="Selector BTS", limit=None
+    )
+
+    assert len(choices) == 30
+    assert choices[0].name == "Selector BTS 00"
+    assert choices[-1].name == "Selector BTS 29"

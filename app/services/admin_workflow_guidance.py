@@ -555,7 +555,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Review debounced classifier incidents, then inspect live candidates and affected customers without running the whole fleet diagnosis on every page load.",
         ("/admin/network/detected-outages",),
         "Review the persisted suspected, confirmed, and clearing incidents first. Use Previous and Next to inspect the 50-row pages; the number beside the heading describes the current page.",
-        "In Customer Connectivity, search for any active BTS, cabinet, or node, including healthy equipment. Select it to see all mapped customers, then filter to those without a live session or without an open service-down ticket. The list pages 50 customers at a time.",
+        "In Customer Connectivity, choose a BTS, cabinet, or node from its full active inventory list, including healthy equipment. Narrow the list by name when useful, then select equipment to see all mapped customers. Filter to those without a live session or without an open service-down ticket. The list pages 50 customers at a time.",
         "Open the live network diagnosis when needed. It classifies current node health and shows raw, un-debounced candidates separately from persisted incidents. If the live request fails, keep using the incident list and retry the live view.",
         "Select Diagnose on a candidate to inspect one domain. Page through customers 50 at a time, and on an OLT choose Load branch alerts to inspect one PON at a time.",
         "For a confirmed or clearing incident, authorized staff can open Notify to preview the affected audience and policy before confirming a send. The preview does not dispatch a notification.",

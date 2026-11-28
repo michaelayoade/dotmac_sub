@@ -116,8 +116,9 @@ verdicts page 50 at a time; OLT branch inference is requested separately, one
 PON per request. A monitoring fault calls for checking the monitoring path,
 while Notify remains an authorized preview before a confirmed send.
 
-Customer Connectivity is an independent, read-only view on the same page. Search
-for any active BTS, cabinet, or node, including healthy equipment, then filter
+Customer Connectivity is an independent, read-only view on the same page. Choose
+a BTS, cabinet, or node from its full active inventory list, including healthy
+equipment. Narrow the list by name when useful, then filter
 its mapped customers to all, those without a fresh live session, or those
 without an open service-down ticket. The customer list pages 50 at a time and
 shows medium, available signal, and a linked ticket when the operator has

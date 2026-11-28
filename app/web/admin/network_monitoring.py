@@ -857,7 +857,7 @@ def _detected_outages_connectivity_context(
     can_view_tickets = can(request, "support:ticket:read")
     if not can_view_tickets and selected_filter == ConnectivityFilter.no_ticket:
         selected_filter = ConnectivityFilter.all
-    choices = search_scopes(db, scope=selected_scope, query=q, limit=25)
+    choices = search_scopes(db, scope=selected_scope, query=q, limit=None)
     detail = (
         customer_connectivity(
             db,

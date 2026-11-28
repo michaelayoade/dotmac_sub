@@ -745,7 +745,7 @@ class ConnectivityPage:
 
 
 def search_scopes(
-    db: Session, *, scope: ConnectivityScope, query: str, limit: int = 25
+    db: Session, *, scope: ConnectivityScope, query: str, limit: int | None = 25
 ) -> tuple[ScopeChoice, ...]:
     """Find active assets, including healthy ones, without a live fleet sweep."""
     if scope == ConnectivityScope.basestation:
@@ -764,7 +764,9 @@ def search_scopes(
     term = query.strip()
     if term:
         statement = statement.where(name_column.ilike(f"%{term}%"))
-    statement = statement.order_by(name_column, id_column).limit(limit)
+    statement = statement.order_by(name_column, id_column)
+    if limit is not None:
+        statement = statement.limit(limit)
     return tuple(ScopeChoice(id=row.id, name=row.name) for row in db.execute(statement))
 
 
