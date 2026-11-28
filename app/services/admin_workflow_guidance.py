@@ -1938,20 +1938,21 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             0,
             permission="monitoring:read",
         ),
-        _action("load-live", "Load live diagnosis", 1, permission="monitoring:read"),
         _action(
             "review-customer-connectivity",
             "Review customer connectivity",
+            1,
             2,
             permission="monitoring:read",
         ),
+        _action("load-live", "Load live diagnosis", 3, permission="monitoring:read"),
         _action(
-            "diagnose-domain", "Diagnose a domain", 3, permission="monitoring:read"
+            "diagnose-domain", "Diagnose a domain", 4, permission="monitoring:read"
         ),
         _action(
             "preview-notification",
             "Preview an outage notification",
-            4,
+            5,
             permission="monitoring:outage_notify:send",
         ),
     ),
