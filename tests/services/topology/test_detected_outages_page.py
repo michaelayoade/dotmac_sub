@@ -222,6 +222,40 @@ def test_connectivity_context_does_not_read_tickets_without_permission(
     assert calls[0]["status_filter"] == projection.ConnectivityFilter.all
 
 
+def test_24_hour_context_does_not_load_equipment_or_restricted_tickets(
+    db_session, monkeypatch
+):
+    from app.services.topology import outage_console as projection
+    from app.web.admin import network_monitoring
+
+    monkeypatch.setattr(network_monitoring, "can", lambda *args: False)
+
+    def unexpected_choices(*args, **kwargs):
+        raise AssertionError("global view must skip the equipment selector query")
+
+    monkeypatch.setattr(projection, "search_scopes", unexpected_choices)
+    calls = []
+
+    def duration(db, **kwargs):
+        calls.append(kwargs)
+        return projection.ConnectivityDurationPage(rows=(), page=1, has_next=False)
+
+    monkeypatch.setattr(projection, "customer_connectivity_24h", duration)
+    context = network_monitoring._detected_outages_connectivity_context(
+        request=_request(),
+        db=db_session,
+        scope="node",
+        q="",
+        scope_id=None,
+        status_filter="all",
+        customer_page=1,
+        connectivity_view="over_24h",
+    )
+    assert context["choices"] == ()
+    assert context["duration"].rows == ()
+    assert calls[0]["include_tickets"] is False
+
+
 def test_branch_fragment_loads_one_pon_page(db_session, monkeypatch):
     from app.services.topology import outage_console
     from app.web.admin import network_monitoring

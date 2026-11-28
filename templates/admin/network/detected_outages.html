@@ -76,11 +76,21 @@
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <h2 class="font-semibold text-slate-900 dark:text-white">Customer Connectivity</h2>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Find every mapped customer under a BTS, cabinet, or node, regardless of equipment health.</p>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Review customers by equipment or find those without a live session for 24+ hours, regardless of equipment health.</p>
             </div>
             {% if detail %}<span class="text-xs text-slate-500 dark:text-slate-400">Equipment: {{ detail.equipment_status or 'status unavailable' }}</span>{% endif %}
         </div>
 
+        <nav aria-label="Customer connectivity views" class="mt-4 flex gap-4 border-b border-slate-200 text-sm dark:border-slate-700">
+            <a href="/admin/network/detected-outages?scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}#detected-outages-connectivity"
+               {% if connectivity_view.value == 'equipment' %}aria-current="page"{% endif %}
+               class="border-b-2 px-1 pb-2 font-medium {{ 'border-sky-600 text-sky-700 dark:text-sky-300' if connectivity_view.value == 'equipment' else 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-300' }}">By equipment</a>
+            <a href="/admin/network/detected-outages?connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}#detected-outages-connectivity"
+               {% if connectivity_view.value == 'over_24h' %}aria-current="page"{% endif %}
+               class="border-b-2 px-1 pb-2 font-medium {{ 'border-sky-600 text-sky-700 dark:text-sky-300' if connectivity_view.value == 'over_24h' else 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-300' }}">No live session 24h+</a>
+        </nav>
+
+        {% if connectivity_view.value == 'equipment' %}
         <form method="get" action="/admin/network/detected-outages"
               class="mt-4 flex flex-wrap items-end gap-3">
             <label class="text-xs font-medium text-slate-600 dark:text-slate-300">Equipment type
@@ -93,22 +103,31 @@
             <label class="text-xs font-medium text-slate-600 dark:text-slate-300">Search equipment
                 <input name="q" value="{{ q }}" placeholder="Name" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900">
             </label>
-            <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Find</button>
+            <button type="submit" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:border-sky-400 dark:border-slate-600 dark:text-slate-200">Update list</button>
         </form>
 
-        <div class="mt-3 flex flex-wrap gap-2" aria-label="Matching equipment">
-            {% for choice in choices %}
-            <a href="/admin/network/detected-outages?scope={{ scope.value }}&scope_id={{ choice.id }}&q={{ q | urlencode }}#detected-outages-connectivity"
-               class="rounded-full border px-3 py-1 text-xs {% if scope_id == choice.id %}border-sky-500 bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200{% else %}border-slate-200 text-slate-600 hover:border-sky-400 dark:border-slate-700 dark:text-slate-300{% endif %}">{{ choice.name }}</a>
-            {% else %}
-            <span class="text-sm text-slate-500">No matching equipment.</span>
-            {% endfor %}
-        </div>
-        {% if choices | length == 25 %}<p class="mt-2 text-xs text-slate-500">Showing the first 25 matches. Search by name to narrow the list.</p>{% endif %}
+        <form method="get" action="/admin/network/detected-outages"
+              class="mt-3 flex flex-wrap items-end gap-3">
+            <input type="hidden" name="scope" value="{{ scope.value }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <label class="min-w-0 flex-1 text-xs font-medium text-slate-600 dark:text-slate-300">Select {{ 'BTS' if scope.value == 'basestation' else 'cabinet' if scope.value == 'cabinet' else 'node' }}
+                <select name="scope_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" {% if not choices %}disabled{% endif %}>
+                    <option value="" {% if not scope_id %}selected{% endif %} disabled>Choose equipment</option>
+                    {% for choice in choices %}
+                    <option value="{{ choice.id }}" {% if scope_id == choice.id %}selected{% endif %}>{{ choice.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700" {% if not choices %}disabled{% endif %}>Show customers</button>
+        </form>
+        {% if not choices %}<p class="mt-2 text-sm text-slate-500">No matching active equipment.</p>{% endif %}
+        {% endif %}
 
-        {% if scope_id and not detail %}<p role="status" class="mt-4 text-sm text-amber-700 dark:text-amber-300">Equipment not found or inactive.</p>{% endif %}
-        {% if detail %}
+        {% if connectivity_view.value == 'equipment' and scope_id and not detail %}<p role="status" class="mt-4 text-sm text-amber-700 dark:text-amber-300">Equipment not found or inactive.</p>{% endif %}
+        {% if detail or duration %}
+        {% set rows = detail.rows if detail else duration.rows %}
         <div class="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+            {% if detail %}
             <h3 class="font-medium text-slate-900 dark:text-white">{{ detail.scope_name }} customers</h3>
             <div class="mt-2 flex flex-wrap gap-4 text-sm text-slate-600 dark:text-slate-300">
                 <span><strong class="text-slate-900 dark:text-white">{{ detail.total_customers }}</strong> mapped</span>
@@ -124,17 +143,22 @@
                 {% endif %}
                 {% endfor %}
             </nav>
+            {% else %}
+            <h3 class="font-medium text-slate-900 dark:text-white">Customers without a live session for 24+ hours</h3>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Across active subscriptions, regardless of equipment health. A confirmed outage uses its recorded start; otherwise the last disconnect is an estimate. No live session alone does not prove a provider outage. Customers with an unknown start are excluded.</p>
+            {% endif %}
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        <tr><th class="pb-2 pr-3">Customer</th><th class="pb-2 pr-3">Connection</th><th class="pb-2 pr-3">Downtime start</th><th class="pb-2 pr-3">Down for</th><th class="pb-2 pr-3">Medium</th><th class="pb-2 pr-3">Latest signal</th><th class="pb-2">Service ticket</th></tr>
+                        <tr><th class="pb-2 pr-3">Customer</th>{% if duration %}<th class="pb-2 pr-3">BTS</th>{% endif %}<th class="pb-2 pr-3">Connection</th><th class="pb-2 pr-3">Downtime start</th><th class="pb-2 pr-3">Down for</th><th class="pb-2 pr-3">Medium</th><th class="pb-2 pr-3">Latest signal</th><th class="pb-2">Service ticket</th></tr>
                     </thead>
                     <tbody>
-                        {% for c in detail.rows %}
+                        {% for c in rows %}
                         <tr class="border-t border-slate-100 dark:border-slate-700">
                             <td class="py-2 pr-3 font-medium text-slate-900 dark:text-white">
                                 {% if can(request, 'subscription:read') %}<a href="/admin/catalog/subscriptions/{{ c.subscription_id }}" class="text-sky-700 hover:underline dark:text-sky-300">{{ c.customer_name }}</a>{% else %}{{ c.customer_name }}{% endif %}
                             </td>
+                            {% if duration %}<td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{{ c.basestation_name or 'BTS unknown' }}</td>{% endif %}
                             <td class="py-2 pr-3">{% if c.has_live_session %}<span class="text-emerald-700 dark:text-emerald-300">Online</span>{% else %}<span class="text-amber-700 dark:text-amber-300">No live session</span>{% endif %}</td>
                             <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{{ c.downtime_started_at | app_datetime('%Y-%m-%d %H:%M', 'Unknown') }}{% if c.downtime_quality and c.downtime_quality != 'exact' %} <span class="text-xs text-amber-700 dark:text-amber-300">estimated</span>{% endif %}</td>
                             <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{% if c.downtime_seconds is not none %}{{ c.downtime_seconds // 3600 }}h {{ (c.downtime_seconds % 3600) // 60 }}m{% else %}Unknown{% endif %}</td>
@@ -143,16 +167,18 @@
                             <td class="py-2">{% if not can_view_tickets %}<span class="text-slate-400">Restricted</span>{% elif c.ticket_id %}<a href="/admin/support/tickets/{{ c.ticket_id }}" class="text-sky-700 hover:underline dark:text-sky-300">#{{ c.ticket_number or c.ticket_id }} · {{ c.ticket_status }}</a>{% else %}<span class="text-slate-500">No open service ticket</span>{% endif %}</td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="7" class="py-4 text-slate-500">No customers match this filter.</td></tr>
+                        <tr><td colspan="{{ 8 if duration else 7 }}" class="py-4 text-slate-500">{{ 'No customers have a recorded 24-hour session gap.' if duration else 'No customers match this filter.' }}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-            {% if detail.page > 1 or detail.has_next %}
+            {% set current_page = detail.page if detail else duration.page %}
+            {% set has_next = detail.has_next if detail else duration.has_next %}
+            {% if current_page > 1 or has_next %}
             <nav aria-label="Customer connectivity pages" class="mt-4 flex items-center justify-between text-sm">
-                {% if detail.page > 1 %}<a href="/admin/network/detected-outages?scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&customer_page={{ detail.page - 1 }}&q={{ q | urlencode }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Previous</a>{% else %}<span></span>{% endif %}
-                <span class="text-slate-500">Page {{ detail.page }}</span>
-                {% if detail.has_next %}<a href="/admin/network/detected-outages?scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&customer_page={{ detail.page + 1 }}&q={{ q | urlencode }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Next</a>{% else %}<span></span>{% endif %}
+                {% if current_page > 1 %}<a href="/admin/network/detected-outages?{% if duration %}connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}{% else %}scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&q={{ q | urlencode }}{% endif %}&customer_page={{ current_page - 1 }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Previous</a>{% else %}<span></span>{% endif %}
+                <span class="text-slate-500">Page {{ current_page }}</span>
+                {% if has_next %}<a href="/admin/network/detected-outages?{% if duration %}connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}{% else %}scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&q={{ q | urlencode }}{% endif %}&customer_page={{ current_page + 1 }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Next</a>{% else %}<span></span>{% endif %}
             </nav>
             {% endif %}
         </div>

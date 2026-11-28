@@ -116,8 +116,9 @@ verdicts page 50 at a time; OLT branch inference is requested separately, one
 PON per request. A monitoring fault calls for checking the monitoring path,
 while Notify remains an authorized preview before a confirmed send.
 
-Customer Connectivity is an independent, read-only view on the same page. Search
-for any active BTS, cabinet, or node, including healthy equipment, then filter
+Customer Connectivity is an independent, read-only view on the same page. Choose
+a BTS, cabinet, or node from its full active inventory list, including healthy
+equipment. Narrow the list by name when useful, then filter
 its mapped customers to all, those without a fresh live session, or those
 without an open service-down ticket. The customer list pages 50 at a time and
 shows medium, available signal, and a linked ticket when the operator has
@@ -127,6 +128,11 @@ confirmed customer outage interval when available. Otherwise the last recorded
 RADIUS disconnect supplies an explicitly estimated start and duration; if no
 such observation exists they remain unknown. Customers without a session stay
 visible after their equipment recovers.
+The second Customer Connectivity view lists active subscriptions with no fresh
+live session and a recorded downtime start at least 24 hours ago, across all
+equipment. It uses the same customer fields plus the mapped BTS, or "BTS unknown"
+when the path is incomplete, and sorts longest duration first. Estimates are
+labelled; customers without a known start cannot enter the 24-hour list.
 
 ## Network monitoring
 
