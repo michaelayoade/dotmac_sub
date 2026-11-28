@@ -19,6 +19,7 @@ from app.services.topology.outage_console import (
     ConnectivityFilter,
     ConnectivityScope,
     customer_connectivity,
+    customer_connectivity_24h,
     search_scopes,
 )
 
@@ -206,15 +207,109 @@ def test_search_includes_healthy_assets(db_session):
 
 def test_search_can_return_full_active_inventory(db_session):
     db_session.add_all(
-        [PopSite(name=f"Selector BTS {index:02}", is_active=True) for index in range(30)]
+        [
+            PopSite(name=f"Selector BTS {index:02}", is_active=True)
+            for index in range(30)
+        ]
         + [PopSite(name="Selector BTS inactive", is_active=False)]
     )
     db_session.flush()
 
     choices = search_scopes(
-        db_session, scope=ConnectivityScope.basestation, query="Selector BTS", limit=None
+        db_session,
+        scope=ConnectivityScope.basestation,
+        query="Selector BTS",
+        limit=None,
     )
 
     assert len(choices) == 30
     assert choices[0].name == "Selector BTS 00"
     assert choices[-1].name == "Selector BTS 29"
+
+
+def test_24_hour_view_includes_confirmed_customer_and_excludes_live_session(
+    db_session, catalog_offer
+):
+    site, _, subscriber, subscription = _node_customer(db_session, catalog_offer.id)
+    now = datetime.now(UTC)
+    interval = CustomerOutageInterval(
+        incident_id=uuid.uuid4(),
+        subscription_id=subscription.id,
+        state="confirmed_unavailable",
+        quality="exact",
+        started_at=now - timedelta(hours=24),
+        scope_revision_sequence=1,
+        idempotency_key=f"test:{uuid.uuid4()}",
+    )
+    db_session.add(interval)
+    ticket = Ticket(
+        subscriber_id=subscriber.id,
+        title="Internet down at customer premises",
+        status=TicketStatus.open.value,
+        is_active=True,
+    )
+    db_session.add(ticket)
+    db_session.flush()
+
+    result = customer_connectivity_24h(db_session, now=now, include_tickets=True)
+    assert len(result.rows) == 1
+    assert result.rows[0].subscription_id == subscription.id
+    assert result.rows[0].downtime_seconds == 24 * 3600
+    assert result.rows[0].downtime_quality == "exact"
+    assert result.rows[0].basestation_name == site.name
+    assert result.rows[0].ticket_id == ticket.id
+    assert customer_connectivity_24h(db_session, now=now).rows[0].ticket_id is None
+
+    db_session.add(
+        RadiusActiveSession(
+            subscriber_id=subscriber.id,
+            subscription_id=subscription.id,
+            username="ada",
+            acct_session_id=uuid.uuid4().hex,
+            session_start=now,
+            last_update=now,
+        )
+    )
+    db_session.flush()
+    assert customer_connectivity_24h(db_session, now=now).rows == ()
+
+
+def test_24_hour_view_marks_estimate_and_missing_bts(db_session, catalog_offer):
+    _, node, _, subscription = _node_customer(db_session, catalog_offer.id)
+    node.pop_site_id = None
+    now = datetime.now(UTC)
+    db_session.add(
+        RadiusAccountingSession(
+            subscription_id=subscription.id,
+            session_id=uuid.uuid4().hex,
+            status_type=AccountingStatus.stop,
+            session_start=now - timedelta(hours=26),
+            session_end=now - timedelta(hours=25),
+        )
+    )
+    db_session.flush()
+
+    result = customer_connectivity_24h(db_session, now=now)
+    assert len(result.rows) == 1
+    assert result.rows[0].downtime_seconds == 25 * 3600
+    assert result.rows[0].downtime_quality == "estimated_from_last_disconnect"
+    assert result.rows[0].basestation_name is None
+
+    assert (
+        customer_connectivity_24h(db_session, now=now - timedelta(hours=2)).rows == ()
+    )
+
+    # A newer confirmed interval overrides an old disconnect estimate.
+    db_session.add(
+        CustomerOutageInterval(
+            incident_id=uuid.uuid4(),
+            subscription_id=subscription.id,
+            state="confirmed_unavailable",
+            quality="exact",
+            started_at=now - timedelta(hours=1),
+            scope_revision_sequence=1,
+            idempotency_key=f"test:{uuid.uuid4()}",
+        )
+    )
+    db_session.flush()
+    assert customer_connectivity_24h(db_session, now=now).rows == ()

@@ -128,6 +128,11 @@ confirmed customer outage interval when available. Otherwise the last recorded
 RADIUS disconnect supplies an explicitly estimated start and duration; if no
 such observation exists they remain unknown. Customers without a session stay
 visible after their equipment recovers.
+The second Customer Connectivity view lists active subscriptions with no fresh
+live session and a recorded downtime start at least 24 hours ago, across all
+equipment. It uses the same customer fields plus the mapped BTS, or "BTS unknown"
+when the path is incomplete, and sorts longest duration first. Estimates are
+labelled; customers without a known start cannot enter the 24-hour list.
 
 ## Network monitoring
 

@@ -739,6 +739,7 @@ def detected_outages_console(
     scope_id: uuid.UUID | None = None,
     status_filter: str = "all",
     customer_page: int = Query(1, ge=1, le=1000),
+    connectivity_view: str = "equipment",
     db: Session = Depends(get_db),
 ):
     """Classifier-driven outage console (design §P4a).
@@ -802,6 +803,7 @@ def detected_outages_console(
             scope_id=scope_id,
             status_filter=status_filter,
             customer_page=customer_page,
+            connectivity_view=connectivity_view,
         )
     )
     return templates.TemplateResponse("admin/network/detected_outages.html", context)
@@ -838,18 +840,22 @@ def _detected_outages_connectivity_context(
     scope_id: uuid.UUID | None,
     status_filter: str,
     customer_page: int,
+    connectivity_view: str = "equipment",
 ) -> dict:
     """Build the existing page's read-only customer view."""
     from app.services.topology.outage_console import (
         ConnectivityFilter,
         ConnectivityScope,
+        ConnectivityView,
         customer_connectivity,
+        customer_connectivity_24h,
         search_scopes,
     )
 
     try:
         selected_scope = ConnectivityScope(scope)
         selected_filter = ConnectivityFilter(status_filter)
+        selected_view = ConnectivityView(connectivity_view)
     except ValueError as exc:
         raise HTTPException(
             status_code=422, detail="Invalid connectivity filter"
@@ -857,7 +863,11 @@ def _detected_outages_connectivity_context(
     can_view_tickets = can(request, "support:ticket:read")
     if not can_view_tickets and selected_filter == ConnectivityFilter.no_ticket:
         selected_filter = ConnectivityFilter.all
-    choices = search_scopes(db, scope=selected_scope, query=q, limit=None)
+    choices = (
+        search_scopes(db, scope=selected_scope, query=q, limit=None)
+        if selected_view == ConnectivityView.equipment
+        else ()
+    )
     detail = (
         customer_connectivity(
             db,
@@ -867,7 +877,14 @@ def _detected_outages_connectivity_context(
             page=customer_page,
             include_tickets=can_view_tickets,
         )
-        if scope_id is not None
+        if scope_id is not None and selected_view == ConnectivityView.equipment
+        else None
+    )
+    duration = (
+        customer_connectivity_24h(
+            db, page=customer_page, include_tickets=can_view_tickets
+        )
+        if selected_view == ConnectivityView.over_24h
         else None
     )
     return {
@@ -878,6 +895,8 @@ def _detected_outages_connectivity_context(
         "scope_id": scope_id,
         "status_filter": selected_filter,
         "detail": detail,
+        "duration": duration,
+        "connectivity_view": selected_view,
         "can_view_tickets": can_view_tickets,
     }
 

@@ -556,6 +556,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ("/admin/network/detected-outages",),
         "Review the persisted suspected, confirmed, and clearing incidents first. Use Previous and Next to inspect the 50-row pages; the number beside the heading describes the current page.",
         "In Customer Connectivity, choose a BTS, cabinet, or node from its full active inventory list, including healthy equipment. Narrow the list by name when useful, then select equipment to see all mapped customers. Filter to those without a live session or without an open service-down ticket. The list pages 50 customers at a time.",
+        "Use No live session 24h+ to review customers across active subscriptions whose known or estimated downtime has reached 24 hours. It shows their mapped BTS when available and lists the longest duration first; customers without a known start are excluded.",
         "Open the live network diagnosis when needed. It classifies current node health and shows raw, un-debounced candidates separately from persisted incidents. If the live request fails, keep using the incident list and retry the live view.",
         "Select Diagnose on a candidate to inspect one domain. Page through customers 50 at a time, and on an OLT choose Load branch alerts to inspect one PON at a time.",
         "For a confirmed or clearing incident, authorized staff can open Notify to preview the affected audience and policy before confirming a send. The preview does not dispatch a notification.",

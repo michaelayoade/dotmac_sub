@@ -28,13 +28,14 @@ import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import NotRequired, TypedDict
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.models.catalog import Subscription, SubscriptionStatus
 from app.models.network import FdhCabinet, OntUnit
 from app.models.network_monitoring import (
     CustomerOutageInterval,
@@ -44,6 +45,7 @@ from app.models.network_monitoring import (
     OutageIncident,
     PopSite,
 )
+from app.models.radius_active_session import RadiusActiveSession
 from app.models.support import Ticket
 from app.models.usage import RadiusAccountingSession
 from app.services.customer_service_state import (
@@ -59,10 +61,12 @@ from app.services.topology.affected import (
     forwarding_graph_projection,
     subscriptions_for_nodes,
 )
+from app.services.topology.customer_path import resolve_customer_path
 from app.services.topology.health_classifier import (
     HEALTHY,
     MONITORING_FAULT,
     NODE_OUTAGE,
+    ONLINE_SESSION_TTL,
     SERVICE_FAULT,
     UNKNOWN,
     LocalizationSnapshot,
@@ -708,6 +712,11 @@ class ConnectivityFilter(StrEnum):
     no_ticket = "no_ticket"
 
 
+class ConnectivityView(StrEnum):
+    equipment = "equipment"
+    over_24h = "over_24h"
+
+
 @dataclass(frozen=True, slots=True)
 class ScopeChoice:
     id: uuid.UUID
@@ -728,6 +737,7 @@ class ConnectivityRow:
     ticket_id: uuid.UUID | None
     ticket_number: str | None
     ticket_status: str | None
+    basestation_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -742,6 +752,42 @@ class ConnectivityPage:
     rows: tuple[ConnectivityRow, ...]
     page: int
     has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectivityDurationPage:
+    rows: tuple[ConnectivityRow, ...]
+    page: int
+    has_next: bool
+
+
+def _connectivity_tickets(
+    db: Session, subscriber_ids: set[uuid.UUID], *, include_tickets: bool
+) -> dict[uuid.UUID, Ticket]:
+    tickets: dict[uuid.UUID, Ticket] = {}
+    if not include_tickets or not subscriber_ids:
+        return tickets
+    rows = db.scalars(
+        select(Ticket)
+        .where(
+            Ticket.is_active.is_(True),
+            Ticket.merged_into_ticket_id.is_(None),
+            Ticket.status.in_(OPEN_INFRASTRUCTURE_TICKET_STATUSES),
+            or_(
+                Ticket.subscriber_id.in_(subscriber_ids),
+                Ticket.customer_account_id.in_(subscriber_ids),
+                Ticket.customer_person_id.in_(subscriber_ids),
+            ),
+        )
+        .order_by(Ticket.created_at.desc(), Ticket.id)
+    )
+    for ticket in rows:
+        if not is_infrastructure_down_ticket(ticket):
+            continue
+        for subscriber_id in ticket_customer_linked_ids(ticket):
+            if isinstance(subscriber_id, uuid.UUID) and subscriber_id in subscriber_ids:
+                tickets.setdefault(subscriber_id, ticket)
+    return tickets
 
 
 def search_scopes(
@@ -841,31 +887,7 @@ def customer_connectivity(
             if subscription_id is not None and ended_at is not None:
                 last_disconnects[subscription_id] = ended_at
 
-    tickets: dict[uuid.UUID, Ticket] = {}
-    if include_tickets and subscriber_ids:
-        rows = db.scalars(
-            select(Ticket)
-            .where(
-                Ticket.is_active.is_(True),
-                Ticket.merged_into_ticket_id.is_(None),
-                Ticket.status.in_(OPEN_INFRASTRUCTURE_TICKET_STATUSES),
-                or_(
-                    Ticket.subscriber_id.in_(subscriber_ids),
-                    Ticket.customer_account_id.in_(subscriber_ids),
-                    Ticket.customer_person_id.in_(subscriber_ids),
-                ),
-            )
-            .order_by(Ticket.created_at.desc(), Ticket.id)
-        )
-        for ticket in rows:
-            if not is_infrastructure_down_ticket(ticket):
-                continue
-            for subscriber_id in ticket_customer_linked_ids(ticket):
-                if (
-                    isinstance(subscriber_id, uuid.UUID)
-                    and subscriber_id in subscriber_ids
-                ):
-                    tickets.setdefault(subscriber_id, ticket)
+    tickets = _connectivity_tickets(db, subscriber_ids, include_tickets=include_tickets)
 
     selected = [
         sub
@@ -935,4 +957,133 @@ def customer_connectivity(
         rows=tuple(result_rows),
         page=page,
         has_next=offset + page_size < len(selected),
+    )
+
+
+def customer_connectivity_24h(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 50,
+    now: datetime | None = None,
+    include_tickets: bool = False,
+) -> ConnectivityDurationPage:
+    """Page active services with no fresh session and a known start at least 24h old."""
+    instant = now or datetime.now(UTC)
+    threshold = instant - timedelta(hours=24)
+    page_size = max(1, min(page_size, 50))
+
+    # Match the equipment view: an open confirmed interval takes precedence over
+    # the last accounting disconnect, which is only an estimate.
+    intervals = (
+        select(
+            CustomerOutageInterval.subscription_id.label("subscription_id"),
+            func.min(CustomerOutageInterval.started_at).label("started_at"),
+        )
+        .where(
+            CustomerOutageInterval.ended_at.is_(None),
+            CustomerOutageInterval.finalized_at.is_(None),
+            CustomerOutageInterval.state == "confirmed_unavailable",
+        )
+        .group_by(CustomerOutageInterval.subscription_id)
+        .subquery()
+    )
+    last_disconnects = (
+        select(
+            RadiusAccountingSession.subscription_id.label("subscription_id"),
+            func.max(RadiusAccountingSession.session_end).label("started_at"),
+        )
+        .where(RadiusAccountingSession.session_end <= instant)
+        .group_by(RadiusAccountingSession.subscription_id)
+        .subquery()
+    )
+    started_at = func.coalesce(intervals.c.started_at, last_disconnects.c.started_at)
+    fresh_session = (
+        select(RadiusActiveSession.id)
+        .where(
+            RadiusActiveSession.subscription_id == Subscription.id,
+            func.coalesce(
+                RadiusActiveSession.last_update, RadiusActiveSession.session_start
+            )
+            >= instant - ONLINE_SESSION_TTL,
+        )
+        .exists()
+    )
+    offset = (page - 1) * page_size
+    candidates = db.execute(
+        select(Subscription.id, started_at.label("started_at"))
+        .outerjoin(intervals, intervals.c.subscription_id == Subscription.id)
+        .outerjoin(
+            last_disconnects, last_disconnects.c.subscription_id == Subscription.id
+        )
+        .where(
+            Subscription.status == SubscriptionStatus.active,
+            started_at <= threshold,
+            ~fresh_session,
+        )
+        .order_by(started_at, Subscription.id)
+        .offset(offset)
+        .limit(page_size + 1)
+    ).all()
+    visible = candidates[:page_size]
+    ids = [row.id for row in visible]
+    if not ids:
+        return ConnectivityDurationPage(rows=(), page=page, has_next=False)
+
+    subscriptions = {
+        sub.id: sub
+        for sub in db.scalars(select(Subscription).where(Subscription.id.in_(ids)))
+    }
+    subscriber_ids = {sub.subscriber_id for sub in subscriptions.values()}
+    tickets = _connectivity_tickets(db, subscriber_ids, include_tickets=include_tickets)
+    interval_rows = db.scalars(
+        select(CustomerOutageInterval)
+        .where(
+            CustomerOutageInterval.subscription_id.in_(ids),
+            CustomerOutageInterval.ended_at.is_(None),
+            CustomerOutageInterval.finalized_at.is_(None),
+            CustomerOutageInterval.state == "confirmed_unavailable",
+        )
+        .order_by(CustomerOutageInterval.started_at)
+    )
+    active_intervals: dict[uuid.UUID, CustomerOutageInterval] = {}
+    for interval in interval_rows:
+        active_intervals.setdefault(interval.subscription_id, interval)
+    verdicts = diagnose_many(db, ids, now=instant)
+
+    result_rows: list[ConnectivityRow] = []
+    for candidate in visible:
+        sub = subscriptions[candidate.id]
+        started = candidate.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=UTC)
+        diagnosis = verdicts.get(sub.id, {})
+        path = resolve_customer_path(db, sub)
+        ticket = tickets.get(sub.subscriber_id)
+        interval = active_intervals.get(sub.id)
+        result_rows.append(
+            ConnectivityRow(
+                subscription_id=sub.id,
+                customer_name=(
+                    f"{sub.subscriber.first_name} {sub.subscriber.last_name}"
+                    if sub.subscriber
+                    else "Unknown customer"
+                ),
+                has_live_session=False,
+                verdict=diagnosis.get("verdict"),
+                medium=diagnosis.get("medium"),
+                signal_dbm=diagnosis.get("signal_dbm"),
+                downtime_started_at=started,
+                downtime_seconds=max(0, int((instant - started).total_seconds())),
+                downtime_quality=(
+                    interval.quality if interval else "estimated_from_last_disconnect"
+                ),
+                ticket_id=ticket.id if ticket else None,
+                ticket_number=ticket.number if ticket else None,
+                ticket_status=ticket.status if ticket else None,
+                basestation_name=(path.basestation.name if path.basestation else None),
+            )
+        )
+    return ConnectivityDurationPage(
+        rows=tuple(result_rows), page=page, has_next=len(candidates) > page_size
     )
