@@ -1060,7 +1060,7 @@ def customer_connectivity_24h(
         diagnosis = verdicts.get(sub.id, {})
         path = resolve_customer_path(db, sub)
         ticket = tickets.get(sub.subscriber_id)
-        interval = active_intervals.get(sub.id)
+        active_interval = active_intervals.get(sub.id)
         result_rows.append(
             ConnectivityRow(
                 subscription_id=sub.id,
@@ -1076,7 +1076,9 @@ def customer_connectivity_24h(
                 downtime_started_at=started,
                 downtime_seconds=max(0, int((instant - started).total_seconds())),
                 downtime_quality=(
-                    interval.quality if interval else "estimated_from_last_disconnect"
+                    active_interval.quality
+                    if active_interval
+                    else "estimated_from_last_disconnect"
                 ),
                 ticket_id=ticket.id if ticket else None,
                 ticket_number=ticket.number if ticket else None,
