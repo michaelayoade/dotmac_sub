@@ -203,6 +203,31 @@ def test_calendar_windows_include_custom_end_date():
     )
 
 
+def test_future_custom_period_has_no_confirmed_activity(db_session, subscriber):
+    now = datetime(2026, 11, 21, 12, tzinfo=UTC)
+    zone = ZoneInfo("Africa/Lagos")
+    query = sla.CustomerStatisticsAvailabilityQuery(
+        customer_id=subscriber.id,
+        period=sla.StatisticsPeriod.custom,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 3),
+        evaluated_at=now,
+    )
+
+    expected_bounds = (
+        datetime(2026, 12, 1, tzinfo=zone).astimezone(UTC),
+        datetime(2026, 12, 4, tzinfo=zone).astimezone(UTC),
+    )
+    assert sla.statistics_period_bounds(query) == expected_bounds
+    result = sla.query_customer_statistics_availability(db_session, query)
+    assert (result.period_start, result.period_end) == expected_bounds
+    assert result.period_label == "01 Dec 2026 to 03 Dec 2026"
+    assert result.services == ()
+    assert (
+        result.selection_reason is sla.AvailabilitySelectionReason.no_confirmed_activity
+    )
+
+
 def test_statistics_selects_latest_used_service_within_filtered_period(
     db_session, subscriber, subscription, monkeypatch
 ):

@@ -132,6 +132,11 @@ only to authorized staff/admin surfaces. They are not exposed through the
 customer portal or customer-facing API unless a later approved change amends
 this design. This restriction changes presentation, not the scoring authority.
 
+Staff Statistics uses the latest service with confirmed activity inside its
+selected period. A future-only custom period keeps its selected dates and
+returns an empty availability projection with no confirmed activity; it does
+not reject the Statistics panel.
+
 - Never invent a contractual SLA. With no effective policy, surfaces show
   measured availability plus "No contractual SLA" — no 99.5% default.
   Internal operational targets stay visibly separate from contract.

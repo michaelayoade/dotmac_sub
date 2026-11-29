@@ -470,7 +470,7 @@ def statistics_period_bounds(
         query.end_date + timedelta(days=1), time.min, tzinfo=zone
     ).astimezone(UTC)
     if start >= now:
-        raise ValueError("Availability dates must begin before now")
+        return start, end
     return start, min(end, now)
 
 
@@ -486,7 +486,15 @@ def query_customer_statistics_availability(
     service is selected.
     """
 
+    now = _utc(query.evaluated_at or datetime.now(UTC)) or datetime.now(UTC)
     start, end = statistics_period_bounds(query)
+    if start >= now:
+        return CustomerStatisticsAvailability(
+            period_start=start,
+            period_end=end,
+            services=(),
+            selection_reason=AvailabilitySelectionReason.no_confirmed_activity,
+        )
     subscriptions = (
         db.query(Subscription)
         .filter(Subscription.subscriber_id == query.customer_id)
