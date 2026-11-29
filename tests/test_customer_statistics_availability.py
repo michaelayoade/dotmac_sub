@@ -242,7 +242,7 @@ def test_statistics_selects_latest_used_service_within_filtered_period(
                 else (
                     period_start + timedelta(hours=4),
                     period_start + timedelta(hours=5),
-                )
+                ),
             )
         ),
     )
@@ -304,4 +304,6 @@ def test_statistics_reports_when_period_has_no_confirmed_subscription_activity(
         ),
     )
     assert result.services == ()
-    assert result.selection_reason is sla.AvailabilitySelectionReason.no_confirmed_activity
+    assert (
+        result.selection_reason is sla.AvailabilitySelectionReason.no_confirmed_activity
+    )
