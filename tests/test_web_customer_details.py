@@ -697,8 +697,8 @@ def test_customer_360_groups_profile_location_and_account_access() -> None:
     assert "lg:grid-cols-3" in account_tab
     assert "lg:col-span-2" in account_tab
     assert "Account actions" in account_tab
-    assert account_tab.index("Account actions") < account_tab.index(
-        "Impersonate account"
+    assert account_tab.index("Impersonate account") < account_tab.index(
+        "Account actions"
     )
     assert '<div class="contents">' in template
     assert 'data-convert-id="{{ customer.id }}"' in account_tab
@@ -1387,6 +1387,8 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
     def _query_usage_page(db, query):
         captured["query"] = query
         return SimpleNamespace(
+            period=query.period,
+            date_range=None,
             to_template_context=lambda: {
                 "usage_records": (),
                 "period": query.period.value,
@@ -1398,7 +1400,7 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
                 "fup_status": None,
                 "usage_source": "none",
                 "has_subscription": False,
-            }
+            },
         )
 
     monkeypatch.setattr(
@@ -1449,6 +1451,9 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
     assert response.status_code == 200
     assert captured["query"].period.value == "last"
     assert captured["availability_query"].customer_id == UUID(customer_id)
+    assert captured["availability_query"].period.value == "last"
+    assert captured["availability_query"].start_date is None
+    assert captured["availability_query"].end_date is None
     assert captured["template_name"] == "admin/customers/_stats_panel.html"
     assert captured["context"]["usage_portal"]["period"] == "last"
     assert captured["context"]["usage_subscription_id"] == "sub-123"
