@@ -1387,6 +1387,8 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
     def _query_usage_page(db, query):
         captured["query"] = query
         return SimpleNamespace(
+            period=query.period,
+            date_range=None,
             to_template_context=lambda: {
                 "usage_records": (),
                 "period": query.period.value,
@@ -1398,7 +1400,7 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
                 "fup_status": None,
                 "usage_source": "none",
                 "has_subscription": False,
-            }
+            },
         )
 
     monkeypatch.setattr(

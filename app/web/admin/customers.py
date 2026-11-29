@@ -36,7 +36,6 @@ from app.models.subscriber import Reseller, SubscriberCategory, UserType
 from app.services import (
     conversation_lead_relationships,
     customer_portal,
-    customer_service_level,
     payment_intent_management,
     payment_proofs,
     subscriber_party_binding_repair,
@@ -1788,27 +1787,26 @@ def person_detail_stats(
     from app.services.customer_service_level import (
         CustomerStatisticsAvailabilityQuery,
         StatisticsPeriod,
+        query_customer_statistics_availability,
     )
 
     try:
-        availability_stats = (
-            customer_service_level.query_customer_statistics_availability(
-                db=db,
-                query=CustomerStatisticsAvailabilityQuery(
-                    customer_id=UUID(str(subscriber.id)),
-                    period=StatisticsPeriod(usage_result.period.value),
-                    start_date=(
-                        usage_result.date_range.start_date
-                        if usage_result.date_range is not None
-                        else None
-                    ),
-                    end_date=(
-                        usage_result.date_range.end_date
-                        if usage_result.date_range is not None
-                        else None
-                    ),
+        availability_stats = query_customer_statistics_availability(
+            db=db,
+            query=CustomerStatisticsAvailabilityQuery(
+                customer_id=UUID(str(subscriber.id)),
+                period=StatisticsPeriod(usage_result.period.value),
+                start_date=(
+                    usage_result.date_range.start_date
+                    if usage_result.date_range is not None
+                    else None
                 ),
-            )
+                end_date=(
+                    usage_result.date_range.end_date
+                    if usage_result.date_range is not None
+                    else None
+                ),
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
