@@ -243,7 +243,7 @@ def test_statistics_selects_latest_used_service_within_filtered_period(
                     period_start + timedelta(hours=4),
                     period_start + timedelta(hours=5),
                 ),
-            )
+            ),
         ),
     )
     monkeypatch.setattr(sla, "intervals_for_subscription", lambda *_a, **_k: [])
