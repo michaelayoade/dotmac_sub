@@ -550,9 +550,7 @@ def query_customer_statistics_availability(
             expected=expected,
             contractual_exclusions=False,
         )
-        latest_activity = max(
-            (span.end for span in evidence.connected), default=None
-        )
+        latest_activity = max((span.end for span in evidence.connected), default=None)
         if latest_activity is None:
             continue
         expected_seconds = total_seconds(expected)

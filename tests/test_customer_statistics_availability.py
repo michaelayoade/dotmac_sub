@@ -239,7 +239,10 @@ def test_statistics_selects_latest_used_service_within_filtered_period(
             (
                 (period_start + timedelta(hours=9), period_start + timedelta(hours=10))
                 if subscription_id == subscription.id
-                else (period_start + timedelta(hours=4), period_start + timedelta(hours=5))
+                else (
+                    period_start + timedelta(hours=4),
+                    period_start + timedelta(hours=5),
+                )
             )
         ),
     )
@@ -269,15 +272,17 @@ def test_statistics_reports_when_period_has_no_confirmed_subscription_activity(
     monkeypatch.setattr(
         sla,
         "lifecycle_history_for_period",
-        lambda _db, subscription_id, *, period_start, period_end: LifecyclePeriodHistory(
-            subscription_id=subscription_id,
-            period_start=period_start,
-            period_end=period_end,
-            active_windows=(ActiveWindow(period_start, period_end),),
-            complete=True,
-            coverage_start=period_start,
-            supporting_evidence_ids=(uuid4(),),
-            issues=(),
+        lambda _db, subscription_id, *, period_start, period_end: (
+            LifecyclePeriodHistory(
+                subscription_id=subscription_id,
+                period_start=period_start,
+                period_end=period_end,
+                active_windows=(ActiveWindow(period_start, period_end),),
+                complete=True,
+                coverage_start=period_start,
+                supporting_evidence_ids=(uuid4(),),
+                issues=(),
+            )
         ),
     )
     monkeypatch.setattr(
@@ -299,7 +304,4 @@ def test_statistics_reports_when_period_has_no_confirmed_subscription_activity(
         ),
     )
     assert result.services == ()
-    assert (
-        result.selection_reason
-        is sla.AvailabilitySelectionReason.no_confirmed_activity
-    )
+    assert result.selection_reason is sla.AvailabilitySelectionReason.no_confirmed_activity
