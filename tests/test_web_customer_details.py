@@ -1449,6 +1449,9 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
     assert response.status_code == 200
     assert captured["query"].period.value == "last"
     assert captured["availability_query"].customer_id == UUID(customer_id)
+    assert captured["availability_query"].period.value == "last"
+    assert captured["availability_query"].start_date is None
+    assert captured["availability_query"].end_date is None
     assert captured["template_name"] == "admin/customers/_stats_panel.html"
     assert captured["context"]["usage_portal"]["period"] == "last"
     assert captured["context"]["usage_subscription_id"] == "sub-123"
