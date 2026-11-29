@@ -203,7 +203,7 @@ def test_calendar_windows_include_custom_end_date():
     )
 
 
-def test_multiple_services_remain_separate_and_suspended_time_is_excluded(
+def test_statistics_selects_latest_used_service_within_filtered_period(
     db_session, subscriber, subscription, monkeypatch
 ):
     second = Subscription(
@@ -234,14 +234,12 @@ def test_multiple_services_remain_separate_and_suspended_time_is_excluded(
     monkeypatch.setattr(
         sla,
         "accounting_coverage_for_period",
-        lambda _db, subscription_id, *, period_start, period_end: (
-            AccountingCoveragePeriodHistory(
-                subscription_id=subscription_id,
-                period_start=period_start,
-                period_end=period_end,
-                intervals=(),
-                complete=True,
-                issues=(),
+        lambda _db, subscription_id, *, period_start, period_end: _accounting(
+            subscription_id,
+            (
+                (period_start + timedelta(hours=9), period_start + timedelta(hours=10))
+                if subscription_id == subscription.id
+                else (period_start + timedelta(hours=4), period_start + timedelta(hours=5))
             )
         ),
     )
@@ -256,9 +254,52 @@ def test_multiple_services_remain_separate_and_suspended_time_is_excluded(
             evaluated_at=datetime(2026, 11, 2, tzinfo=UTC),
         ),
     )
-    assert len(result.services) == 2
-    by_id = {item.subscription_id: item for item in result.services}
-    assert by_id[subscription.id].expected_seconds == 10 * 3600
-    assert by_id[second.id].expected_seconds == 24 * 3600
-    assert all(item.confirmed_downtime_seconds == 0 for item in result.services)
-    assert all(item.provisional for item in result.services)
+    assert len(result.services) == 1
+    selected = result.services[0]
+    assert selected.subscription_id == subscription.id
+    assert selected.expected_seconds == 10 * 3600
+    assert selected.connected_seconds == 3600
+    assert selected.confirmed_downtime_seconds == 0
+    assert selected.provisional
+
+
+def test_statistics_reports_when_period_has_no_confirmed_subscription_activity(
+    db_session, subscriber, subscription, monkeypatch
+):
+    monkeypatch.setattr(
+        sla,
+        "lifecycle_history_for_period",
+        lambda _db, subscription_id, *, period_start, period_end: LifecyclePeriodHistory(
+            subscription_id=subscription_id,
+            period_start=period_start,
+            period_end=period_end,
+            active_windows=(ActiveWindow(period_start, period_end),),
+            complete=True,
+            coverage_start=period_start,
+            supporting_evidence_ids=(uuid4(),),
+            issues=(),
+        ),
+    )
+    monkeypatch.setattr(
+        sla,
+        "accounting_coverage_for_period",
+        lambda _db, subscription_id, *, period_start, period_end: _accounting(
+            subscription_id
+        ),
+    )
+    monkeypatch.setattr(sla, "intervals_for_subscription", lambda *_a, **_k: [])
+    result = sla.query_customer_statistics_availability(
+        db_session,
+        sla.CustomerStatisticsAvailabilityQuery(
+            customer_id=subscriber.id,
+            period=sla.StatisticsPeriod.custom,
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 1),
+            evaluated_at=datetime(2026, 11, 2, tzinfo=UTC),
+        ),
+    )
+    assert result.services == ()
+    assert (
+        result.selection_reason
+        is sla.AvailabilitySelectionReason.no_confirmed_activity
+    )

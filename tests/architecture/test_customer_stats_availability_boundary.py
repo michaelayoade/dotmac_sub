@@ -66,3 +66,5 @@ def test_statistics_owner_uses_only_authoritative_period_evidence():
     assert "AvailabilitySnapshot" not in query
     assert "statistics_period_bounds(query)" in query
     assert "for subscription in subscriptions" in query
+    assert "latest_activity = max(" in query
+    assert "services=(selected[1],) if selected is not None else ()" in query

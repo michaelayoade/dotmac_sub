@@ -393,9 +393,14 @@ class StatisticsPeriod(StrEnum):
     custom = "custom"
 
 
+class AvailabilitySelectionReason(StrEnum):
+    no_subscription = "no_subscription"
+    no_confirmed_activity = "no_confirmed_activity"
+
+
 @dataclass(frozen=True, slots=True)
 class CustomerStatisticsAvailabilityQuery:
-    """Staff-only, per-service operational availability request."""
+    """Staff-only latest-used-service availability request."""
 
     customer_id: UUID
     period: StatisticsPeriod
@@ -432,6 +437,7 @@ class CustomerStatisticsAvailability:
     period_start: datetime
     period_end: datetime
     services: tuple[SubscriptionStatisticsAvailability, ...]
+    selection_reason: AvailabilitySelectionReason | None = None
 
     @property
     def period_label(self) -> str:
@@ -471,10 +477,13 @@ def statistics_period_bounds(
 def query_customer_statistics_availability(
     db: Session, query: CustomerStatisticsAvailabilityQuery
 ) -> CustomerStatisticsAvailability:
-    """Project the existing SLA evidence engine without contractual scoring.
+    """Project availability for the latest-used service in the selected period.
 
     A service with unsupported lifecycle history is explicitly unavailable;
     we never substitute its mutable current status for historical evidence.
+    Selection uses the latest exact-subscription RADIUS monitoring interval
+    inside the filtered period. When the period has no such evidence, no
+    service is selected.
     """
 
     start, end = statistics_period_bounds(query)
@@ -484,7 +493,7 @@ def query_customer_statistics_availability(
         .order_by(Subscription.created_at, Subscription.id)
         .all()
     )
-    services: list[SubscriptionStatisticsAvailability] = []
+    services: list[tuple[datetime, SubscriptionStatisticsAvailability]] = []
     for subscription in subscriptions:
         offer_name = subscription.offer.name if subscription.offer else "Service"
         label = f"{offer_name} · {str(subscription.id)[:8].upper()}"
@@ -492,20 +501,38 @@ def query_customer_statistics_availability(
             db, subscription.id, period_start=start, period_end=end
         )
         if not lifecycle.complete:
-            services.append(
-                SubscriptionStatisticsAvailability(
-                    subscription_id=subscription.id,
-                    label=label,
-                    expected_seconds=None,
-                    connected_seconds=None,
-                    confirmed_downtime_seconds=None,
-                    unknown_seconds=None,
-                    uptime_lower_seconds=None,
-                    uptime_upper_seconds=None,
-                    provisional=True,
-                    reason="Service lifecycle history is incomplete for this period.",
-                )
+            evidence = _availability_evidence(
+                db,
+                subscription.id,
+                period_start=start,
+                period_end=end,
+                expected=(),
+                contractual_exclusions=False,
             )
+            latest_activity = max(
+                (item.span.end for item in evidence.monitoring), default=None
+            )
+            if latest_activity is not None:
+                services.append(
+                    (
+                        latest_activity,
+                        SubscriptionStatisticsAvailability(
+                            subscription_id=subscription.id,
+                            label=label,
+                            expected_seconds=None,
+                            connected_seconds=None,
+                            confirmed_downtime_seconds=None,
+                            unknown_seconds=None,
+                            uptime_lower_seconds=None,
+                            uptime_upper_seconds=None,
+                            provisional=True,
+                            reason=(
+                                "Service lifecycle history is incomplete "
+                                "for this period."
+                            ),
+                        ),
+                    )
+                )
             continue
         expected = intersect(
             union(
@@ -523,6 +550,11 @@ def query_customer_statistics_availability(
             expected=expected,
             contractual_exclusions=False,
         )
+        latest_activity = max(
+            (span.end for span in evidence.connected), default=None
+        )
+        if latest_activity is None:
+            continue
         expected_seconds = total_seconds(expected)
         downtime_seconds = total_seconds(evidence.downtime)
         unknown_seconds = total_seconds(evidence.unknown)
@@ -549,21 +581,40 @@ def query_customer_statistics_availability(
         elif not evidence.accounting_complete:
             reason = "Some connection evidence is invalid; uptime is provisional."
         services.append(
-            SubscriptionStatisticsAvailability(
-                subscription_id=subscription.id,
-                label=label,
-                expected_seconds=expected_seconds,
-                connected_seconds=connected_seconds,
-                confirmed_downtime_seconds=downtime_seconds,
-                unknown_seconds=unknown_seconds,
-                uptime_lower_seconds=lower_seconds,
-                uptime_upper_seconds=upper_seconds,
-                provisional=provisional,
-                reason=reason,
+            (
+                latest_activity,
+                SubscriptionStatisticsAvailability(
+                    subscription_id=subscription.id,
+                    label=label,
+                    expected_seconds=expected_seconds,
+                    connected_seconds=connected_seconds,
+                    confirmed_downtime_seconds=downtime_seconds,
+                    unknown_seconds=unknown_seconds,
+                    uptime_lower_seconds=lower_seconds,
+                    uptime_upper_seconds=upper_seconds,
+                    provisional=provisional,
+                    reason=reason,
+                ),
             )
         )
+    selected = max(
+        services,
+        key=lambda item: (item[0], item[1].subscription_id.hex),
+        default=None,
+    )
     return CustomerStatisticsAvailability(
-        period_start=start, period_end=end, services=tuple(services)
+        period_start=start,
+        period_end=end,
+        services=(selected[1],) if selected is not None else (),
+        selection_reason=(
+            None
+            if selected is not None
+            else (
+                AvailabilitySelectionReason.no_subscription
+                if not subscriptions
+                else AvailabilitySelectionReason.no_confirmed_activity
+            )
+        ),
     )
 
 

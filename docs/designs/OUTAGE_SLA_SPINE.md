@@ -216,9 +216,11 @@ staff-only projection does not arm the contractual admin display selector.
 - Current means the Africa/Lagos month from its first midnight through now;
   Last period is the complete preceding calendar month; Custom includes the
   selected end date. Internally all windows are half-open UTC intervals.
-- Each subscription is reported separately. The two cards show a per-service
-  breakdown when several services exist; they do not silently sum service
-  durations.
+- The cards show only the subscription with the latest confirmed RADIUS
+  monitoring interval inside the selected window. A subscription with no
+  confirmed monitoring in that window is not selected. If none has monitoring,
+  the cards explain that no subscription has confirmed activity in that period.
+  Equal timestamps use subscription ID as a stable tie-breaker.
 - Expected service time is the subscription's proven lifecycle-active time in
   the window. Suspended and other non-active lifecycle time is excluded.
 - Confirmed provider downtime is the union of exact, confirmed,
@@ -234,7 +236,7 @@ staff-only projection does not arm the contractual admin display selector.
   unavailable reason instead of guessing active time.
 - Only these two cards have information controls. Their disclosures explain
   the period, provenance, expected time, connected time, confirmed downtime,
-  unknown time, and any per-service breakdown. The controls work on hover,
+  unknown time, and the selected service. The controls work on hover,
   focus, and click.
 
 ## 5. Planned maintenance (approved)

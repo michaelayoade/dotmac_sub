@@ -3097,7 +3097,7 @@ DOMAIN = DomainSOT(
             module="app.services.customer_service_level",
             owns=(
                 "per-subscription SLA policy resolution and period score",
-                "staff Statistics operational availability projection",
+                "staff Statistics latest-used service availability projection",
                 "immutable effective-dated SLA policy versions",
                 "immutable SLA period-score revisions and evidence snapshots",
             ),
@@ -3134,8 +3134,11 @@ DOMAIN = DomainSOT(
                 "gate cuts over. Staff Statistics separately projects "
                 "lifecycle-active time, exact confirmed outage intervals and "
                 "positive subscription-bound monitoring through the same "
-                "interval engine for every service in the selected calendar "
-                "window, without an SLA verdict or entitlement claim. "
+                "interval engine, then displays only the service whose exact-"
+                "subscription RADIUS interval ends latest inside the selected "
+                "window. No monitoring means no selected service; equal "
+                "timestamps use subscription UUID order. This has no SLA "
+                "verdict or entitlement claim. "
                 "The restricted admin review compares one exact "
                 "closed month and classifies missing, incomplete, unavailable, "
                 "matching, and unreviewed-difference evidence without guessing "
@@ -3169,7 +3172,7 @@ DOMAIN = DomainSOT(
                         ),
                     ),
                     ConcernContract(
-                        name="staff Statistics operational availability projection",
+                        name="staff Statistics latest-used service availability projection",
                         role=OwnerRole.RESOLVER,
                         input_names=(
                             "period-scoped lifecycle evidence",
