@@ -237,7 +237,10 @@ def test_statistics_selects_latest_used_service_within_filtered_period(
         lambda _db, subscription_id, *, period_start, period_end: _accounting(
             subscription_id,
             (
-                (period_start + timedelta(hours=9), period_start + timedelta(hours=10))
+                (
+                    period_start + timedelta(hours=9),
+                    period_start + timedelta(hours=10),
+                )
                 if subscription_id == subscription.id
                 else (
                     period_start + timedelta(hours=4),

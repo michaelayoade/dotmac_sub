@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -69,8 +70,12 @@ class TestCustomerPortalUsagePage:
             "bandwidth_chart_initial_stats": None,
             "usage_view": "table",
             "availability_stats": CustomerStatisticsAvailability(
-                period_start=datetime(2026, 5, 1, tzinfo=UTC),
-                period_end=datetime(2026, 5, 4, tzinfo=UTC),
+                period_start=datetime(
+                    2026, 5, 1, tzinfo=ZoneInfo("Africa/Lagos")
+                ).astimezone(UTC),
+                period_end=datetime(
+                    2026, 5, 4, tzinfo=ZoneInfo("Africa/Lagos")
+                ).astimezone(UTC),
                 services=(
                     SubscriptionStatisticsAvailability(
                         subscription_id=UUID("00000000-0000-0000-0000-000000000001"),
@@ -103,7 +108,7 @@ class TestCustomerPortalUsagePage:
             "How downtime was calculated",
             "2.50",
             "12.0 hours",
-            "2026-05-01 to 2026-05-03",
+            "01 May 2026 to 03 May 2026",
             "Availability period:",
         ):
             assert expected in html

@@ -697,8 +697,8 @@ def test_customer_360_groups_profile_location_and_account_access() -> None:
     assert "lg:grid-cols-3" in account_tab
     assert "lg:col-span-2" in account_tab
     assert "Account actions" in account_tab
-    assert account_tab.index("Account actions") < account_tab.index(
-        "Impersonate account"
+    assert account_tab.index("Impersonate account") < account_tab.index(
+        "Account actions"
     )
     assert '<div class="contents">' in template
     assert 'data-convert-id="{{ customer.id }}"' in account_tab
