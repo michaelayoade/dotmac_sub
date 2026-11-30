@@ -54,6 +54,12 @@ from app.services.customer_service_state import (
 )
 from app.services.customer_support_links import ticket_customer_linked_ids
 from app.services.device_operational_status import warmer_is_stale
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.topology.affected import (
     _dist_to_core,
     affected_customers,
@@ -757,8 +763,28 @@ class ConnectivityPage:
 @dataclass(frozen=True, slots=True)
 class ConnectivityDurationPage:
     rows: tuple[ConnectivityRow, ...]
-    page: int
-    has_next: bool
+    query: ListQuery
+    page_meta: PageMeta
+
+    @property
+    def page(self) -> int:
+        return self.page_meta.page
+
+    @property
+    def has_next(self) -> bool:
+        return self.page_meta.has_next
+
+
+CONNECTIVITY_DURATION_LIST = ListDefinition(
+    key="detected_outages_connectivity_24h",
+    fields=(
+        ListFieldDefinition("downtime_started_at", "Downtime start", sortable=True),
+    ),
+    default_sort="downtime_started_at",
+    default_sort_dir="asc",
+    default_per_page=20,
+    per_page_options=(10, 20, 50, 100),
+)
 
 
 def _connectivity_tickets(
@@ -964,14 +990,16 @@ def customer_connectivity_24h(
     db: Session,
     *,
     page: int = 1,
-    page_size: int = 50,
+    page_size: int = 20,
     now: datetime | None = None,
     include_tickets: bool = False,
 ) -> ConnectivityDurationPage:
     """Page active services with no fresh session and a known start at least 24h old."""
     instant = now or datetime.now(UTC)
     threshold = instant - timedelta(hours=24)
-    page_size = max(1, min(page_size, 50))
+    query = CONNECTIVITY_DURATION_LIST.build_query(
+        search=None, filters={}, page=page, per_page=page_size
+    )
 
     # Match the equipment view: an open confirmed interval takes precedence over
     # the last accounting disconnect, which is only an estimate.
@@ -988,16 +1016,18 @@ def customer_connectivity_24h(
         .group_by(CustomerOutageInterval.subscription_id)
         .subquery()
     )
-    last_disconnects = (
-        select(
-            RadiusAccountingSession.subscription_id.label("subscription_id"),
-            func.max(RadiusAccountingSession.session_end).label("started_at"),
+    # Probe the existing subscription index for each active candidate instead
+    # of grouping the complete accounting history before pagination.
+    last_disconnect = (
+        select(func.max(RadiusAccountingSession.session_end))
+        .where(
+            RadiusAccountingSession.subscription_id == Subscription.id,
+            RadiusAccountingSession.session_end <= instant,
         )
-        .where(RadiusAccountingSession.session_end <= instant)
-        .group_by(RadiusAccountingSession.subscription_id)
-        .subquery()
+        .correlate(Subscription)
+        .scalar_subquery()
     )
-    started_at = func.coalesce(intervals.c.started_at, last_disconnects.c.started_at)
+    started_at = func.coalesce(intervals.c.started_at, last_disconnect)
     fresh_session = (
         select(RadiusActiveSession.id)
         .where(
@@ -1009,26 +1039,28 @@ def customer_connectivity_24h(
         )
         .exists()
     )
-    offset = (page - 1) * page_size
-    candidates = db.execute(
+    candidate_query = (
         select(Subscription.id, started_at.label("started_at"))
         .outerjoin(intervals, intervals.c.subscription_id == Subscription.id)
-        .outerjoin(
-            last_disconnects, last_disconnects.c.subscription_id == Subscription.id
-        )
         .where(
             Subscription.status == SubscriptionStatus.active,
             started_at <= threshold,
             ~fresh_session,
         )
-        .order_by(started_at, Subscription.id)
-        .offset(offset)
-        .limit(page_size + 1)
+    )
+    total_items = (
+        db.scalar(select(func.count()).select_from(candidate_query.subquery())) or 0
+    )
+    page_meta = PageMeta.from_query(query, total_items)
+    query = query.with_page(page_meta.page)
+    visible = db.execute(
+        candidate_query.order_by(started_at, Subscription.id)
+        .offset(query.offset)
+        .limit(query.per_page)
     ).all()
-    visible = candidates[:page_size]
     ids = [row.id for row in visible]
     if not ids:
-        return ConnectivityDurationPage(rows=(), page=page, has_next=False)
+        return ConnectivityDurationPage(rows=(), query=query, page_meta=page_meta)
 
     subscriptions = {
         sub.id: sub
@@ -1087,5 +1119,5 @@ def customer_connectivity_24h(
             )
         )
     return ConnectivityDurationPage(
-        rows=tuple(result_rows), page=page, has_next=len(candidates) > page_size
+        rows=tuple(result_rows), query=query, page_meta=page_meta
     )

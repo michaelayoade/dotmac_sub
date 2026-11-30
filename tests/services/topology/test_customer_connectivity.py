@@ -258,6 +258,12 @@ def test_24_hour_view_includes_confirmed_customer_and_excludes_live_session(
     assert result.rows[0].downtime_quality == "exact"
     assert result.rows[0].basestation_name == site.name
     assert result.rows[0].ticket_id == ticket.id
+    assert result.page_meta.total_items == 1
+    assert result.page_meta.total_pages == 1
+    assert result.query.per_page == 20
+    assert (
+        customer_connectivity_24h(db_session, now=now, page=99, page_size=10).page == 1
+    )
     assert customer_connectivity_24h(db_session, now=now).rows[0].ticket_id is None
 
     db_session.add(
@@ -313,3 +319,47 @@ def test_24_hour_view_marks_estimate_and_missing_bts(db_session, catalog_offer):
     )
     db_session.flush()
     assert customer_connectivity_24h(db_session, now=now).rows == ()
+
+
+def test_24_hour_view_counts_before_paginating(db_session, catalog_offer):
+    _, _, _, first = _node_customer(db_session, catalog_offer.id)
+    now = datetime.now(UTC)
+    subscriptions = [first]
+    for index in range(10):
+        subscriber = Subscriber(
+            first_name=f"Page{index}",
+            last_name="Customer",
+            email=f"{uuid.uuid4().hex}@ex.com",
+        )
+        db_session.add(subscriber)
+        db_session.flush()
+        subscription = Subscription(
+            subscriber_id=subscriber.id,
+            offer_id=catalog_offer.id,
+            status=SubscriptionStatus.active,
+            provisioning_nas_device_id=first.provisioning_nas_device_id,
+        )
+        db_session.add(subscription)
+        subscriptions.append(subscription)
+    db_session.flush()
+    for subscription in subscriptions:
+        db_session.add(
+            CustomerOutageInterval(
+                incident_id=uuid.uuid4(),
+                subscription_id=subscription.id,
+                state="confirmed_unavailable",
+                quality="exact",
+                started_at=now - timedelta(days=2),
+                scope_revision_sequence=1,
+                idempotency_key=f"test:{uuid.uuid4()}",
+            )
+        )
+    db_session.flush()
+
+    result = customer_connectivity_24h(db_session, now=now, page=2, page_size=10)
+    assert result.page_meta.total_items == 11
+    assert result.page_meta.total_pages == 2
+    assert result.page_meta.start_item == 11
+    assert result.page_meta.end_item == 11
+    assert len(result.rows) == 1
+    assert result.has_next is False
