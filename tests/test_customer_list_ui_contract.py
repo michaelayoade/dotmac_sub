@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 import ast
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.templating import Jinja2Templates
+from jinja2 import (
+    ChoiceLoader,
+    DictLoader,
+    Environment,
+    FileSystemLoader,
+    StrictUndefined,
+)
 
 from app.services.list_query import PageMeta
 from app.services.status_presentation import account_status_presentation
@@ -41,6 +50,75 @@ def test_customer_route_delegates_query_normalization_to_list_owner():
     assert "web_customer_lists_service.build_customers_index_context" in calls
     assert args["per_page"] == "str | None"
     assert args["billing_mode"] == "str | None"
+
+
+def test_customer_page_defers_list_data_and_preserves_direct_fallback():
+    route = (PROJECT_ROOT / "app/web/admin/customers.py").read_text(encoding="utf-8")
+    page = (PROJECT_ROOT / "templates/admin/customers/index.html").read_text(
+        encoding="utf-8"
+    )
+    fragment = (
+        PROJECT_ROOT / "templates/admin/customers/_table_response.html"
+    ).read_text(encoding="utf-8")
+
+    assert "build_customer_list_shell" in route
+    assert "if is_fragment or eager:" in route
+    assert 'hx-trigger="load once"' in page
+    assert "&amp;eager=true" in page
+    assert 'hx-swap-oob="innerHTML"' in fragment
+    assert "(data.get('region_id') || '').toString()" in page
+    assert "filtersChanged() {\n            this.clearSelection();" in page
+
+
+def test_customer_shell_renders_without_customer_rows_or_summary() -> None:
+    query = build_customer_list_query(
+        search=None,
+        status="suspended",
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+        region_id="unassigned",
+    )
+    env = Environment(
+        loader=ChoiceLoader(
+            [
+                DictLoader({"layouts/admin.html": "{% block content %}{% endblock %}"}),
+                FileSystemLoader(PROJECT_ROOT / "templates"),
+            ]
+        ),
+        undefined=StrictUndefined,
+        autoescape=True,
+    )
+    env.globals["can"] = lambda *_args: False
+
+    html = env.get_template("admin/customers/index.html").render(
+        request=SimpleNamespace(),
+        customer_bulk_action_contract={
+            "selection_enabled": False,
+            "filtered_selection_supported": False,
+            "actions": [],
+        },
+        list_query=query,
+        lazy_load=True,
+        eager=False,
+        active_filter_count=2,
+        search="",
+        status="suspended",
+        customer_type=None,
+        billing_mode="",
+        infrastructure_type="",
+        infrastructure_id="",
+        region_id="unassigned",
+        region_options=[
+            {"value": "unassigned", "label": "Unassigned", "color": "#94a3b8"}
+        ],
+        selected_infrastructure=None,
+        bulk_notification_channels=[],
+        bulk_notification_templates=[],
+    )
+
+    assert "Loading customers" in html
+    assert 'hx-trigger="load once"' in html
 
 
 def test_customer_table_consumes_contract_urls_and_accessibility_state():
@@ -351,6 +429,33 @@ def test_customer_table_contract_renders_with_empty_results():
     assert "No customers match the current search and filters." in html
     assert 'aria-sort="ascending"' in html
     assert "No customers found" in html
+
+
+def test_direct_customer_list_pagination_keeps_the_eager_fallback():
+    list_query = build_customer_list_query(
+        search=None,
+        status="suspended",
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+        region_id="unassigned",
+    )
+    page_meta = PageMeta.from_query(list_query, total_items=51)
+    templates = Jinja2Templates(directory=str(PROJECT_ROOT / "templates"))
+
+    html = unescape(
+        templates.env.get_template("admin/customers/_table.html").render(
+            customers=[],
+            list_query=list_query,
+            page_meta=page_meta,
+            search=list_query.search,
+            eager=True,
+        )
+    )
+    next_url = list_query.url("/admin/customers", page=2)
+
+    assert f'href="{next_url}&eager=true"' in html
+    assert f'hx-get="{next_url}"' in html
 
 
 def test_customer_infrastructure_filter_is_lazy_and_bounded():

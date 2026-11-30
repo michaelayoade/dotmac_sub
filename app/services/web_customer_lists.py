@@ -161,6 +161,14 @@ class CustomerInfrastructureOption:
     context: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class CustomerListShell:
+    list_query: ListQuery
+    region_options: tuple[customer_regions.RegionOption, ...]
+    selected_infrastructure: CustomerInfrastructureOption | None
+    active_filter_count: int
+
+
 CUSTOMER_TABLE_SORT_ALIASES: dict[str, CustomerListSort] = {
     "created_at": "created_at",
     "customer_name": "name",
@@ -497,6 +505,13 @@ def build_customer_list_query(
     if normalized_infrastructure_id is None:
         normalized_infrastructure_type = None
 
+    raw_region_id = str(region_id or "").strip()
+    normalized_region_id = (
+        customer_regions.UNASSIGNED_REGION_FILTER
+        if raw_region_id.lower() == customer_regions.UNASSIGNED_REGION_FILTER
+        else _uuid_filter(raw_region_id, "region_id")
+    )
+
     return CUSTOMER_LIST_DEFINITION.build_query(
         search=search,
         filters={
@@ -515,7 +530,7 @@ def build_customer_list_query(
                 else None
             ),
             "infrastructure_id": normalized_infrastructure_id,
-            "region_id": _uuid_filter(region_id, "region_id"),
+            "region_id": normalized_region_id,
         },
         sort_by=sort_by,
         sort_dir=sort_dir,
@@ -1570,6 +1585,35 @@ def active_customer_filter_count(
             region_id,
         )
         if str(value or "").strip()
+    )
+
+
+def build_customer_list_shell(
+    db: Session, *, list_query: ListQuery
+) -> CustomerListShell:
+    """Read only the filter choices needed to render the first viewport."""
+
+    if list_query.definition.key != CUSTOMER_LIST_DEFINITION.key:
+        raise ValueError("Customer list shell requires the customers definition")
+    return CustomerListShell(
+        list_query=list_query,
+        region_options=tuple(customer_regions.region_options(db)),
+        selected_infrastructure=customer_infrastructure_option_by_id(
+            db,
+            infrastructure_type=list_query.filter_value("infrastructure_type"),
+            infrastructure_id=list_query.filter_value("infrastructure_id"),
+        ),
+        active_filter_count=active_customer_filter_count(
+            search=list_query.search,
+            status=list_query.filter_value("status"),
+            customer_type=list_query.filter_value("customer_type"),
+            billing_mode=list_query.filter_value("billing_mode"),
+            nas_id=list_query.filter_value("nas_id"),
+            pop_site_id=list_query.filter_value("pop_site_id"),
+            infrastructure_type=list_query.filter_value("infrastructure_type"),
+            infrastructure_id=list_query.filter_value("infrastructure_id"),
+            region_id=list_query.filter_value("region_id"),
+        ),
     )
 
 

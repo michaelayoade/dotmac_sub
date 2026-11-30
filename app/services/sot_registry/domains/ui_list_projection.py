@@ -920,7 +920,11 @@ DOMAIN = DomainSOT(
                 "customer-chargeability resolver. The non-billable work section "
                 "contains confirmed free/treated service and separately labeled "
                 "missing or contradictory pricing review; offer names and billing "
-                "activation flags never classify free service."
+                "activation flags never classify free service. Region filters "
+                "accept a configured UUID or the unassigned sentinel through the "
+                "normalized query. The initial admin page defers list and summary "
+                "projection until the shell renders; filtered bulk commands "
+                "re-resolve the same region scope."
             ),
             contract=ServiceContract(
                 concerns=tuple(

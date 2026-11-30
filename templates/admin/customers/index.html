@@ -1,7 +1,7 @@
 {% extends "layouts/admin.html" %}
 {% from "components/ui/macros.html" import
-    ambient_background, page_header, stats_card, card,
-    action_button, icon_plus, icon_users, icon_user, icon_building,
+    ambient_background, page_header, card,
+    action_button, icon_plus, icon_users,
     animation_styles, filter_select
 %}
 
@@ -10,10 +10,6 @@
 {% block content %}
 {% include "admin/customers/_bulk_send_status.html" %}
 <div x-data='customersPage({{ customer_bulk_action_contract | tojson }})' x-init="init()" class="space-y-6">
-    {% set customer_stats = stats if stats is mapping else {} %}
-    {% set total_customers = customer_stats.get('total_customers', 0) %}
-    {% set total_people = customer_stats.get('total_people', 0) %}
-    {% set total_businesses = customer_stats.get('total_organizations', 0) %}
     {{ ambient_background("amber", "orange") }}
 
     {# ── Page Header ── #}
@@ -44,64 +40,13 @@
     </div>
 
     {# ── Stats Grid ── #}
-    <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {{ stats_card("Total Customers", total_customers,
-            icon=icon_users(), color="amber", color2="orange", href="/admin/customers",
-            action_label="Open customer list →"
-        ) }}
-        {{ stats_card("Individuals", total_people,
-            icon=icon_user(), color="blue", color2="indigo", href="/admin/customers?customer_type=person",
-            action_label="Open individual customers →"
-        ) }}
-        {{ stats_card("Businesses", total_businesses,
-            icon=icon_building(), color="purple", color2="violet", href="/admin/customers?customer_type=business",
-            action_label="Open business customers →"
-        ) }}
-
-        {# Composition Donut — custom inline #}
-        <div class="relative overflow-hidden rounded-2xl border border-slate-200/60 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
-            <div class="absolute -right-8 -bottom-8 h-32 w-32 rounded-full bg-gradient-to-br from-slate-500/5 to-slate-600/10"></div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Composition</p>
-            <div class="relative mt-3 flex items-center gap-4">
-                <div class="relative h-14 w-14">
-                    {# Composition reflects the People-vs-Orgs split of the customer
-                       base, so the denominator must be people+orgs (both global
-                       counts), NOT total_customers — which is the filtered total and
-                       would otherwise blow the percentage past 100% when a filter
-                       is active. #}
-                    {% set composition_total = total_people + total_businesses %}
-                    {% set people_pct = (total_people / composition_total * 100) | round | int if composition_total else 50 %}
-                    {% set org_pct = 100 - people_pct %}
-                    <svg class="h-14 w-14 -rotate-90" viewBox="0 0 36 36">
-                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4" class="text-slate-100 dark:text-slate-700"/>
-                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4"
-                                stroke-dasharray="{{ people_pct }} {{ 100 - people_pct }}"
-                                class="text-blue-500 dark:text-blue-400"/>
-                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4"
-                                stroke-dasharray="{{ org_pct }} {{ 100 - org_pct }}"
-                                stroke-dashoffset="-{{ people_pct }}"
-                                class="text-purple-500 dark:text-purple-400"/>
-                    </svg>
-                </div>
-                <div class="flex-1 space-y-2">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                            <span class="h-2 w-2 rounded-full bg-blue-500"></span>
-                            People
-                        </span>
-                        <span class="font-semibold tabular-nums text-slate-900 dark:text-white">{{ people_pct }}%</span>
-                    </div>
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                            <span class="h-2 w-2 rounded-full bg-purple-500"></span>
-                            Orgs
-                        </span>
-                        <span class="font-semibold tabular-nums text-slate-900 dark:text-white">{{ org_pct }}%</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+    <div id="customer-summary">
+        {% if lazy_load|default(false) %}
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-800" role="status" x-text="searchErrorMessage ? 'Customer summary could not load.' : 'Customer summary loads with the list…'">Customer summary loads with the list…</div>
+        {% else %}
+        {% include "admin/customers/_summary.html" %}
+        {% endif %}
+    </div>
 
     {# ── Folded Filters ── #}
     <div class="relative z-40">
@@ -116,6 +61,7 @@
             hx-push-url="true"
             hx-sync="this:replace"
         >
+            {% if eager|default(false) %}<input type="hidden" name="eager" value="true" />{% endif %}
             <input type="hidden" name="page" value="{{ list_query.page }}" data-page-input />
             <input type="hidden" name="sort" value="{{ list_query.sort_by }}" data-sort-input />
             <input type="hidden" name="dir" value="{{ list_query.sort_dir }}" data-sort-direction-input />
@@ -187,7 +133,7 @@
 
                 <div class="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 text-sm dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
                     <div class="text-slate-600 dark:text-slate-300">
-                        <span class="font-semibold text-slate-900 dark:text-white" x-text="filteredTotal"></span>
+                        <span class="font-semibold text-slate-900 dark:text-white" x-text="filteredTotal === null ? 'Loading…' : filteredTotal"></span>
                         <span>customers match the current filters</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -196,7 +142,7 @@
                         <span x-show="currentBillingMode" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Billing: ${billingModeLabel()}`"></span>
                         <span x-show="currentStatus" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Status: ${titleCase(currentStatus)}`"></span>
                         <span x-show="currentInfrastructureId" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`${titleCase(currentInfrastructureType)} filtered`"></span>
-                        <a x-show="activeFilterCount > 0" x-cloak href="/admin/customers" class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300">Clear filters</a>
+                        <a x-show="activeFilterCount > 0" x-cloak href="{{ '/admin/customers?eager=true' if eager|default(false) else '/admin/customers' }}" class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300">Clear filters</a>
                     </div>
                 </div>
                 </div>
@@ -324,7 +270,7 @@
                         </div>
                     </div>
                     <div class="mt-4 flex flex-col gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-end dark:border-slate-600/80">
-                        <a href="/admin/customers" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
+                        <a href="{{ '/admin/customers?eager=true' if eager|default(false) else '/admin/customers' }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
                             Clear Filters
                         </a>
                         <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">
@@ -338,8 +284,19 @@
     </div>
 
     {# ── Customers Table ── #}
-    <div id="customers-table">
+    <div id="customers-table"{% if lazy_load|default(false) %}
+         hx-get="{{ list_query.url('/admin/customers') }}"
+         hx-trigger="load once"
+         hx-swap="innerHTML"
+         hx-sync="#customers-filters:replace"{% endif %}>
+        {% if lazy_load|default(false) %}
+        <div class="min-h-48 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-800" role="status">
+            <span x-text="searchErrorMessage ? 'Customer list could not load.' : 'Loading customers…'">Loading customers…</span>
+            <a class="font-medium text-amber-700 underline dark:text-amber-300" href="{{ list_query.url('/admin/customers') }}&amp;eager=true">Load the list directly</a>
+        </div>
+        {% else %}
         {% include "admin/customers/_table.html" %}
+        {% endif %}
     </div>
 
     {% if customer_bulk_action_contract.selection_enabled %}
@@ -570,6 +527,8 @@
                 </button>
             </div>
             <div class="space-y-4">
+                <p x-show="notificationOptionsLoading" x-cloak class="text-sm text-slate-500 dark:text-slate-400" role="status">Loading notification options…</p>
+                <p x-show="notificationOptionsError" x-cloak class="text-sm text-rose-700 dark:text-rose-300" role="alert" x-text="notificationOptionsError"></p>
                 <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm dark:border-slate-700 dark:bg-slate-900/60">
                     <div class="grid gap-4 md:grid-cols-2">
                         <div>
@@ -841,7 +800,7 @@ function customersPage(bulkContract) {
         filtersOpen: false,
         selectionMode: 'none',
         selectedIds: [],
-        filteredTotal: {{ total or 0 }},
+        filteredTotal: {% if lazy_load|default(false) %}null{% else %}{{ total or 0 }}{% endif %},
         activeFilterCount: {{ active_filter_count or 0 }},
         searchQuery: {{ (search or '') | tojson }},
         currentCustomerType: {{ (('person' if customer_type in ['person', 'individual'] else customer_type) or '') | tojson }},
@@ -982,6 +941,9 @@ function customersPage(bulkContract) {
         ],
         availableNotificationChannels: {{ bulk_notification_channels | tojson }},
         notificationTemplates: {{ bulk_notification_templates | tojson }},
+        notificationOptionsLoaded: {{ (not (lazy_load|default(false))) | tojson }},
+        notificationOptionsLoading: false,
+        notificationOptionsError: '',
         bulkUpdateModal: false,
         sendMessageModal: false,
         sendMessageSelectionSnapshot: null,
@@ -1082,6 +1044,11 @@ function customersPage(bulkContract) {
 
             document.body.addEventListener('htmx:configRequest', (e) => {
                 const source = e.detail.elt;
+                if (source?.id === 'customers-page-size') {
+                    this.clearSelection();
+                    this.filteredTotal = null;
+                    return;
+                }
                 if (!source || !source.closest || !source.closest('#customers-filters')) {
                     return;
                 }
@@ -1141,29 +1108,25 @@ function customersPage(bulkContract) {
 
             const searchInput = document.getElementById('customers-search');
             if (searchInput) {
-                searchInput.addEventListener('input', () => {
-                    this.resetToFirstPage();
-                    this.syncFiltersFromForm();
-                });
+                searchInput.addEventListener('input', () => this.filtersChanged());
             }
 
             form.querySelectorAll('select[name]').forEach((input) => {
-                input.addEventListener('change', () => {
-                    this.resetToFirstPage();
-                    this.syncFiltersFromForm();
-                });
+                input.addEventListener('change', () => this.filtersChanged());
             });
 
             form.querySelectorAll('input[data-live-filter]').forEach((input) => {
-                input.addEventListener('change', () => {
-                    this.resetToFirstPage();
-                    this.syncFiltersFromForm();
-                });
+                input.addEventListener('change', () => this.filtersChanged());
             });
 
-            form.addEventListener('submit', () => {
-                this.syncFiltersFromForm();
-            });
+            form.addEventListener('submit', () => this.filtersChanged());
+        },
+
+        filtersChanged() {
+            this.clearSelection();
+            this.filteredTotal = null;
+            this.resetToFirstPage();
+            this.syncFiltersFromForm();
         },
 
         resetToFirstPage() {
@@ -1352,7 +1315,8 @@ function customersPage(bulkContract) {
                     billing_mode: '',
                     status: '',
                     infrastructure_type: '',
-                    infrastructure_id: ''
+                    infrastructure_id: '',
+                    region_id: ''
                 };
             }
             const data = new FormData(form);
@@ -1365,12 +1329,13 @@ function customersPage(bulkContract) {
                 infrastructure_type: infrastructureId
                     ? (data.get('infrastructure_type') || '').toString()
                     : '',
-                infrastructure_id: infrastructureId
+                infrastructure_id: infrastructureId,
+                region_id: (data.get('region_id') || '').toString()
             };
         },
 
         countActiveFilters(filters) {
-            return ['search', 'customer_type', 'billing_mode', 'status', 'infrastructure_id']
+            return ['search', 'customer_type', 'billing_mode', 'status', 'infrastructure_id', 'region_id']
                 .reduce((count, key) => count + (filters[key] ? 1 : 0), 0);
         },
 
@@ -1516,6 +1481,7 @@ function customersPage(bulkContract) {
             this.sendMessageSelectionSnapshot = null;
             this.resetSendMessageForm();
             this.sendMessageModal = true;
+            this.loadNotificationOptions();
             this.$nextTick(() => this.syncTemplateForChannel());
         },
 
@@ -1546,7 +1512,32 @@ function customersPage(bulkContract) {
             this.selectedIds = [{ id: String(id), type: type || 'person' }];
             this.resetSendMessageForm(channel);
             this.sendMessageModal = true;
+            this.loadNotificationOptions(channel);
             this.$nextTick(() => this.syncTemplateForChannel());
+        },
+
+        async loadNotificationOptions(requestedChannel = '') {
+            if (this.notificationOptionsLoaded || this.notificationOptionsLoading) return;
+            this.notificationOptionsLoading = true;
+            this.notificationOptionsError = '';
+            try {
+                const response = await fetch('/admin/customers/bulk/picker-options', {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const options = await response.json();
+                this.availableNotificationChannels = options.bulk_notification_channels || [];
+                this.notificationTemplates = options.bulk_notification_templates || [];
+                this.notificationOptionsLoaded = true;
+                this.sendMessageForm.channel = this.availableNotificationChannels.some(
+                    (item) => item.id === requestedChannel
+                ) ? requestedChannel : this.preferredMessageChannel();
+                this.syncTemplateForChannel();
+            } catch (_error) {
+                this.notificationOptionsError = 'Notification options could not be loaded. Reopen this window to retry.';
+            } finally {
+                this.notificationOptionsLoading = false;
+            }
         },
 
         closeSendMessageModal() {
