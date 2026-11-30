@@ -5,17 +5,19 @@
             <h2 class="font-semibold text-slate-900 dark:text-white">Node health</h2>
             <p class="text-xs text-slate-500 dark:text-slate-400">{{ summary.total_nodes }} pingable infra nodes classified</p>
         </div>
-        <div>
-            <div class="relative mx-auto h-64 w-64 max-w-full" aria-hidden="true">
+        <div class="grid gap-6 lg:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)] lg:items-center">
+            <div class="relative mx-auto h-72 w-72 max-w-full sm:h-80 sm:w-80 xl:h-96 xl:w-96" aria-hidden="true">
+                {% if summary.total_nodes %}
                 <canvas id="node-health-chart" data-counts='{{ summary.counts | tojson }}'></canvas>
+                {% endif %}
                 <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span class="text-3xl font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.total_nodes }}</span>
-                    <span class="text-xs text-slate-500 dark:text-slate-400">nodes checked</span>
+                    <span class="text-4xl font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.total_nodes }}</span>
+                    <span class="text-sm text-slate-600 dark:text-slate-300">nodes checked</span>
                 </div>
             </div>
-            <div class="mt-8">
-                <h3 class="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">Classifier states</h3>
-                <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <div>
+                <h3 class="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">Classifier states · count and share</h3>
+                <dl class="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                     {% set cls_meta = [
                         ('healthy', 'Healthy', 'bg-emerald-500'),
                         ('node_outage', 'Node outage', 'bg-red-500'),
@@ -25,14 +27,14 @@
                     ] %}
                     {% for key, label, color in cls_meta %}
                     {% set count = summary.counts.get(key, 0) %}
-                    <div class="flex items-center justify-between gap-4 rounded-lg border border-slate-200 px-3 py-3 dark:border-slate-700">
+                    <div class="flex items-center justify-between gap-4 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-slate-700">
                         <dt class="flex min-w-0 items-center gap-2.5 text-sm text-slate-700 dark:text-slate-200">
                             <span class="h-2.5 w-2.5 shrink-0 rounded-full {{ color }}" aria-hidden="true"></span>
                             <span>{{ label }}</span>
                         </dt>
                         <dd class="flex shrink-0 items-baseline gap-3 tabular-nums">
                             <span class="font-semibold text-slate-900 dark:text-white">{{ count }}</span>
-                            <span class="w-12 text-right text-xs text-slate-500 dark:text-slate-400">{{ ((count / summary.total_nodes * 100) if summary.total_nodes else 0) | round(1) }}%</span>
+                            <span class="w-14 text-right text-sm text-slate-600 dark:text-slate-300">{{ ((count / summary.total_nodes * 100) if summary.total_nodes else 0) | round(1) }}%</span>
                         </dd>
                     </div>
                     {% endfor %}

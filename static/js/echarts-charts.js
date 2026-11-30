@@ -315,7 +315,11 @@ function createDoughnutChart(ctx, data, options = {}) {
         itemStyle: { color: colors[i % colors.length] },
     }));
     return _makeChart(container, (theme) => ({
-        tooltip: { trigger: 'item', ..._tooltip(theme) },
+        tooltip: {
+            trigger: 'item',
+            ..._tooltip(theme),
+            ...(options.tooltipFormatter ? { formatter: options.tooltipFormatter } : {}),
+        },
         legend: { ..._legend(theme, options.legendPosition || 'right'), show: showLegend },
         series: [{
             type: 'pie',

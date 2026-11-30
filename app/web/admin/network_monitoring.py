@@ -1,7 +1,10 @@
 """Admin network monitoring and alarms web routes."""
 
+from __future__ import annotations
+
 import uuid
 from datetime import datetime
+from typing import Protocol, TypedDict
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
@@ -20,11 +23,46 @@ from app.services.auth_dependencies import (
     require_any_permission,
     require_permission,
 )
+from app.services.topology.outage_console import (
+    ConnectivityDurationPage,
+    ConnectivityFilter,
+    ConnectivityPage,
+    ConnectivityScope,
+    ConnectivityView,
+    ScopeChoice,
+)
 from app.services.topology.reachability import (
     ReachabilityPageQuery,
     get_reachability_page,
 )
 from app.web.request_parsing import parse_form_data_sync
+
+
+class DurationPageUrl(Protocol):
+    def __call__(
+        self,
+        *,
+        page: int | None = None,
+        per_page: int | None = None,
+        fragment: bool = False,
+    ) -> str: ...
+
+
+class DetectedOutagesConnectivityContext(TypedDict):
+    request: Request
+    scope: ConnectivityScope
+    q: str
+    choices: tuple[ScopeChoice, ...]
+    scope_id: uuid.UUID | None
+    status_filter: ConnectivityFilter
+    detail: ConnectivityPage | None
+    duration: ConnectivityDurationPage | None
+    duration_url: DurationPageUrl | None
+    connectivity_view: ConnectivityView
+    can_view_tickets: bool
+    per_page: int
+    connectivity_full: bool
+
 
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/network", tags=["web-admin-network"])
@@ -739,7 +777,10 @@ def detected_outages_console(
     scope_id: uuid.UUID | None = None,
     status_filter: str = "all",
     customer_page: int = Query(1, ge=1, le=1000),
+    page: int = Query(1, ge=1, le=1000),
+    per_page: int = 20,
     connectivity_view: str = "equipment",
+    connectivity_full: bool = False,
     db: Session = Depends(get_db),
 ):
     """Classifier-driven outage console (design §P4a).
@@ -794,17 +835,38 @@ def detected_outages_console(
     if live:
         context.update(_detected_outages_live_context(db))
     context["selected_node_id"] = node_id
-    context.update(
-        _detected_outages_connectivity_context(
-            request=request,
-            db=db,
-            scope=scope,
-            q=q,
-            scope_id=scope_id,
-            status_filter=status_filter,
-            customer_page=customer_page,
-            connectivity_view=connectivity_view,
+    try:
+        context["connectivity_view"] = ConnectivityView(connectivity_view)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Invalid connectivity view"
+        ) from exc
+    if per_page not in (10, 20, 50, 100):
+        raise HTTPException(status_code=422, detail="Invalid customer page size")
+    context["show_connectivity"] = connectivity_full
+    if connectivity_full:
+        context.update(
+            _detected_outages_connectivity_context(
+                request=request,
+                db=db,
+                scope=scope,
+                q=q,
+                scope_id=scope_id,
+                status_filter=status_filter,
+                customer_page=customer_page,
+                page=page,
+                per_page=per_page,
+                connectivity_view=connectivity_view,
+            )
         )
+    context["connectivity_url"] = (
+        "/admin/network/detected-outages/connectivity?" + request.url.query
+    )
+    context["connectivity_fallback_url"] = (
+        "/admin/network/detected-outages?"
+        + request.url.query
+        + ("&" if request.url.query else "")
+        + "connectivity_full=1#detected-outages-connectivity"
     )
     return templates.TemplateResponse("admin/network/detected_outages.html", context)
 
@@ -840,8 +902,10 @@ def _detected_outages_connectivity_context(
     scope_id: uuid.UUID | None,
     status_filter: str,
     customer_page: int,
+    page: int = 1,
+    per_page: int = 20,
     connectivity_view: str = "equipment",
-) -> dict:
+) -> DetectedOutagesConnectivityContext:
     """Build the existing page's read-only customer view."""
     from app.services.topology.outage_console import (
         ConnectivityFilter,
@@ -860,6 +924,8 @@ def _detected_outages_connectivity_context(
         raise HTTPException(
             status_code=422, detail="Invalid connectivity filter"
         ) from exc
+    if per_page not in (10, 20, 50, 100):
+        raise HTTPException(status_code=422, detail="Invalid customer page size")
     can_view_tickets = can(request, "support:ticket:read")
     if not can_view_tickets and selected_filter == ConnectivityFilter.no_ticket:
         selected_filter = ConnectivityFilter.all
@@ -882,11 +948,40 @@ def _detected_outages_connectivity_context(
     )
     duration = (
         customer_connectivity_24h(
-            db, page=customer_page, include_tickets=can_view_tickets
+            db,
+            page=page if page != 1 else customer_page,
+            page_size=per_page,
+            include_tickets=can_view_tickets,
         )
         if selected_view == ConnectivityView.over_24h
         else None
     )
+
+    def duration_url(
+        *, page: int | None = None, per_page: int | None = None, fragment: bool = False
+    ) -> str:
+        from urllib.parse import urlencode
+
+        assert duration is not None
+        base_url = (
+            "/admin/network/detected-outages/connectivity"
+            if fragment
+            else "/admin/network/detected-outages"
+        )
+        url = duration.query.url(base_url, page=page, per_page=per_page)
+        state = {
+            "connectivity_view": selected_view.value,
+            "scope": selected_scope.value,
+        }
+        if scope_id is not None:
+            state["scope_id"] = str(scope_id)
+        if q:
+            state["q"] = q
+        if request.query_params.get("connectivity_full") == "1":
+            state["connectivity_full"] = "1"
+        anchor = "" if fragment else "#detected-outages-connectivity"
+        return f"{url}&{urlencode(state)}{anchor}"
+
     return {
         "request": request,
         "scope": selected_scope,
@@ -896,9 +991,62 @@ def _detected_outages_connectivity_context(
         "status_filter": selected_filter,
         "detail": detail,
         "duration": duration,
+        "duration_url": duration_url if duration is not None else None,
         "connectivity_view": selected_view,
         "can_view_tickets": can_view_tickets,
+        "per_page": per_page,
+        "connectivity_full": request.query_params.get("connectivity_full") == "1",
     }
+
+
+@router.get(
+    "/detected-outages/connectivity",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("monitoring:read"))],
+)
+def detected_outages_connectivity(
+    request: Request,
+    scope: str = "basestation",
+    q: str = Query("", max_length=80),
+    scope_id: uuid.UUID | None = None,
+    status_filter: str = "all",
+    customer_page: int = Query(1, ge=1, le=1000),
+    page: int = Query(1, ge=1, le=1000),
+    per_page: int = 20,
+    connectivity_view: str = "equipment",
+    db: Session = Depends(get_db),
+):
+    context = _detected_outages_connectivity_context(
+        request=request,
+        db=db,
+        scope=scope,
+        q=q,
+        scope_id=scope_id,
+        status_filter=status_filter,
+        customer_page=customer_page,
+        page=page,
+        per_page=per_page,
+        connectivity_view=connectivity_view,
+    )
+    response = templates.TemplateResponse(
+        "admin/network/_detected_outages_connectivity.html", dict(context)
+    )
+    trigger = request.headers.get("HX-Trigger")
+    if trigger in {
+        "detected-outages-equipment-type",
+        "detected-outages-equipment-filters",
+    }:
+        from urllib.parse import urlencode
+
+        state = {"scope": context["scope"].value}
+        if trigger == "detected-outages-equipment-filters" and context["q"]:
+            state["q"] = context["q"]
+        response.headers["HX-Push-Url"] = (
+            "/admin/network/detected-outages?"
+            + urlencode(state)
+            + "#detected-outages-connectivity"
+        )
+    return response
 
 
 @router.get(

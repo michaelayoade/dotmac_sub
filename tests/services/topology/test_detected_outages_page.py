@@ -18,13 +18,17 @@ from app.services.topology.outage import (
 )
 
 
-def _request(path: str = "/admin/network/detected-outages") -> Request:
+def _request(
+    path: str = "/admin/network/detected-outages",
+    *,
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> Request:
     return Request(
         {
             "type": "http",
             "method": "GET",
             "path": path,
-            "headers": [],
+            "headers": headers or [],
             "query_string": b"",
             "server": ("testserver", 80),
             "scheme": "http",
@@ -98,7 +102,37 @@ def test_console_defers_selected_domain_diagnosis(db_session, monkeypatch):
     selected_id = uuid.uuid4()
     context = _render_context(db_session, monkeypatch, node_id=selected_id)
     assert context["selected_node_id"] == selected_id
-    assert context["detail"] is None
+    assert "detail" not in context
+
+
+def test_console_defers_24_hour_connectivity_query(db_session, monkeypatch):
+    from app.services.topology import outage_console
+    from app.web.admin import network_monitoring
+
+    def unexpected_duration(*args, **kwargs):
+        raise AssertionError("initial page must not query the 24-hour cohort")
+
+    monkeypatch.setattr(
+        outage_console, "customer_connectivity_24h", unexpected_duration
+    )
+    monkeypatch.setattr(
+        network_monitoring, "_base_context", lambda *a, **k: {"request": _request()}
+    )
+    monkeypatch.setattr(
+        network_monitoring.templates,
+        "TemplateResponse",
+        lambda template, context: {"template": template, "context": context},
+    )
+    response = network_monitoring.detected_outages_console(
+        _request(),
+        incident_page=1,
+        customer_page=1,
+        page=1,
+        connectivity_view="over_24h",
+        db=db_session,
+    )
+    assert response["context"]["show_connectivity"] is False
+    assert "duration" not in response["context"]
 
 
 def test_console_paginates_incident_list(db_session, monkeypatch):
@@ -238,7 +272,14 @@ def test_24_hour_context_does_not_load_equipment_or_restricted_tickets(
 
     def duration(db, **kwargs):
         calls.append(kwargs)
-        return projection.ConnectivityDurationPage(rows=(), page=1, has_next=False)
+        query = projection.CONNECTIVITY_DURATION_LIST.build_query(
+            search=None, filters={}, page=1
+        )
+        from app.services.list_query import PageMeta
+
+        return projection.ConnectivityDurationPage(
+            rows=(), query=query, page_meta=PageMeta.from_query(query, 0)
+        )
 
     monkeypatch.setattr(projection, "customer_connectivity_24h", duration)
     context = network_monitoring._detected_outages_connectivity_context(
@@ -254,6 +295,227 @@ def test_24_hour_context_does_not_load_equipment_or_restricted_tickets(
     assert context["choices"] == ()
     assert context["duration"].rows == ()
     assert calls[0]["include_tickets"] is False
+    assert calls[0]["page_size"] == 20
+
+
+def test_connectivity_fragment_uses_duration_page_size(db_session, monkeypatch):
+    from app.services.topology import outage_console as projection
+    from app.web.admin import network_monitoring
+
+    monkeypatch.setattr(network_monitoring, "can", lambda *args: False)
+    calls = []
+
+    def duration(db, **kwargs):
+        calls.append(kwargs)
+        query = projection.CONNECTIVITY_DURATION_LIST.build_query(
+            search=None, filters={}, page=3, per_page=10
+        )
+        from app.services.list_query import PageMeta
+
+        return projection.ConnectivityDurationPage(
+            rows=(), query=query, page_meta=PageMeta.from_query(query, 25)
+        )
+
+    monkeypatch.setattr(projection, "customer_connectivity_24h", duration)
+    monkeypatch.setattr(
+        network_monitoring.templates,
+        "TemplateResponse",
+        lambda template, context: {"template": template, "context": context},
+    )
+    response = network_monitoring.detected_outages_connectivity(
+        _request("/admin/network/detected-outages/connectivity"),
+        scope="basestation",
+        q="",
+        scope_id=None,
+        status_filter="all",
+        customer_page=1,
+        page=3,
+        per_page=10,
+        connectivity_view="over_24h",
+        db=db_session,
+    )
+    assert response["template"] == "admin/network/_detected_outages_connectivity.html"
+    assert calls == [{"page": 3, "page_size": 10, "include_tickets": False}]
+    assert response["context"]["duration"].page_meta.total_pages == 3
+    assert "page=2&per_page=10" in response["context"]["duration_url"](page=2)
+    assert "/detected-outages/connectivity?" in response["context"]["duration_url"](
+        page=2, fragment=True
+    )
+
+
+def test_equipment_type_change_replaces_choices_and_full_page_url(
+    db_session, monkeypatch
+):
+    from fastapi.responses import HTMLResponse
+
+    from app.services.topology import outage_console as projection
+    from app.web.admin import network_monitoring
+
+    calls = []
+
+    def choices(db, *, scope, query, limit):
+        calls.append((scope, query, limit))
+        return ()
+
+    monkeypatch.setattr(projection, "search_scopes", choices)
+    monkeypatch.setattr(network_monitoring, "can", lambda *args: False)
+    monkeypatch.setattr(
+        network_monitoring.templates,
+        "TemplateResponse",
+        lambda template, context: HTMLResponse("fragment"),
+    )
+    response = network_monitoring.detected_outages_connectivity(
+        _request(
+            "/admin/network/detected-outages/connectivity",
+            headers=[(b"hx-trigger", b"detected-outages-equipment-type")],
+        ),
+        scope="cabinet",
+        q="",
+        scope_id=None,
+        status_filter="all",
+        customer_page=1,
+        page=1,
+        per_page=20,
+        connectivity_view="equipment",
+        db=db_session,
+    )
+    assert calls == [(projection.ConnectivityScope.cabinet, "", None)]
+    assert response.headers["HX-Push-Url"] == (
+        "/admin/network/detected-outages?scope=cabinet#detected-outages-connectivity"
+    )
+
+
+def test_24_hour_fragment_renders_days_and_numbered_pages():
+    from jinja2 import Environment, FileSystemLoader
+
+    from app.services.list_query import PageMeta
+    from app.services.topology.outage_console import (
+        CONNECTIVITY_DURATION_LIST,
+        ConnectivityDurationPage,
+        ConnectivityFilter,
+        ConnectivityRow,
+        ConnectivityScope,
+        ConnectivityView,
+    )
+
+    query = CONNECTIVITY_DURATION_LIST.build_query(
+        search=None, filters={}, page=3, per_page=10
+    )
+    duration = ConnectivityDurationPage(
+        rows=(
+            ConnectivityRow(
+                subscription_id=uuid.uuid4(),
+                customer_name="Ada Uche",
+                has_live_session=False,
+                verdict=None,
+                medium=None,
+                signal_dbm=None,
+                downtime_started_at=datetime(2026, 11, 27, tzinfo=UTC),
+                downtime_seconds=2 * 86400 + 3 * 3600 + 4 * 60,
+                downtime_quality="exact",
+                ticket_id=None,
+                ticket_number=None,
+                ticket_status=None,
+            ),
+        ),
+        query=query,
+        page_meta=PageMeta.from_query(query, 25),
+    )
+    env = Environment(loader=FileSystemLoader("templates"), autoescape=True)
+    env.filters["app_datetime"] = lambda value, *_: str(value)
+    html = env.get_template("admin/network/_detected_outages_connectivity.html").render(
+        request=_request(),
+        can=lambda *_: False,
+        scope=ConnectivityScope.basestation,
+        q="",
+        scope_id=None,
+        choices=(),
+        status_filter=ConnectivityFilter.all,
+        detail=None,
+        duration=duration,
+        duration_url=lambda **kwargs: (
+            f"/admin/network/detected-outages?page={kwargs['page']}"
+        ),
+        connectivity_view=ConnectivityView.over_24h,
+        can_view_tickets=False,
+        connectivity_full=False,
+    )
+    assert "2d 3h 4m" in html
+    assert "Showing 21–25 of 25" in html
+    assert 'aria-current="page"' in html
+    assert "/admin/network/detected-outages?page=2" in html
+
+
+def test_equipment_fragment_auto_refreshes_type_without_update_button():
+    from jinja2 import Environment, FileSystemLoader
+
+    from app.services.topology.outage_console import (
+        ConnectivityFilter,
+        ConnectivityScope,
+        ConnectivityView,
+        ScopeChoice,
+    )
+
+    env = Environment(loader=FileSystemLoader("templates"), autoescape=True)
+    env.filters["app_datetime"] = lambda value, *_: str(value)
+    html = env.get_template("admin/network/_detected_outages_connectivity.html").render(
+        request=_request(),
+        can=lambda *_: False,
+        scope=ConnectivityScope.basestation,
+        q="",
+        scope_id=None,
+        choices=(ScopeChoice(id=uuid.uuid4(), name="Test BTS"),),
+        status_filter=ConnectivityFilter.all,
+        detail=None,
+        duration=None,
+        duration_url=None,
+        connectivity_view=ConnectivityView.equipment,
+        can_view_tickets=False,
+        connectivity_full=False,
+    )
+    assert 'id="detected-outages-equipment-type"' in html
+    assert 'hx-trigger="change"' in html
+    assert 'hx-params="scope"' in html
+    assert ">Search</button>" in html
+    assert "Update list" not in html
+
+
+def test_node_health_chart_has_visible_state_breakdown():
+    from jinja2 import Environment, FileSystemLoader
+
+    env = Environment(loader=FileSystemLoader("templates"), autoescape=True)
+    html = env.get_template("admin/network/_detected_outages_live.html").render(
+        summary={
+            "total_nodes": 5,
+            "counts": {
+                "healthy": 2,
+                "node_outage": 1,
+                "service_fault": 1,
+                "monitoring_fault": 1,
+                "unknown": 0,
+            },
+        },
+        active={"outages": [], "monitoring_faults": []},
+    )
+    assert "h-72 w-72" in html
+    assert "Classifier states · count and share" in html
+    for label in (
+        "Healthy",
+        "Node outage",
+        "Service fault",
+        "Monitoring fault",
+        "Unknown",
+    ):
+        assert label in html
+    assert "40.0%" in html
+    assert "20.0%" in html
+    assert "0.0%" in html
+    empty = env.get_template("admin/network/_detected_outages_live.html").render(
+        summary={"total_nodes": 0, "counts": {}},
+        active={"outages": [], "monitoring_faults": []},
+    )
+    assert 'id="node-health-chart"' not in empty
+    assert "nodes checked" in empty
 
 
 def test_branch_fragment_loads_one_pon_page(db_session, monkeypatch):
@@ -365,6 +627,12 @@ def test_detected_outages_route_requires_monitoring_read():
     )
     # The auth dependency is declared on the route (same pattern as siblings).
     assert route.dependencies, "route must carry a require_permission dependency"
+    connectivity_route = next(
+        r
+        for r in router.routes
+        if getattr(r, "path", None) == "/network/detected-outages/connectivity"
+    )
+    assert connectivity_route.dependencies
     live_route = next(
         r
         for r in router.routes
@@ -388,6 +656,9 @@ def test_detected_outages_route_requires_monitoring_read():
 def test_detected_outages_template_compiles():
     Jinja2Templates(directory="templates").env.get_template(
         "admin/network/detected_outages.html"
+    )
+    Jinja2Templates(directory="templates").env.get_template(
+        "admin/network/_detected_outages_connectivity.html"
     )
     Jinja2Templates(directory="templates").env.get_template(
         "admin/network/_detected_outages_live.html"
