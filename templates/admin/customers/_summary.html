@@ -1,0 +1,63 @@
+{% from "components/ui/macros.html" import stats_card, icon_users, icon_user, icon_building %}
+{% set customer_stats = stats if stats is mapping else {} %}
+{% set total_customers = customer_stats.get('total_customers', 0) %}
+{% set total_people = customer_stats.get('total_people', 0) %}
+{% set total_businesses = customer_stats.get('total_organizations', 0) %}
+    <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {{ stats_card("Total Customers", total_customers,
+            icon=icon_users(), color="amber", color2="orange", href="/admin/customers?eager=true" if eager|default(false) else "/admin/customers",
+            action_label="Open customer list →"
+        ) }}
+        {{ stats_card("Individuals", total_people,
+            icon=icon_user(), color="blue", color2="indigo", href="/admin/customers?customer_type=person&eager=true" if eager|default(false) else "/admin/customers?customer_type=person",
+            action_label="Open individual customers →"
+        ) }}
+        {{ stats_card("Businesses", total_businesses,
+            icon=icon_building(), color="purple", color2="violet", href="/admin/customers?customer_type=business&eager=true" if eager|default(false) else "/admin/customers?customer_type=business",
+            action_label="Open business customers →"
+        ) }}
+
+        {# Composition Donut — custom inline #}
+        <div class="relative overflow-hidden rounded-2xl border border-slate-200/60 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
+            <div class="absolute -right-8 -bottom-8 h-32 w-32 rounded-full bg-gradient-to-br from-slate-500/5 to-slate-600/10"></div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">Composition</p>
+            <div class="relative mt-3 flex items-center gap-4">
+                <div class="relative h-14 w-14">
+                    {# Composition reflects the People-vs-Orgs split of the customer
+                       base, so the denominator must be people+orgs (both global
+                       counts), NOT total_customers — which is the filtered total and
+                       would otherwise blow the percentage past 100% when a filter
+                       is active. #}
+                    {% set composition_total = total_people + total_businesses %}
+                    {% set people_pct = (total_people / composition_total * 100) | round | int if composition_total else 50 %}
+                    {% set org_pct = 100 - people_pct %}
+                    <svg class="h-14 w-14 -rotate-90" viewBox="0 0 36 36">
+                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4" class="text-slate-100 dark:text-slate-700"/>
+                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4"
+                                stroke-dasharray="{{ people_pct }} {{ 100 - people_pct }}"
+                                class="text-blue-500 dark:text-blue-400"/>
+                        <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" stroke-width="4"
+                                stroke-dasharray="{{ org_pct }} {{ 100 - org_pct }}"
+                                stroke-dashoffset="-{{ people_pct }}"
+                                class="text-purple-500 dark:text-purple-400"/>
+                    </svg>
+                </div>
+                <div class="flex-1 space-y-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <span class="h-2 w-2 rounded-full bg-blue-500"></span>
+                            People
+                        </span>
+                        <span class="font-semibold tabular-nums text-slate-900 dark:text-white">{{ people_pct }}%</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <span class="h-2 w-2 rounded-full bg-purple-500"></span>
+                            Orgs
+                        </span>
+                        <span class="font-semibold tabular-nums text-slate-900 dark:text-white">{{ org_pct }}%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>

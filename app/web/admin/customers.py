@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,7 @@ from app.services import (
 )
 from app.services import customer_connection_types as customer_connection_types_service
 from app.services import customer_network_path as customer_network_path_service
+from app.services import customer_regions as customer_regions_service
 from app.services import customer_timeline as customer_timeline_service
 from app.services import network_monitoring as network_monitoring_service
 from app.services import subscriber as subscriber_service
@@ -739,6 +740,7 @@ def customers_list(
     direction: Literal["asc", "desc"] = Query("desc", alias="dir"),
     page: int = Query(1, ge=1),
     per_page: str | None = Query("25"),
+    eager: bool = Query(False),
     db: Session = Depends(get_db),
 ):
     """List all customers with search and filtering."""
@@ -769,13 +771,51 @@ def customers_list(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    page_data = web_customer_lists_service.build_customers_index_context(
-        db=db,
-        list_query=list_query,
-    )
-    subscription_action_permissions = _subscription_action_permission_context(
-        request, db
-    )
+    is_fragment = bool(request.headers.get("HX-Request"))
+    if is_fragment or eager:
+        page_data: dict[str, Any] = (
+            web_customer_lists_service.build_customers_index_context(
+                db=db,
+                list_query=list_query,
+            )
+        )
+    else:
+        shell = web_customer_lists_service.build_customer_list_shell(
+            db=db, list_query=list_query
+        )
+        selected_infrastructure = shell.selected_infrastructure
+        page_data = {
+            "list_query": list_query,
+            "search": list_query.search,
+            "status": list_query.filter_value("status") or "",
+            "customer_type": list_query.filter_value("customer_type"),
+            "billing_mode": list_query.filter_value("billing_mode") or "",
+            "infrastructure_type": list_query.filter_value("infrastructure_type") or "",
+            "infrastructure_id": list_query.filter_value("infrastructure_id") or "",
+            "region_id": list_query.filter_value("region_id") or "",
+            "region_options": [
+                {"value": str(option.id), "label": option.name, "color": option.color}
+                for option in shell.region_options
+            ]
+            + [
+                {
+                    "value": customer_regions_service.UNASSIGNED_REGION_FILTER,
+                    "label": "Unassigned",
+                    "color": "#94a3b8",
+                }
+            ],
+            "selected_infrastructure": (
+                {
+                    "id": str(selected_infrastructure.id),
+                    "label": selected_infrastructure.label,
+                    "context": selected_infrastructure.context,
+                }
+                if selected_infrastructure is not None
+                else None
+            ),
+            "active_filter_count": shell.active_filter_count,
+            "lazy_load": True,
+        }
     customer_bulk_action_contract = (
         web_customer_bulk_actions_service.build_customer_bulk_action_contract(
             db,
@@ -783,27 +823,26 @@ def customers_list(
         )
     )
 
-    effective_query = page_data["list_query"]
-    page_was_clamped = effective_query.page != page
-
     # Check if this is an HTMX request for table body only
-    if request.headers.get("HX-Request"):
+    if is_fragment:
+        effective_query = page_data["list_query"]
         response = templates.TemplateResponse(
-            "admin/customers/_table.html",
+            "admin/customers/_table_response.html",
             {
                 "request": request,
                 **page_data,
-                **subscription_action_permissions,
+                "eager": eager,
+                **_subscription_action_permission_context(request, db),
                 "customer_bulk_action_contract": customer_bulk_action_contract,
             },
         )
-        if page_was_clamped:
+        if effective_query.page != page:
             response.headers["HX-Replace-Url"] = effective_query.url("/admin/customers")
         return response
 
-    if page_was_clamped:
+    if eager and page_data["list_query"].page != page:
         return RedirectResponse(
-            url=effective_query.url("/admin/customers"),
+            url=page_data["list_query"].url("/admin/customers") + "&eager=true",
             status_code=307,
         )
 
@@ -818,15 +857,71 @@ def customers_list(
         {
             "request": request,
             **page_data,
-            **subscription_action_permissions,
+            "eager": eager,
+            **(_subscription_action_permission_context(request, db) if eager else {}),
             "customer_bulk_action_contract": customer_bulk_action_contract,
-            **web_notifications_service.customer_notification_picker_context(db),
+            **(
+                web_notifications_service.customer_notification_picker_context(db)
+                if eager
+                else {
+                    "bulk_notification_channels": [],
+                    "bulk_notification_templates": [],
+                }
+            ),
             "active_page": "customers",
             "active_menu": "operations",
             "current_user": current_user,
             "sidebar_stats": sidebar_stats,
         },
     )
+
+
+class CustomerNotificationChannelOption(BaseModel):
+    id: str
+    label: str
+    enabled: bool
+    ready: bool
+    message: str
+    template_count: int
+    settings_url: str | None
+
+
+class CustomerNotificationTemplateOption(BaseModel):
+    id: str
+    name: str
+    code: str
+    language: str
+    label: str
+    channel: str
+    purpose: str
+    subject: str
+    is_active: bool
+    is_registry_template: bool
+    provider_template_name: str
+
+
+class CustomerNotificationPickerResponse(BaseModel):
+    bulk_notification_channels: list[CustomerNotificationChannelOption]
+    bulk_notification_templates: list[CustomerNotificationTemplateOption]
+
+
+@router.get(
+    "/bulk/picker-options",
+    dependencies=[
+        Depends(
+            require_permission(
+                web_customer_bulk_actions_service.CUSTOMER_MESSAGE_SEND_PERMISSION
+            )
+        )
+    ],
+)
+def customer_bulk_picker_options(
+    db: Session = Depends(get_db),
+) -> CustomerNotificationPickerResponse:
+    """Load message choices only when the customer send dialog opens."""
+
+    context = web_notifications_service.customer_notification_picker_context(db)
+    return CustomerNotificationPickerResponse.model_validate(context)
 
 
 # Note: /new routes must be defined BEFORE /{customer_id} to avoid path matching issues

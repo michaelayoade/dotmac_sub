@@ -159,6 +159,33 @@ def _confirmed_selected_scope(db_session, *customer_ids: str) -> dict[str, objec
     }
 
 
+def test_filtered_bulk_scope_preserves_unassigned_region(monkeypatch):
+    observed = {}
+
+    def list_scope(_db, **filters):
+        observed.update(filters)
+        return []
+
+    monkeypatch.setattr(
+        web_customer_actions.web_customer_lists_service,
+        "list_customers_for_scope",
+        list_scope,
+    )
+    resolved = web_customer_actions.resolve_bulk_customer_scope(
+        None,
+        {
+            "selection": {
+                "mode": "filtered",
+                "filters": {"region_id": "unassigned", "status": "suspended"},
+            }
+        },
+    )
+
+    assert resolved.matched_count == 0
+    assert observed["region_id"] == "unassigned"
+    assert observed["status"] == "suspended"
+
+
 def _previewed_message_payload(
     db_session,
     *,

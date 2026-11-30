@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.models.catalog import (
     AccessType,
@@ -40,13 +41,40 @@ from app.models.subscription_billing_treatment import (
     SubscriptionBillingArrangement,
     SubscriptionBillingTreatment,
 )
+from app.services import web_customer_lists as web_customer_lists_service
 from app.services.web_customer_lists import (
     CUSTOMER_LIST_DEFINITION,
     build_customer_list_query,
+    build_customer_list_shell,
     build_customers_index_context,
     customer_name_presentation,
     search_customer_infrastructure_options,
 )
+
+
+def test_customer_shell_defers_the_expensive_list_projection(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = build_customer_list_query(
+        search=None,
+        status="suspended",
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+        region_id="unassigned",
+    )
+
+    def reject_list_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("The initial shell must not count or project customers")
+
+    monkeypatch.setattr(
+        web_customer_lists_service, "build_customer_list_page", reject_list_read
+    )
+
+    shell = build_customer_list_shell(db_session, list_query=query)
+
+    assert shell.list_query.filter_value("region_id") == "unassigned"
+    assert shell.active_filter_count == 2
 
 
 def test_customer_name_presentation_keeps_four_words_unchanged():

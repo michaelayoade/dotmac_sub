@@ -3719,7 +3719,11 @@ will reject.
    CSV scope and typed analytical row projection. Full and selected exports
    preserve the canonical list filters and ordering, while account identity,
    subscription/plan state, IP assignment, NAS, and location values remain
-   projections of their respective domain owners.
+   projections of their respective domain owners. Region filters accept a
+   configured UUID or the `unassigned` sentinel, which uses the canonical
+   winning-region relation. The first admin response renders a small filter
+   shell; the table and summary load asynchronously, and filtered bulk actions
+   re-resolve the same normalized region scope.
 4. The configurable-table customer data endpoint is now a compatibility
    projection over `app.services.web_customer_lists`. `app.services.table_config`
    still owns saved column visibility/order and serialization, but it does not
