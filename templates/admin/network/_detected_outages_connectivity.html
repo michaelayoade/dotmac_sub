@@ -19,7 +19,7 @@
 
         {% if connectivity_view.value == 'equipment' %}
         <form id="detected-outages-equipment-filters" method="get"
-              action="/admin/network/detected-outages#detected-outages-connectivity"
+              action="/admin/network/detected-outages"
               hx-get="/admin/network/detected-outages/connectivity" hx-trigger="submit"
               hx-params="scope,q" hx-target="#detected-outages-connectivity" hx-swap="outerHTML"
               hx-sync="#detected-outages-connectivity:replace"
@@ -84,7 +84,7 @@
             {% else %}
             <h3 class="font-medium text-slate-900 dark:text-white">Customers without a live session for 24+ hours</h3>
             <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Across active subscriptions, regardless of equipment health. A confirmed outage uses its recorded start; otherwise the last disconnect is an estimate. No live session alone does not prove a provider outage. Customers with an unknown start are excluded.</p>
-            <form method="get" action="/admin/network/detected-outages#detected-outages-connectivity" class="mt-3 flex items-end gap-3">
+            <form method="get" action="/admin/network/detected-outages" class="mt-3 flex items-end gap-3">
                 <input type="hidden" name="connectivity_view" value="over_24h">
                 {% if connectivity_full %}<input type="hidden" name="connectivity_full" value="1">{% endif %}
                 <input type="hidden" name="scope" value="{{ scope.value }}">

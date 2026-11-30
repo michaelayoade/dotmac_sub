@@ -1029,7 +1029,7 @@ def detected_outages_connectivity(
         connectivity_view=connectivity_view,
     )
     response = templates.TemplateResponse(
-        "admin/network/_detected_outages_connectivity.html", context
+        "admin/network/_detected_outages_connectivity.html", dict(context)
     )
     trigger = request.headers.get("HX-Trigger")
     if trigger in {
