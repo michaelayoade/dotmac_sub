@@ -120,23 +120,17 @@
                             <td class="py-2">{% if not can_view_tickets %}<span class="text-slate-400">Restricted</span>{% elif c.ticket_id %}<a href="/admin/support/tickets/{{ c.ticket_id }}" class="text-sky-700 hover:underline dark:text-sky-300">#{{ c.ticket_number or c.ticket_id }} · {{ c.ticket_status }}</a>{% else %}<span class="text-slate-500">No open service ticket</span>{% endif %}</td>
                         </tr>
                         {% else %}
-                        <tr><td colspan="{{ 8 if duration else 7 }}" class="py-4 text-slate-500">{{ 'No customers have a recorded 24-hour session gap.' if duration else 'No customers match this filter.' }}</td></tr>
+                        <tr><td colspan="{{ 8 if duration else 7 }}" class="py-4 text-slate-500">{{ ('No customers on this page.' if duration.page > 1 else 'No customers have a recorded 24-hour session gap.') if duration else 'No customers match this filter.' }}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
             {% if duration %}
-            {% set page_meta = duration.page_meta %}
             <nav aria-label="Customer connectivity pages" class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span class="text-slate-600 dark:text-slate-300">Showing {{ page_meta.start_item }}–{{ page_meta.end_item }} of {{ page_meta.total_items }} · Page {{ page_meta.page }} of {{ page_meta.total_pages }}</span>
+                <span class="text-slate-600 dark:text-slate-300">{% if duration.rows %}Showing {{ duration.start_item }}–{{ duration.end_item }} · {% endif %}Page {{ duration.page }}</span>
                 <div class="flex flex-wrap items-center gap-2">
-                    {% if page_meta.has_previous %}<a href="{{ duration_url(page=page_meta.page - 1) }}" hx-get="{{ duration_url(page=page_meta.page - 1, fragment=True) }}" hx-target="#detected-outages-connectivity" hx-swap="outerHTML" hx-push-url="{{ duration_url(page=page_meta.page - 1) }}" class="text-sky-700 underline dark:text-sky-300">Previous</a>{% endif %}
-                    {% for number in page_meta.navigation %}
-                    {% if number is none %}<span aria-hidden="true">…</span>
-                    {% elif number == page_meta.page %}<span aria-current="page" class="rounded bg-sky-100 px-2 py-1 font-semibold text-sky-800 dark:bg-sky-900 dark:text-sky-200">{{ number }}</span>
-                    {% else %}<a href="{{ duration_url(page=number) }}" hx-get="{{ duration_url(page=number, fragment=True) }}" hx-target="#detected-outages-connectivity" hx-swap="outerHTML" hx-push-url="{{ duration_url(page=number) }}" class="rounded px-2 py-1 text-sky-700 underline dark:text-sky-300">{{ number }}</a>{% endif %}
-                    {% endfor %}
-                    {% if page_meta.has_next %}<a href="{{ duration_url(page=page_meta.page + 1) }}" hx-get="{{ duration_url(page=page_meta.page + 1, fragment=True) }}" hx-target="#detected-outages-connectivity" hx-swap="outerHTML" hx-push-url="{{ duration_url(page=page_meta.page + 1) }}" class="text-sky-700 underline dark:text-sky-300">Next</a>{% endif %}
+                    {% if duration.has_previous %}<a href="{{ duration_url(page=duration.page - 1) }}" hx-get="{{ duration_url(page=duration.page - 1, fragment=True) }}" hx-target="#detected-outages-connectivity" hx-swap="outerHTML" hx-push-url="{{ duration_url(page=duration.page - 1) }}" class="text-sky-700 underline dark:text-sky-300">Previous</a>{% endif %}
+                    {% if duration.has_next %}<a href="{{ duration_url(page=duration.page + 1) }}" hx-get="{{ duration_url(page=duration.page + 1, fragment=True) }}" hx-target="#detected-outages-connectivity" hx-swap="outerHTML" hx-push-url="{{ duration_url(page=duration.page + 1) }}" class="text-sky-700 underline dark:text-sky-300">Next</a>{% endif %}
                 </div>
             </nav>
             {% else %}

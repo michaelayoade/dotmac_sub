@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -29,6 +30,7 @@ class RadiusActiveSession(Base):
 
     __tablename__ = "radius_active_sessions"
     __table_args__ = (
+        Index("ix_radius_active_sessions_subscription_id", "subscription_id"),
         UniqueConstraint(
             "acct_session_id",
             "nas_device_id",
