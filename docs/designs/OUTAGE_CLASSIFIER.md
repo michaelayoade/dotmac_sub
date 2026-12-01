@@ -18,15 +18,18 @@ states remain distinct. The table scrolls horizontally on narrow screens.
 cohort: active subscriptions with no fresh RADIUS session and a known downtime
 start at least 24 hours old. An open confirmed outage interval supplies the
 start ahead of an estimated accounting disconnect. The list sorts by start
-then subscription ID, counts the exact filtered cohort, and reads only the
-selected page. Its typed list contract offers 10, 20, 50, and 100 rows, with
-20 as the default. Out-of-range pages resolve to the last valid page. The UI
-shows the total and numbered navigation, and formats the owner's elapsed
-seconds as days, hours, and minutes. The source timestamp and estimate marker
-remain visible so duration is not mistaken for confirmed provider downtime.
-The latest accounting disconnect is looked up by subscription through the
-existing subscription index, avoiding a grouped scan of every historical
-accounting session before filtering the active cohort.
+then subscription ID, and reads one bounded page plus one row to determine
+whether a next page exists. It never counts the full cohort on the page request.
+Its typed list contract offers 10, 20, 50, and 100 rows, with 20 as the
+default. The UI offers Previous and Next navigation and shows only the row
+range and current page, without a total count. It formats the owner's
+elapsed seconds as days, hours, and minutes. The source timestamp and estimate
+marker remain visible so duration is not mistaken for confirmed provider
+downtime. The latest accounting disconnect is looked up by subscription using
+the `(subscription_id, session_end)` index; the fresh-session probe uses the
+`radius_active_sessions(subscription_id)` index. Both indexes are additive,
+built concurrently on PostgreSQL, and support the bounded read without a
+fleet-wide count.
 
 On the By equipment tab, changing BTS/Cabinet/Node type refreshes the equipment
 choices in place. The previous equipment ID, search text, and customer rows are

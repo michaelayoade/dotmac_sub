@@ -24,6 +24,27 @@ from app.services.topology.outage_console import (
 )
 
 
+def test_24_hour_view_skips_full_count_on_empty_page():
+    from unittest.mock import Mock
+
+    from sqlalchemy.orm import Session
+
+    db = Mock(spec=Session)
+    db.execute.return_value.all.return_value = []
+
+    result = customer_connectivity_24h(
+        db, now=datetime(2026, 12, 1, tzinfo=UTC), page=7, page_size=10
+    )
+
+    assert result.rows == ()
+    assert result.page == 7
+    assert result.has_previous is True
+    db.execute.assert_called_once()
+    query = db.execute.call_args.args[0]
+    assert "count(" not in str(query).lower()
+    assert 11 in query.compile().params.values()
+
+
 def _node_customer(db, offer_id):
     nas = NasDevice(name="connectivity-nas", management_ip="10.9.2.1")
     db.add(nas)
@@ -258,12 +279,14 @@ def test_24_hour_view_includes_confirmed_customer_and_excludes_live_session(
     assert result.rows[0].downtime_quality == "exact"
     assert result.rows[0].basestation_name == site.name
     assert result.rows[0].ticket_id == ticket.id
-    assert result.page_meta.total_items == 1
-    assert result.page_meta.total_pages == 1
+    assert result.start_item == 1
+    assert result.end_item == 1
     assert result.query.per_page == 20
-    assert (
-        customer_connectivity_24h(db_session, now=now, page=99, page_size=10).page == 1
-    )
+    empty_page = customer_connectivity_24h(db_session, now=now, page=99, page_size=10)
+    assert empty_page.page == 99
+    assert empty_page.rows == ()
+    assert empty_page.has_previous is True
+    assert empty_page.start_item == 0
     assert customer_connectivity_24h(db_session, now=now).rows[0].ticket_id is None
 
     db_session.add(
@@ -321,7 +344,7 @@ def test_24_hour_view_marks_estimate_and_missing_bts(db_session, catalog_offer):
     assert customer_connectivity_24h(db_session, now=now).rows == ()
 
 
-def test_24_hour_view_counts_before_paginating(db_session, catalog_offer):
+def test_24_hour_view_uses_bounded_pagination(db_session, catalog_offer):
     _, _, _, first = _node_customer(db_session, catalog_offer.id)
     now = datetime.now(UTC)
     subscriptions = [first]
@@ -356,10 +379,14 @@ def test_24_hour_view_counts_before_paginating(db_session, catalog_offer):
         )
     db_session.flush()
 
+    first_page = customer_connectivity_24h(db_session, now=now, page=1, page_size=10)
+    assert len(first_page.rows) == 10
+    assert first_page.has_next is True
+    assert first_page.start_item == 1
+    assert first_page.end_item == 10
+
     result = customer_connectivity_24h(db_session, now=now, page=2, page_size=10)
-    assert result.page_meta.total_items == 11
-    assert result.page_meta.total_pages == 2
-    assert result.page_meta.start_item == 11
-    assert result.page_meta.end_item == 11
+    assert result.start_item == 11
+    assert result.end_item == 11
     assert len(result.rows) == 1
     assert result.has_next is False

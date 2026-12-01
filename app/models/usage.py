@@ -135,6 +135,11 @@ class RadiusAccountingSession(Base):
             "subscription_id",
         ),
         Index(
+            "ix_radius_accounting_sessions_subscription_end",
+            "subscription_id",
+            "session_end",
+        ),
+        Index(
             "ix_radius_accounting_sessions_credential_session",
             "access_credential_id",
             "session_id",

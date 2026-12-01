@@ -209,7 +209,9 @@ Tables are the primary work surface for repeated operational workflows.
   disclosure.
 - Search by domain identifiers used in real operations.
 - Use server-side filtering, sorting, pagination, totals, and exports for large
-  datasets.
+  datasets. When an exact count would block an operational page, a bounded
+  query may show the row range and current page with Previous/Next navigation
+  instead; the owning design must name this behavior and its evidence.
 - The System Users table defaults to 25 rows. Its page and page-size requests
   preserve active search, role, status, filters, and sorting. Page links update
   the table without rebuilding the page, keep a usable direct URL and browser
