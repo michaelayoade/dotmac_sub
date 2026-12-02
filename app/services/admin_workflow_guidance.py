@@ -2638,12 +2638,11 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
     "regional-performance-report": (
         _action("filter-regional-report", "Filter regional performance", 0),
         _action("switch-regional-report-view", "Switch customer or POP site view", 1),
-        _action("review-regional-metrics", "Review regional metrics", 2, 3),
+        _action("review-regional-metrics", "Review regional metrics", 2, 4),
         _action("open-regional-customers", "Open regional customers", 3),
         _action(
             "export-regional-report",
             "Export the regional report",
-            4,
             5,
             permission="reports:billing:export",
         ),
