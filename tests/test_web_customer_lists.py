@@ -20,6 +20,7 @@ from app.models.catalog import (
     Subscription,
     SubscriptionStatus,
 )
+from app.models.customer_region import CustomerRegion
 from app.models.network import (
     CPEDevice,
     DeviceStatus,
@@ -827,6 +828,50 @@ def test_customer_nas_filter_still_uses_subscription_nas(db_session):
     assert karu_customer.email in emails
     assert "nas_options" not in context
     assert "pop_site_options" not in context
+
+
+def test_customer_is_visible_in_each_subscription_nas_region(db_session):
+    north_nas = _make_nas(db_session, "North access")
+    south_nas = _make_nas(db_session, "South access")
+    north = CustomerRegion(
+        name=f"North {uuid.uuid4().hex[:8]}", nas_devices=[north_nas]
+    )
+    south = CustomerRegion(
+        name=f"South {uuid.uuid4().hex[:8]}", nas_devices=[south_nas]
+    )
+    customer = _make_customer(
+        db_session, f"multi-region-{uuid.uuid4().hex[:8]}@example.com"
+    )
+    _make_subscription(
+        db_session, customer, status=SubscriptionStatus.active, nas_device=north_nas
+    )
+    _make_subscription(
+        db_session, customer, status=SubscriptionStatus.active, nas_device=south_nas
+    )
+    db_session.add_all([north, south])
+    db_session.commit()
+
+    common = dict(
+        search=None,
+        status=None,
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+        page=1,
+        per_page=25,
+    )
+    for region in (north, south):
+        context = _build_context(db_session, **common, region_id=str(region.id))
+        matching = next(
+            item for item in context["customers"] if item["email"] == customer.email
+        )
+        assert {item["id"] for item in matching["regions"]} == {
+            str(north.id),
+            str(south.id),
+        }
+
+    unassigned = _build_context(db_session, **common, region_id="unassigned")
+    assert customer.email not in {item["email"] for item in unassigned["customers"]}
 
 
 def test_infrastructure_typeahead_is_bounded_and_requires_two_characters(db_session):

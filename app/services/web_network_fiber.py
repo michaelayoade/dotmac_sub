@@ -262,16 +262,6 @@ def _customer_map_payload(
             snapshots_by_subscriber.setdefault(subscription.subscriber_id, []).append(
                 snapshot
             )
-            snapshot_nas = cast(UUID | None, snapshot.nas_device_id)
-            if snapshot_nas is not None:
-                nas_ids_by_subscriber[subscription.subscriber_id] = frozenset(
-                    (
-                        *nas_ids_by_subscriber.get(
-                            subscription.subscriber_id, frozenset()
-                        ),
-                        snapshot_nas,
-                    )
-                )
         provisioning_nas = cast(UUID | None, subscription.provisioning_nas_device_id)
         if provisioning_nas is not None:
             nas_ids_by_subscriber[subscription.subscriber_id] = frozenset(
@@ -294,11 +284,8 @@ def _customer_map_payload(
         connectivity = connectivity_by_subscriber.get(
             address.subscriber_id, inactive_connectivity
         )
-        region = customer_regions.resolve_region(
+        region = customer_regions.resolve_regions(
             configured_regions,
-            latitude=float(address.latitude),
-            longitude=float(address.longitude),
-            pop_site_id=address.pop_site_id,
             nas_device_ids=nas_ids_by_subscriber.get(
                 address.subscriber_id, frozenset()
             ),
@@ -322,23 +309,16 @@ def _customer_map_payload(
                         else None
                     ),
                     "connectivity": connectivity.to_transport(),
-                    "region_name": region.name if region else None,
-                    "region_color": region.color if region else None,
+                    "region_name": ", ".join(item.name for item in region) or None,
+                    "region_color": region[0].color
+                    if len(region) == 1
+                    else ("#64748b" if region else None),
                 },
             }
         )
     return {
         "features": features,
-        "customer_regions": [
-            {
-                "name": region.name,
-                "latitude": float(region.latitude),
-                "longitude": float(region.longitude),
-                "radius_meters": float(region.radius_meters),
-                "color": region.color,
-            }
-            for region in configured_regions
-        ],
+        "customer_regions": [],
         "customer_count": len(customer_addresses),
         "customer_map_count": len(customer_addresses),
     }
@@ -684,16 +664,6 @@ def get_fiber_reports_data(db: Session, map_limit: int | None) -> dict[str, obje
             snapshots_by_subscriber.setdefault(subscription.subscriber_id, []).append(
                 snapshot
             )
-            snapshot_nas_id = cast(UUID | None, snapshot.nas_device_id)
-            if snapshot_nas_id is not None:
-                nas_ids_by_subscriber[subscription.subscriber_id] = frozenset(
-                    (
-                        *nas_ids_by_subscriber.get(
-                            subscription.subscriber_id, frozenset()
-                        ),
-                        snapshot_nas_id,
-                    )
-                )
         provisioning_nas_id = cast(UUID | None, subscription.provisioning_nas_device_id)
         if provisioning_nas_id is not None:
             nas_ids_by_subscriber[subscription.subscriber_id] = frozenset(
@@ -716,11 +686,8 @@ def get_fiber_reports_data(db: Session, map_limit: int | None) -> dict[str, obje
         connectivity = connectivity_by_subscriber.get(
             address.subscriber_id, inactive_connectivity
         )
-        region = customer_regions.resolve_region(
+        region = customer_regions.resolve_regions(
             configured_regions,
-            latitude=float(address.latitude),
-            longitude=float(address.longitude),
-            pop_site_id=address.pop_site_id,
             nas_device_ids=nas_ids_by_subscriber.get(
                 address.subscriber_id, frozenset()
             ),
@@ -744,8 +711,10 @@ def get_fiber_reports_data(db: Session, map_limit: int | None) -> dict[str, obje
                         else None
                     ),
                     "connectivity": connectivity.to_transport(),
-                    "region_name": region.name if region else None,
-                    "region_color": region.color if region else None,
+                    "region_name": ", ".join(item.name for item in region) or None,
+                    "region_color": region[0].color
+                    if len(region) == 1
+                    else ("#64748b" if region else None),
                 },
             }
         )
@@ -804,16 +773,7 @@ def get_fiber_reports_data(db: Session, map_limit: int | None) -> dict[str, obje
     return {
         "stats": stats,
         "customer_geojson": {"type": "FeatureCollection", "features": features},
-        "customer_regions": [
-            {
-                "name": region.name,
-                "latitude": float(region.latitude),
-                "longitude": float(region.longitude),
-                "radius_meters": float(region.radius_meters),
-                "color": region.color,
-            }
-            for region in configured_regions
-        ],
+        "customer_regions": [],
         "customer_count": customer_total,
         "customer_map_count": len(customer_addresses),
     }

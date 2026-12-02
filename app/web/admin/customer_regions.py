@@ -37,11 +37,12 @@ def _optional_uuid(value: str | None) -> UUID | None:
     return UUID(normalized) if normalized else None
 
 
-def _safe_optional_uuid(value: str | None) -> UUID | None:
+def _is_uuid(value: str) -> bool:
     try:
-        return _optional_uuid(value)
-    except (TypeError, ValueError):
-        return None
+        UUID(value)
+        return True
+    except ValueError:
+        return False
 
 
 @router.get(
@@ -56,8 +57,7 @@ def customer_regions_index(request: Request, db: Session = Depends(get_db)):
             request,
             db,
             regions=customer_regions.list_regions(db),
-            infrastructure_options=customer_regions.infrastructure_options(db),
-            match_modes=customer_regions.REGION_MATCH_MODES,
+            selected_nas=(),
             error=None,
             editing_region=None,
         ),
@@ -81,12 +81,9 @@ def customer_region_edit(
             request,
             db,
             regions=customer_regions.list_regions(db),
-            infrastructure_options=customer_regions.infrastructure_options(
-                db,
-                nas_device_id=region.nas_device_id,
-                pop_site_id=region.pop_site_id,
+            selected_nas=customer_regions.infrastructure_options(
+                db, nas_device_ids=tuple(device.id for device in region.nas_devices)
             ),
-            match_modes=customer_regions.REGION_MATCH_MODES,
             error=None,
             editing_region=region,
         ),
@@ -100,14 +97,8 @@ def customer_region_edit(
 def customer_region_save(
     request: Request,
     name: str = Form(...),
-    latitude: float = Form(...),
-    longitude: float = Form(...),
-    radius_meters: float = Form(...),
     color: str = Form(customer_regions.DEFAULT_REGION_COLOR),
-    match_mode: str = Form("nearest"),
-    priority: int = Form(0),
-    nas_device_id: str | None = Form(None),
-    pop_site_id: str | None = Form(None),
+    nas_device_ids: list[str] = Form([]),
     notes: str | None = Form(None),
     is_active: str | None = Form(None),
     region_id: str | None = Form(None),
@@ -118,14 +109,8 @@ def customer_region_save(
     form_values = {
         "region_id": region_id or "",
         "name": name,
-        "latitude": latitude,
-        "longitude": longitude,
-        "radius_meters": radius_meters,
         "color": color,
-        "match_mode": match_mode,
-        "priority": priority,
-        "nas_device_id": nas_device_id or "",
-        "pop_site_id": pop_site_id or "",
+        "nas_device_ids": nas_device_ids,
         "notes": notes or "",
         "is_active": is_active is not None,
     }
@@ -153,14 +138,8 @@ def customer_region_save(
                 ),
                 region_id=parsed_region_id,
                 name=name,
-                latitude=latitude,
-                longitude=longitude,
-                radius_meters=radius_meters,
                 color=color,
-                match_mode=match_mode,
-                priority=priority,
-                nas_device_id=_optional_uuid(nas_device_id),
-                pop_site_id=_optional_uuid(pop_site_id),
+                nas_device_ids=tuple(UUID(value) for value in nas_device_ids),
                 notes=notes,
                 is_active=is_active is not None,
             ),
@@ -182,12 +161,12 @@ def customer_region_save(
                 request,
                 db,
                 regions=customer_regions.list_regions(db),
-                infrastructure_options=customer_regions.infrastructure_options(
+                selected_nas=customer_regions.infrastructure_options(
                     db,
-                    nas_device_id=_safe_optional_uuid(nas_device_id),
-                    pop_site_id=_safe_optional_uuid(pop_site_id),
+                    nas_device_ids=tuple(
+                        UUID(value) for value in nas_device_ids if _is_uuid(value)
+                    ),
                 ),
-                match_modes=customer_regions.REGION_MATCH_MODES,
                 error=error,
                 editing_region=submitted_region,
                 form_values=form_values,
@@ -234,8 +213,7 @@ def customer_region_disable(
                 request,
                 db,
                 regions=customer_regions.list_regions(db),
-                infrastructure_options=customer_regions.infrastructure_options(db),
-                match_modes=customer_regions.REGION_MATCH_MODES,
+                selected_nas=(),
                 error=error,
                 editing_region=None,
             ),

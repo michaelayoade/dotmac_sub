@@ -42,7 +42,6 @@ from app.models.network import (
     DeviceStatus as CPEDeviceStatus,
 )
 from app.models.network_monitoring import NetworkDevice, PopSite
-from app.models.radius_active_session import RadiusActiveSession
 from app.models.subscriber import (
     Subscriber,
     SubscriberCategory,
@@ -1673,60 +1672,25 @@ def build_customers_index_context(
     )
     region_options = customer_regions.region_options(db)
     region_by_id = {str(option.id): option for option in region_options}
-    live_nas_by_subscriber: dict[UUID, set[UUID]] = {}
-    if people:
-        for subscriber_id, nas_device_id in (
-            db.query(
-                RadiusActiveSession.subscriber_id,
-                RadiusActiveSession.nas_device_id,
-            )
-            .filter(
-                RadiusActiveSession.subscriber_id.in_([person.id for person in people]),
-                RadiusActiveSession.nas_device_id.isnot(None),
-            )
-            .all()
-        ):
-            if subscriber_id is not None and nas_device_id is not None:
-                live_nas_by_subscriber.setdefault(subscriber_id, set()).add(
-                    nas_device_id
-                )
     region_assignments = customer_regions.assign_regions(
         db,
         (
             customer_regions.RegionCustomerContext(
                 subscriber_id=person.id,
-                latitude=(
-                    primary_address.latitude
-                    if (
-                        primary_address := customer_regions.primary_geocoded_address(
-                            person.addresses
-                        )
-                    )
-                    else None
-                ),
-                longitude=primary_address.longitude if primary_address else None,
-                pop_site_id=person.pop_site_id,
                 nas_device_ids=frozenset(
                     subscription.provisioning_nas_device_id
                     for subscription in person.subscriptions
                     if subscription.provisioning_nas_device_id is not None
-                )
-                | frozenset(live_nas_by_subscriber.get(person.id, set())),
+                ),
             )
             for person in people
         ),
     )
     for customer in customers:
-        assignment = region_assignments.get(UUID(customer["id"]))
-        customer["region"] = (
-            {
-                "id": str(assignment.id),
-                "name": assignment.name,
-                "color": assignment.color,
-            }
-            if assignment is not None
-            else None
-        )
+        customer["regions"] = [
+            {"id": str(region.id), "name": region.name, "color": region.color}
+            for region in region_assignments.get(UUID(customer["id"]), ())
+        ]
 
     return {
         "customers": customers,

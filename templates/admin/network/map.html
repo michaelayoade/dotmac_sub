@@ -810,10 +810,6 @@
                         <input type="checkbox" id="layer-customers-not-connected" class="h-4 w-4 rounded border-slate-300 text-slate-600 focus:ring-slate-500">
                         <span class="text-sm text-slate-700 dark:text-slate-300">Not connected customers</span>
                     </label>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="layer-regions" checked class="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500">
-                        <span class="text-sm text-slate-700 dark:text-slate-300">Customer regions</span>
-                    </label>
                     <hr class="col-span-2 border-slate-200 dark:border-slate-700">
                     <label class="flex items-center gap-2 cursor-pointer">
                         <input type="checkbox" id="layer-feeder" class="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500">
@@ -901,7 +897,6 @@
 (function() {
     // Map data from server
     const mapData = {{ map_data | tojson | safe }};
-    const customerRegions = {{ customer_regions | tojson | safe }};
     const mapStats = {{ stats | tojson | safe }};
     const canReadCustomers = {{ can(request, "customer:read") | tojson }};
 
@@ -947,23 +942,6 @@
         drop: L.layerGroup()
     };
 
-    const customerRegionBounds = L.latLngBounds();
-    customerRegions.forEach(region => {
-        const regionCenter = L.latLng(region.latitude, region.longitude);
-        const circle = L.circle(regionCenter, {
-            radius: region.radius_meters,
-            color: region.color,
-            fillColor: region.color,
-            fillOpacity: 0.08,
-            weight: 2,
-            dashArray: '5, 6'
-        }).bindTooltip(`${escapeHtml(region.name)} · ${Math.round(region.radius_meters)} m`);
-        layers.regions.addLayer(circle);
-        customerRegionBounds.extend(regionCenter.toBounds(region.radius_meters));
-    });
-    if (document.getElementById('layer-regions')?.checked) {
-        map.addLayer(layers.regions);
-    }
 
     const semanticTones = new Set(['positive', 'info', 'warning', 'negative', 'neutral']);
     const semanticTone = tone => semanticTones.has(tone) ? tone : 'neutral';
@@ -1375,7 +1353,6 @@
         'layer-onts': 'onts',
         'layer-customers-connected': 'customersConnected',
         'layer-customers-not-connected': 'customersNotConnected',
-        'layer-regions': 'regions',
         'layer-feeder': 'feeder',
         'layer-distribution': 'distribution',
         'layer-drop': 'drop'
@@ -1433,9 +1410,6 @@
             else if (item.polyline) visibleBounds.push(...item.polyline.getLatLngs());
         });
         const fitBounds = L.latLngBounds(visibleBounds);
-        if (map.hasLayer(layers.regions) && customerRegionBounds.isValid()) {
-            fitBounds.extend(customerRegionBounds);
-        }
         if (fitBounds.isValid()) {
             map.fitBounds(fitBounds, { padding: [50, 50] });
         }

@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.models.billing import Invoice, InvoiceStatus, Payment, PaymentStatus
 from app.models.catalog import Subscription, SubscriptionStatus
+from app.models.customer_region import customer_region_nas_devices
 from app.models.subscriber import AccountStatus, Subscriber, SubscriberCategory
 from app.schemas.status_presentation import StatusTone
 from app.services import billing as billing_service
@@ -827,9 +828,8 @@ def get_regional_report_data(
         for region in regions
     )
     visible_clause = subscriber_service.visible_subscriber_clause()
-    # Keep the expensive spatial winner relation bounded to one materialized
-    # read per aggregate statement. The report deliberately uses grouped SQL
-    # rather than loading the customer cohort into Python.
+    # Materialize current NAS membership once for the bounded report query.
+    # Customer-wide money is split equally across each customer's regions.
     assignments = customer_region_assignment_cte().prefix_with("MATERIALIZED")
     winning_assignment = assignments.c.assignment_rank == 1
 
@@ -904,9 +904,9 @@ def get_regional_report_data(
             literal("active_services", type_=String).label("metric"),
             null_string.label("dimension_a"),
             null_string.label("dimension_b"),
-            sa_cast(
-                func.count(func.distinct(Subscription.subscriber_id)), Numeric
-            ).label("value_one"),
+            sa_cast(func.count(func.distinct(Subscription.id)), Numeric).label(
+                "value_one"
+            ),
             zero_numeric.label("value_two"),
             null_string.label("currency"),
         )
@@ -920,7 +920,20 @@ def get_regional_report_data(
             ),
             isouter=True,
         )
-        .where(visible_clause, Subscription.status == SubscriptionStatus.active)
+        .where(
+            visible_clause,
+            Subscription.status == SubscriptionStatus.active,
+            or_(
+                assignments.c.region_id.is_(None),
+                select(customer_region_nas_devices.c.region_id)
+                .where(
+                    customer_region_nas_devices.c.region_id == assignments.c.region_id,
+                    customer_region_nas_devices.c.nas_device_id
+                    == Subscription.provisioning_nas_device_id,
+                )
+                .exists(),
+            ),
+        )
         .group_by(assignments.c.region_id)
     )
     invoice_stmt = (
@@ -930,10 +943,17 @@ def get_regional_report_data(
             null_string.label("dimension_a"),
             null_string.label("dimension_b"),
             sa_cast(
-                func.coalesce(func.sum(Invoice.total), Decimal("0")), Numeric
+                func.coalesce(
+                    func.sum(Invoice.total / assignments.c.region_count), Decimal("0")
+                ),
+                Numeric,
             ).label("value_one"),
             sa_cast(
-                func.coalesce(func.sum(Invoice.balance_due), Decimal("0")), Numeric
+                func.coalesce(
+                    func.sum(Invoice.balance_due / assignments.c.region_count),
+                    Decimal("0"),
+                ),
+                Numeric,
             ).label("value_two"),
             sa_cast(Invoice.currency, String).label("currency"),
         )
@@ -967,7 +987,8 @@ def get_regional_report_data(
             sa_cast(
                 func.coalesce(
                     func.sum(
-                        Payment.amount - func.coalesce(Payment.refunded_amount, 0)
+                        (Payment.amount - func.coalesce(Payment.refunded_amount, 0))
+                        / func.coalesce(assignments.c.region_count, 1)
                     ),
                     Decimal("0"),
                 ),
@@ -1139,7 +1160,33 @@ def get_regional_report_data(
         ),
         default=Decimal("0"),
     )
-    total_customers = sum(row.total_customers for row in rows)
+    total_customers_stmt = select(func.count(func.distinct(Subscriber.id))).where(
+        visible_clause
+    )
+    if region_id is not None:
+        total_customers_stmt = total_customers_stmt.join(
+            assignments,
+            and_(
+                assignments.c.subscriber_id == Subscriber.id,
+                assignments.c.region_id == region_id,
+            ),
+        )
+    total_customers = int(db.scalar(total_customers_stmt) or 0)
+    total_active_services_stmt = (
+        select(func.count(func.distinct(Subscription.id)))
+        .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
+        .where(visible_clause, Subscription.status == SubscriptionStatus.active)
+    )
+    if region_id is not None:
+        total_active_services_stmt = total_active_services_stmt.join(
+            customer_region_nas_devices,
+            and_(
+                customer_region_nas_devices.c.nas_device_id
+                == Subscription.provisioning_nas_device_id,
+                customer_region_nas_devices.c.region_id == region_id,
+            ),
+        )
+    total_active_services = int(db.scalar(total_active_services_stmt) or 0)
     return RegionalReportData(
         rows=tuple(rows),
         currency_totals=currency_totals,
@@ -1150,7 +1197,7 @@ def get_regional_report_data(
         selected_region_id=str(region_id) if region_id else None,
         configured_region_count=len(regions),
         total_customers=total_customers,
-        total_active_services=sum(row.active_services for row in rows),
+        total_active_services=total_active_services,
         unassigned_customers=next(
             (row.total_customers for row in rows if row.is_unassigned), 0
         ),

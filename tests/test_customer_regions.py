@@ -5,149 +5,186 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
 
+from app.models.catalog import NasDevice, NasDeviceStatus
+from app.models.customer_region import CustomerRegion
+from app.services import customer_regions
 from app.services.customer_regions import (
     UNASSIGNED_REGION_FILTER,
     CustomerRegionError,
+    SaveCustomerRegionCommand,
     _validate_region_input,
+    customer_region_assignment_cte,
     customer_region_filter_clause,
-    primary_geocoded_address,
-    resolve_region,
+    resolve_regions,
+    save_region,
 )
+from app.services.owner_commands import CommandContext
 
 
-def _region(
-    *,
-    name: str,
-    latitude: float,
-    longitude: float,
-    radius_meters: float = 1_000,
-    match_mode: str = "nearest",
-    priority: int = 0,
-    nas_device_id=None,
-    pop_site_id=None,
-):
+def _region(name: str, *nas_ids, active: bool = True):
     return SimpleNamespace(
         id=uuid4(),
         name=name,
-        latitude=latitude,
-        longitude=longitude,
-        radius_meters=radius_meters,
         color="#0ea5e9",
-        match_mode=match_mode,
-        priority=priority,
-        nas_device_id=nas_device_id,
-        pop_site_id=pop_site_id,
+        is_active=active,
+        nas_devices=[SimpleNamespace(id=nas_id) for nas_id in nas_ids],
     )
 
 
-def test_region_assignment_prefers_nearest_center_by_default():
-    nearer = _region(name="Gudu", latitude=9.0000, longitude=7.0000)
-    farther = _region(name="Wuse", latitude=9.0050, longitude=7.0050)
+def test_customer_can_belong_to_two_regions_through_two_nas_devices():
+    north_nas, south_nas = uuid4(), uuid4()
+    north = _region("North", north_nas)
+    south = _region("South", south_nas)
+    disabled = _region("Disabled", north_nas, active=False)
 
-    assignment = resolve_region([farther, nearer], latitude=9.0002, longitude=7.0002)
-
-    assert assignment is not None
-    assert assignment.name == "Gudu"
-
-
-def test_region_assignment_uses_matching_nas_before_distance():
-    nas_id = uuid4()
-    nearer = _region(name="Gudu", latitude=9.0000, longitude=7.0000)
-    matching = _region(
-        name="NAS zone",
-        latitude=9.0050,
-        longitude=7.0050,
-        match_mode="nas",
-        nas_device_id=nas_id,
+    assignments = resolve_regions(
+        [south, disabled, north], nas_device_ids=frozenset({north_nas, south_nas})
     )
 
-    assignment = resolve_region(
-        [nearer, matching],
-        latitude=9.0002,
-        longitude=7.0002,
-        nas_device_ids=frozenset({nas_id}),
+    assert [item.name for item in assignments] == ["North", "South"]
+    assert resolve_regions([north, south], nas_device_ids=frozenset()) == ()
+
+
+def test_one_region_can_contain_multiple_nas_devices():
+    first, second = uuid4(), uuid4()
+    region = _region("Central", first, second)
+
+    assert [
+        item.name
+        for item in resolve_regions([region], nas_device_ids=frozenset({second}))
+    ] == ["Central"]
+
+
+def test_region_validation_requires_name_and_hex_color_only():
+    assert _validate_region_input(name="  North  ", color="#ABCDEF") == (
+        "North",
+        "#abcdef",
     )
-
-    assert assignment is not None
-    assert assignment.name == "NAS zone"
-
-
-def test_manual_region_priority_breaks_an_overlap():
-    low = _region(
-        name="Low", latitude=9.0, longitude=7.0, match_mode="manual", priority=1
-    )
-    high = _region(
-        name="High", latitude=9.0, longitude=7.0, match_mode="manual", priority=10
-    )
-
-    assignment = resolve_region([low, high], latitude=9.0, longitude=7.0)
-
-    assert assignment is not None
-    assert assignment.name == "High"
+    with pytest.raises(CustomerRegionError):
+        _validate_region_input(name="  ", color="#abcdef")
 
 
-def test_primary_geocoded_address_is_deterministic():
-    non_primary = SimpleNamespace(
-        id=uuid4(), latitude=9.0, longitude=7.0, is_primary=False
-    )
-    primary = SimpleNamespace(id=uuid4(), latitude=9.1, longitude=7.1, is_primary=True)
+def test_assignment_query_keeps_both_regions_and_marks_only_unmapped_customer_unassigned():
+    engine = create_engine("sqlite:///:memory:")
+    customer, unmapped, north, south, first_nas, second_nas = [
+        uuid4().hex for _ in range(6)
+    ]
+    with engine.begin() as connection:
+        for definition in (
+            "CREATE TABLE subscribers (id char(32))",
+            "CREATE TABLE subscriptions (subscriber_id char(32), provisioning_nas_device_id char(32))",
+            "CREATE TABLE customer_regions (id char(32), name varchar, color varchar, is_active boolean)",
+            "CREATE TABLE customer_region_nas_devices (region_id char(32), nas_device_id char(32))",
+        ):
+            connection.execute(text(definition))
+        for subscriber_id in (customer, unmapped):
+            connection.execute(
+                text("INSERT INTO subscribers VALUES (:id)"), {"id": subscriber_id}
+            )
+        for nas_id in (first_nas, second_nas):
+            connection.execute(
+                text("INSERT INTO subscriptions VALUES (:id, :nas)"),
+                {"id": customer, "nas": nas_id},
+            )
+        for region_id, name, nas_id in (
+            (north, "North", first_nas),
+            (south, "South", second_nas),
+        ):
+            connection.execute(
+                text("INSERT INTO customer_regions VALUES (:id, :name, '#abcdef', 1)"),
+                {"id": region_id, "name": name},
+            )
+            connection.execute(
+                text("INSERT INTO customer_region_nas_devices VALUES (:id, :nas)"),
+                {"id": region_id, "nas": nas_id},
+            )
+    with Session(engine) as session:
+        relation = customer_region_assignment_cte()
+        rows = session.execute(
+            select(
+                relation.c.region_name, relation.c.region_count, relation.c.region_id
+            )
+        ).all()
+    assert {(row.region_name, row.region_count) for row in rows if row.region_id} == {
+        ("North", 2),
+        ("South", 2),
+    }
+    assert [
+        (row.region_name, row.region_count) for row in rows if row.region_id is None
+    ] == [(None, 1)]
 
-    assert primary_geocoded_address([non_primary, primary]) is primary
 
-
-@pytest.mark.parametrize(
-    ("match_mode", "message"),
-    [
-        ("nas", "matching NAS"),
-        ("pop_site", "matching POP/site"),
-    ],
-)
-def test_infrastructure_overlap_modes_require_a_target(match_mode, message):
-    with pytest.raises(CustomerRegionError, match=message):
-        _validate_region_input(
-            name="Zone",
-            latitude=9.0,
-            longitude=7.0,
-            radius_meters=300,
-            color="#0ea5e9",
-            match_mode=match_mode,
-        )
+def test_region_assignment_sql_uses_subscription_nas_without_spatial_predicates():
+    sql = str(customer_region_assignment_cte())
+    assert "provisioning_nas_device_id" in sql
+    assert "customer_region_nas_devices" in sql
+    assert "ST_DWithin" not in sql
+    assert "radius_meters" not in sql
 
 
 def test_unassigned_customer_filter_uses_the_canonical_assignment_relation():
-    clause = customer_region_filter_clause(UNASSIGNED_REGION_FILTER)
-
-    assert clause is not None
+    assert customer_region_filter_clause(UNASSIGNED_REGION_FILTER) is not None
 
 
-def test_region_editor_posts_to_the_region_save_route():
-    template = Path("templates/admin/customer_regions/index.html").read_text(
-        encoding="utf-8"
+def test_region_save_adds_and_removes_nas_links(db_session, monkeypatch):
+    first = NasDevice(
+        name=f"First {uuid4().hex}", status=NasDeviceStatus.active, is_active=True
     )
-
-    assert '<form method="post" action="/admin/customer-regions"' in template
-
-
-def test_region_editor_map_is_safe_without_write_controls_and_fits_radius():
-    template = Path("templates/admin/customer_regions/index.html").read_text(
-        encoding="utf-8"
+    second = NasDevice(
+        name=f"Second {uuid4().hex}", status=NasDeviceStatus.active, is_active=True
     )
+    db_session.add_all([first, second])
+    db_session.flush()
+    monkeypatch.setattr(
+        customer_regions,
+        "execute_owner_command",
+        lambda _db, *, operation, **_kwargs: operation(),
+    )
+    monkeypatch.setattr(customer_regions, "emit_event", lambda *_args, **_kwargs: None)
 
-    assert "if (!mapContainer || !lat || !lng || !radius || !color || !mode" in template
-    assert "typeof L === 'undefined'" in template
-    assert "map.fitBounds(circle.getBounds()" in template
-    assert 'data-typeahead-url="/api/v1/search/nas-devices"' in template
-    assert 'data-typeahead-url="/api/v1/search/pop-sites"' in template
-
-
-def test_region_infrastructure_choices_are_loaded_by_typeahead():
-    source = Path("app/services/customer_regions.py").read_text(encoding="utf-8")
-    helper_source = source[
-        source.index("def infrastructure_options") : source.index(
-            "def _validate_region_input"
+    def command(region_id, nas_ids):
+        command_id = uuid4()
+        return SaveCustomerRegionCommand(
+            context=CommandContext(
+                command_id=command_id,
+                correlation_id=command_id,
+                actor="staff:test",
+                scope="gis:area:write",
+                reason="Test NAS membership",
+                idempotency_key=f"region-test:{command_id}",
+            ),
+            region_id=region_id,
+            name=f"Test region {first.id}",
+            color="#0ea5e9",
+            nas_device_ids=nas_ids,
+            notes=None,
+            is_active=True,
         )
-    ]
 
-    assert "def infrastructure_options(" in source
-    assert ".limit(500)" not in helper_source
+    outcome = save_region(db_session, command(None, (first.id, second.id)))
+    region = db_session.get(CustomerRegion, outcome.region_id)
+    assert {device.id for device in region.nas_devices} == {first.id, second.id}
+
+    save_region(db_session, command(outcome.region_id, (second.id,)))
+    db_session.expire_all()
+    assert {device.id for device in region.nas_devices} == {second.id}
+
+    save_region(db_session, command(outcome.region_id, ()))
+    db_session.expire_all()
+    assert region.nas_devices == []
+
+
+def test_region_editor_adds_and_removes_nas_with_existing_typeahead():
+    template = Path("templates/admin/customer_regions/index.html").read_text(
+        encoding="utf-8"
+    )
+    assert '<form method="post" action="/admin/customer-regions"' in template
+    assert 'data-typeahead-url="/api/v1/search/nas-devices"' in template
+    assert 'name="nas_device_ids"' in template
+    assert "typeahead:selected" in template
+    assert "data-remove-nas" in template
+    assert 'name="radius_meters"' not in template
+    assert 'name="latitude"' not in template

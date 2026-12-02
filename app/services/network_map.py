@@ -563,24 +563,6 @@ def build_network_map_projection(*, db: Session) -> NetworkMapProjection:
                     nas_id,
                 )
             )
-        snapshot = snapshot_by_subscription.get(subscription.id)
-        snapshot_nas_id = (
-            cast(UUID | None, snapshot.nas_device_id) if snapshot is not None else None
-        )
-        if snapshot_nas_id is not None:
-            nas_ids_by_subscriber[subscription.subscriber_id] = frozenset(
-                (
-                    *nas_ids_by_subscriber.get(subscription.subscriber_id, frozenset()),
-                    snapshot_nas_id,
-                )
-            )
-    pop_site_rows = cast(
-        list[tuple[UUID, UUID | None]],
-        db.query(Subscriber.id, Subscriber.pop_site_id)
-        .filter(Subscriber.id.in_(mapped_subscriber_ids))
-        .all(),
-    )
-    pop_site_by_subscriber: dict[UUID, UUID | None] = dict(pop_site_rows)
     configured_regions = customer_regions.list_regions(db, include_inactive=False)
     connectivity_by_subscriber = {
         subscriber_id: resolve_customer_connectivity(snapshots)
@@ -658,11 +640,8 @@ def build_network_map_projection(*, db: Session) -> NetworkMapProjection:
             addr.subscriber_id,
             inactive_connectivity,
         )
-        region = customer_regions.resolve_region(
+        region = customer_regions.resolve_regions(
             configured_regions,
-            latitude=float(addr.latitude),
-            longitude=float(addr.longitude),
-            pop_site_id=pop_site_by_subscriber.get(addr.subscriber_id),
             nas_device_ids=nas_ids_by_subscriber.get(addr.subscriber_id, frozenset()),
         )
         features.append(
@@ -676,8 +655,11 @@ def build_network_map_projection(*, db: Session) -> NetworkMapProjection:
                     city=addr.city or "",
                     subscriber_id=addr.subscriber_id,
                     customer_status=addr.customer_status,
-                    customer_region_name=region.name if region else None,
-                    customer_region_color=region.color if region else None,
+                    customer_region_name=", ".join(item.name for item in region)
+                    or None,
+                    customer_region_color=region[0].color
+                    if len(region) == 1
+                    else "#64748b",
                     customer_route_kind=(
                         NetworkMapCustomerRouteKind.business
                         if is_business
