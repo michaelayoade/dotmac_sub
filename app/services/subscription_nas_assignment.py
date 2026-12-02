@@ -60,6 +60,7 @@ _AUDIT_ENTITY_TYPE = "subscription_service_access_move"
 
 class ServiceAccessMoveDecision(StrEnum):
     ready = "ready"
+    incomplete_evidence = "incomplete_evidence"
     subscription_not_found = "subscription_not_found"
     subscription_not_active = "subscription_not_active"
     target_nas_not_found = "target_nas_not_found"
@@ -79,6 +80,50 @@ class ServiceAccessMoveDecision(StrEnum):
 
 class ServiceAccessMoveError(DomainError):
     """Stable fail-closed service-access move error."""
+
+
+class MissingMoveEvidence(StrEnum):
+    current_router = "current_router"
+    current_ipv4 = "current_ipv4"
+    current_ip_assignment = "current_ip_assignment"
+    new_ipv4_inventory = "new_ipv4_inventory"
+    ip_assignment_review = "ip_assignment_review"
+
+
+_MISSING_EVIDENCE_LABELS: dict[MissingMoveEvidence, str] = {
+    MissingMoveEvidence.current_router: "current router",
+    MissingMoveEvidence.current_ipv4: "current IPv4 address",
+    MissingMoveEvidence.current_ip_assignment: "current IP assignment",
+    MissingMoveEvidence.new_ipv4_inventory: "new IPv4 address in pool inventory",
+    MissingMoveEvidence.ip_assignment_review: "IP assignment safety review",
+}
+
+
+def _missing_move_evidence(
+    *,
+    current_nas_device_id: UUID | None,
+    current_ipv4: str | None,
+    current_assignment_id: UUID | None,
+    target_ipv4_address_id: UUID | None,
+    assignment_preview_fingerprint: str | None,
+) -> tuple[MissingMoveEvidence, ...]:
+    missing: list[MissingMoveEvidence] = []
+    if current_nas_device_id is None:
+        missing.append(MissingMoveEvidence.current_router)
+    if current_ipv4 is None:
+        missing.append(MissingMoveEvidence.current_ipv4)
+    if current_assignment_id is None:
+        missing.append(MissingMoveEvidence.current_ip_assignment)
+    if target_ipv4_address_id is None:
+        missing.append(MissingMoveEvidence.new_ipv4_inventory)
+    if assignment_preview_fingerprint is None:
+        missing.append(MissingMoveEvidence.ip_assignment_review)
+    return tuple(missing)
+
+
+def _missing_move_evidence_message(missing: tuple[MissingMoveEvidence, ...]) -> str:
+    labels = ", ".join(_MISSING_EVIDENCE_LABELS[item] for item in missing)
+    return f"The service access move is missing: {labels}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,6 +357,20 @@ def preview_subscription_service_access_move(
                             f"({assignment_preview.decision.value})."
                         )
 
+    if decision is ServiceAccessMoveDecision.ready:
+        missing = _missing_move_evidence(
+            current_nas_device_id=(
+                subscription.provisioning_nas_device_id if subscription else None
+            ),
+            current_ipv4=current_ipv4,
+            current_assignment_id=current_assignment.id if current_assignment else None,
+            target_ipv4_address_id=target_address.id if target_address else None,
+            assignment_preview_fingerprint=assignment_fingerprint,
+        )
+        if missing:
+            decision = ServiceAccessMoveDecision.incomplete_evidence
+            detail = _missing_move_evidence_message(missing)
+
     payload = _preview_payload(
         subscription_id=subscription_id,
         current_nas_device_id=(
@@ -464,20 +523,33 @@ def _move_subscription_service_access(
             "Service-access evidence changed after preview; preview the move again.",
             current_fingerprint=current.fingerprint,
         )
+    missing = _missing_move_evidence(
+        current_nas_device_id=current.current_nas_device_id,
+        current_ipv4=current.current_ipv4,
+        current_assignment_id=current.current_assignment_id,
+        target_ipv4_address_id=current.target_ipv4_address_id,
+        assignment_preview_fingerprint=current.assignment_preview_fingerprint,
+    )
+    if missing and (
+        current.decision is ServiceAccessMoveDecision.incomplete_evidence
+        or current.applicable
+    ):
+        _error(
+            "incomplete_preview",
+            _missing_move_evidence_message(missing),
+            missing=tuple(item.value for item in missing),
+        )
     if not current.applicable:
         _error(
             "unsafe_move",
             "The reviewed service-access move is no longer safe to apply.",
             decision=current.decision.value,
         )
-    if (
-        current.current_nas_device_id is None
-        or current.current_ipv4 is None
-        or current.current_assignment_id is None
-        or current.target_ipv4_address_id is None
-        or current.assignment_preview_fingerprint is None
-    ):
-        _error("incomplete_preview", "The reviewed move evidence is incomplete.")
+    assert current.current_nas_device_id is not None
+    assert current.current_ipv4 is not None
+    assert current.current_assignment_id is not None
+    assert current.target_ipv4_address_id is not None
+    assert current.assignment_preview_fingerprint is not None
 
     previous_nas_device_id = current.current_nas_device_id
     previous_ipv4 = current.current_ipv4
