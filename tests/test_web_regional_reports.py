@@ -8,6 +8,8 @@ from uuid import uuid4
 import pytest
 
 from app.services.web_reports import (
+    PopSiteRegionalReportData,
+    PopSiteRegionalRow,
     RegionalConnectionTypeColumn,
     RegionalConnectionTypeCount,
     RegionalReportData,
@@ -15,6 +17,7 @@ from app.services.web_reports import (
     RegionalReportQuery,
     RegionalReportRow,
     _regional_report_window,
+    build_pop_site_regional_report_csv,
     build_regional_report_csv,
 )
 from app.web.admin.reports import _regional_report_query
@@ -152,3 +155,54 @@ def test_regional_report_uses_one_assignment_query_for_all_metric_groups():
     )
     assert source.count("db.execute(report_stmt)") == 1
     assert "MAX_REGIONAL_REPORT_DAYS = 366" in source
+
+
+def test_pop_site_report_export_uses_regional_totals_and_separate_currencies():
+    row = PopSiteRegionalRow(
+        region_id="region-1",
+        name="Gudu",
+        color="#0ea5e9",
+        pop_site_count=3,
+        active_site_count=2,
+        nas_count=6,
+        active_customers=8,
+        suspended_customers=2,
+        money=(
+            RegionalReportMoney("NGN", Decimal("1000"), Decimal("700"), Decimal("300")),
+            RegionalReportMoney("USD", Decimal("20"), Decimal("15"), Decimal("5")),
+        ),
+    )
+    data = PopSiteRegionalReportData(
+        rows=(row,),
+        currency_totals=row.money,
+        region_options=(),
+        date_from="2026-06-01",
+        date_to="2026-06-30",
+        selected_region_id=None,
+        primary_currency="NGN",
+        primary_collected_max=Decimal("700"),
+    )
+
+    lines = build_pop_site_regional_report_csv(data).splitlines()
+
+    assert lines[0] == (
+        "region,bts_pop_sites,nas_devices,active_customers,suspended_customers,"
+        "currency,collected,billed,outstanding"
+    )
+    assert lines[1:] == [
+        "Gudu,3,6,8,2,NGN,700,1000,300",
+        "Gudu,3,6,8,2,USD,15,20,5",
+    ]
+
+
+def test_pop_site_report_template_shows_totals_and_keeps_view_in_filters():
+    template = REGIONAL_REPORT_TEMPLATE.read_text(encoding="utf-8")
+
+    assert 'name="view" value="{{ report_view }}"' in template
+    assert "Show POP sites by region" in template
+    assert "row.pop_site_count" in template
+    assert "row.nas_count" in template
+    assert "row.active_customers" in template
+    assert "row.suspended_customers" in template
+    assert "px-3 py-2 text-sm" in template
+    assert "NGN collections" not in template

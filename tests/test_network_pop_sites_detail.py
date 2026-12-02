@@ -1,17 +1,138 @@
 """Tests for POP site detail data enrichment (hardware + customer services)."""
 
 import uuid
+from collections.abc import Sequence
+from uuid import UUID
 
+import pytest
 from starlette.datastructures import FormData
 
-from app.models.catalog import NasVendor, SubscriptionStatus
+from app.models.catalog import NasDevice, NasVendor, SubscriptionStatus
 from app.models.network import NetworkZone
+from app.models.network_monitoring import PopSite
 from app.models.stored_file import StoredFile
 from app.models.subscriber import Address, Reseller, Subscriber, SubscriberCategory
+from app.models.system_user import SystemUser
 from app.schemas.catalog import NasDeviceCreate, SubscriptionCreate
 from app.services import catalog as catalog_service
 from app.services import nas as nas_service
 from app.services import web_network_pop_sites as pop_sites_service
+from app.services.domain_errors import DomainError
+from app.services.network import pop_site_nas_links
+from app.services.owner_commands import CommandContext
+
+
+def _nas_link_command(
+    staff_id: UUID,
+    site_id: UUID,
+    nas_ids: Sequence[UUID],
+    expected_ids: Sequence[UUID] = (),
+) -> pop_site_nas_links.SavePopSiteNasLinksCommand:
+    command_id = uuid.uuid4()
+    return pop_site_nas_links.SavePopSiteNasLinksCommand(
+        context=CommandContext(
+            command_id=command_id,
+            correlation_id=command_id,
+            actor=f"user:{staff_id}",
+            scope=pop_site_nas_links.WRITE_SCOPE,
+            reason="Network staff updated site NAS links",
+        ),
+        site_id=site_id,
+        nas_ids=tuple(nas_ids),
+        expected_nas_ids=tuple(expected_ids),
+        actor_id=staff_id,
+    )
+
+
+def test_site_nas_links_drive_paged_information_and_customer_services(
+    db_session, pop_site, subscriber, catalog_offer
+):
+    staff = SystemUser(
+        first_name="Site", last_name="Operator", email="site-operator@example.test"
+    )
+    devices = [NasDevice(name=f"Site NAS {index:02d}") for index in range(6)]
+    db_session.add_all([staff, *devices])
+    db_session.commit()
+    staff_id = staff.id
+    site_id = pop_site.id
+    nas_ids = [device.id for device in devices]
+    subscription = catalog_service.subscriptions.create(
+        db_session,
+        SubscriptionCreate(
+            account_id=subscriber.id,
+            offer_id=catalog_offer.id,
+            provisioning_nas_device_id=nas_ids[-1],
+            status=SubscriptionStatus.active,
+        ),
+    )
+    subscription_id = subscription.id
+    db_session.rollback()
+
+    outcome = pop_site_nas_links.save_pop_site_nas_links(
+        db_session,
+        _nas_link_command(staff_id, site_id, nas_ids),
+    )
+    assert len(outcome.added_ids) == 6
+    first = pop_sites_service.detail_page_data(db_session, str(site_id))
+    assert first is not None
+    assert first["nas_pagination"].total == 6
+    assert len(first["nas_devices"]) == 5
+    assert any(
+        service["subscription_id"] == str(subscription_id)
+        for service in first["customer_services"]
+    )
+    second = pop_sites_service.detail_page_data(
+        db_session, str(site_id), nas_page=2, nas_per_page=5
+    )
+    assert second is not None
+    assert [device.id for device in second["nas_devices"]] == [nas_ids[-1]]
+    for size in (10, 50, 100):
+        larger = pop_site_nas_links.page_linked_nas_devices(
+            db_session, site_id=site_id, per_page=size
+        )
+        assert larger.total == 6
+        assert len(larger.devices) == 6
+        assert larger.total_pages == 1
+    db_session.rollback()
+
+    pop_site_nas_links.save_pop_site_nas_links(
+        db_session,
+        _nas_link_command(
+            staff_id,
+            site_id,
+            nas_ids[:-1],
+            nas_ids,
+        ),
+    )
+    after = pop_sites_service.detail_page_data(db_session, str(site_id))
+    assert after is not None
+    assert after["nas_pagination"].total == 5
+    assert after["service_impact_count"] == 0
+
+
+def test_site_nas_links_refuse_stale_and_foreign_assignments(db_session, pop_site):
+    staff = SystemUser(
+        first_name="Site", last_name="Reviewer", email="site-reviewer@example.test"
+    )
+    other_site = PopSite(name="Another BTS")
+    linked = NasDevice(name="Already linked", pop_site=other_site)
+    db_session.add_all([staff, other_site, linked])
+    db_session.commit()
+    staff_id = staff.id
+    site_id = pop_site.id
+    linked_id = linked.id
+    db_session.rollback()
+
+    with pytest.raises(DomainError, match="another site"):
+        pop_site_nas_links.save_pop_site_nas_links(
+            db_session,
+            _nas_link_command(staff_id, site_id, [linked_id]),
+        )
+    with pytest.raises(DomainError, match="changed"):
+        pop_site_nas_links.save_pop_site_nas_links(
+            db_session,
+            _nas_link_command(staff_id, site_id, (), [linked_id]),
+        )
 
 
 def test_pop_site_detail_includes_hardware_and_customer_services(

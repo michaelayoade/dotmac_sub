@@ -8904,7 +8904,7 @@
         "templates/admin/inbox/detail.html:273",
         "templates/admin/inbox/email_routes.html:861",
         "templates/admin/inbox/email_routes.html:922",
-        "templates/admin/network/pop-sites/detail.html:436",
+        "templates/admin/network/pop-sites/detail.html:480",
         "templates/admin/notifications/_template_preview.html:8",
         "templates/admin/notifications/alert_policies.html:115",
         "templates/admin/notifications/alert_policies.html:116",
