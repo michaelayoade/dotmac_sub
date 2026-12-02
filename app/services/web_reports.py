@@ -1247,45 +1247,52 @@ def get_pop_site_regional_report_data(
         RegionOption(id=region.id, name=region.name, color=region.color)
         for region in regions
     )
-    match = and_(
-        CustomerRegion.is_active.is_(True),
-        or_(
-            CustomerRegion.pop_site_id == PopSite.id,
-            func.lower(CustomerRegion.name) == func.lower(PopSite.region),
-        ),
-    )
-    ranked_sites = (
+    active_region_nas = (
         select(
-            PopSite.id.label("site_id"),
+            customer_region_nas_devices.c.nas_device_id,
             CustomerRegion.id.label("region_id"),
-            func.row_number()
-            .over(
-                partition_by=PopSite.id,
-                order_by=(
-                    case((CustomerRegion.pop_site_id == PopSite.id, 0), else_=1),
-                    CustomerRegion.id,
-                ),
-            )
-            .label("site_rank"),
         )
-        .select_from(PopSite)
-        .outerjoin(CustomerRegion, match)
-        .cte("ranked_pop_sites")
+        .select_from(customer_region_nas_devices)
+        .join(
+            CustomerRegion, CustomerRegion.id == customer_region_nas_devices.c.region_id
+        )
+        .where(CustomerRegion.is_active.is_(True))
+        .cte("active_pop_region_nas")
     )
     sites = (
-        select(ranked_sites.c.site_id, ranked_sites.c.region_id)
-        .where(ranked_sites.c.site_rank == 1)
+        select(
+            PopSite.id.label("site_id"),
+            PopSite.is_active.label("site_is_active"),
+            NasDevice.id.label("nas_id"),
+            active_region_nas.c.region_id.label("region_id"),
+        )
+        .select_from(PopSite)
+        .outerjoin(NasDevice, NasDevice.pop_site_id == PopSite.id)
+        .outerjoin(active_region_nas, active_region_nas.c.nas_device_id == NasDevice.id)
         .cte("regional_pop_sites")
     )
+    assignments = customer_region_assignment_cte().prefix_with("MATERIALIZED")
     memberships = (
         select(
-            Subscriber.id.label("subscriber_id"),
+            Subscription.subscriber_id.label("subscriber_id"),
             sites.c.region_id.label("region_id"),
         )
         .select_from(Subscription)
         .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
-        .join(NasDevice, NasDevice.id == Subscription.provisioning_nas_device_id)
-        .join(sites, sites.c.site_id == NasDevice.pop_site_id)
+        .join(sites, sites.c.nas_id == Subscription.provisioning_nas_device_id)
+        .join(
+            assignments,
+            and_(
+                assignments.c.subscriber_id == Subscription.subscriber_id,
+                or_(
+                    assignments.c.region_id == sites.c.region_id,
+                    and_(
+                        assignments.c.region_id.is_(None),
+                        sites.c.region_id.is_(None),
+                    ),
+                ),
+            ),
+        )
         .where(subscriber_service.visible_subscriber_clause())
         .distinct()
         .cte("pop_region_memberships")
@@ -1308,13 +1315,13 @@ def get_pop_site_regional_report_data(
                 sites.c.region_id,
                 func.count(func.distinct(sites.c.site_id)).label("site_count"),
                 func.count(
-                    func.distinct(case((PopSite.is_active.is_(True), PopSite.id)))
+                    func.distinct(
+                        case((sites.c.site_is_active.is_(True), sites.c.site_id))
+                    )
                 ).label("active_site_count"),
-                func.count(NasDevice.id).label("nas_count"),
+                func.count(func.distinct(sites.c.nas_id)).label("nas_count"),
             )
             .select_from(sites)
-            .join(PopSite, PopSite.id == sites.c.site_id)
-            .outerjoin(NasDevice, NasDevice.pop_site_id == sites.c.site_id)
             .group_by(sites.c.region_id)
         )
     }

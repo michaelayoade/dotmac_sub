@@ -387,7 +387,7 @@ DOMAIN = DomainSOT(
                         name="configured customer regions",
                         owner="gis.customer_regions",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                        source="active configured regions, canonical customer assignment, and explicit POP site links",
+                        source="active configured regions, canonical NAS region memberships, and customer assignment",
                     ),
                 ),
                 transaction=TransactionContract(

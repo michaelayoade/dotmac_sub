@@ -6,14 +6,15 @@ site view shows one totals row per active configured region, plus Unassigned
 when sites have no matching region. The view and selected filters persist in
 the page URL and CSV export.
 
-`ui.regional_performance_report` owns the projection. A POP site matches an
-active customer region through an explicit `CustomerRegion.pop_site_id` link,
-then by case-insensitive equality between `PopSite.region` and the configured
-region name. An explicit link wins when several candidates match. Sites without
-a match are Unassigned. All linked NAS devices count, including inactive ones.
+`ui.regional_performance_report` owns the projection. A POP site appears in
+every active customer region linked to any of its NAS devices through the
+canonical `customer_region_nas_devices` relationship. Sites and NAS devices
+without an active region link are Unassigned. All linked NAS devices count,
+including inactive ones.
 
 A customer belongs to every region reached by one of their subscriptions'
-provisioning NAS devices. Customer status is counted once in each such region.
+provisioning NAS devices attached to a POP site. Customer status is counted
+once in each such region, using the canonical customer region assignment.
 Each eligible customer-wide invoice or payment in the selected inclusive date window is
 split equally across the customer's distinct linked regions; multiple sites in
 one region do not multiply money. Invoice and payment eligibility follows the
