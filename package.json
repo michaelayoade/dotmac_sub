@@ -1,6 +1,6 @@
 {
   "name": "dotmac_sm",
-  "version": "12.46.4",
+  "version": "12.46.5",
   "description": "Dotmac Service Management Platform",
   "main": "index.js",
   "directories": {
