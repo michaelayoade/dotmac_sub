@@ -41,13 +41,13 @@ from app.services import customer_connection_types as customer_connection_types_
 from app.services import subscriber as subscriber_service
 from app.services import subscriber_growth
 from app.services import usage_summary as usage_summary_service
-from app.services.billing import reporting as billing_reporting_service
 from app.services.customer_regions import (
     DEFAULT_REGION_COLOR,
     RegionOption,
     customer_region_assignment_cte,
     list_regions,
 )
+from app.services.invoice_classification import REGIONAL_REPORT_INVOICE_STATUSES
 from app.services.service_address import address_parts
 from app.services.ui_contracts import ChartProjection, ChartSeries, Kpi, StateValue
 from app.timezone import APP_TIMEZONE
@@ -1345,9 +1345,7 @@ def get_pop_site_regional_report_data(
         .where(
             Invoice.is_active.is_(True),
             Invoice.is_proforma.is_(False),
-            Invoice.status.in_(
-                billing_reporting_service.REGIONAL_REPORT_INVOICE_STATUSES
-            ),
+            Invoice.status.in_(REGIONAL_REPORT_INVOICE_STATUSES),
             Invoice.issued_at.isnot(None),
             Invoice.issued_at >= start,
             Invoice.issued_at < end,

@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from sqlalchemy import and_, func, or_, select
 
-from app.models.billing import Invoice, InvoiceLine
+from app.models.billing import Invoice, InvoiceLine, InvoiceStatus
 from app.models.catalog import BillingMode, Subscription
 from app.models.subscriber import Subscriber
 from app.services.billing_settings import COLLECTIBLE_SERVICE_STATUSES
 
 _TRUTHY_METADATA_VALUES = ("1", "true", "yes", "on")
+REGIONAL_REPORT_INVOICE_STATUSES: tuple[InvoiceStatus, ...] = (
+    InvoiceStatus.issued,
+    InvoiceStatus.partially_paid,
+    InvoiceStatus.paid,
+    InvoiceStatus.overdue,
+)
 
 
 def prepaid_non_ar_invoice_ids():
