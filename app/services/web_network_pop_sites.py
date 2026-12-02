@@ -23,11 +23,11 @@ from app.models.subscriber import Reseller, Subscriber, SubscriberCategory
 from app.models.wireless_mast import WirelessMast
 from app.schemas.wireless_mast import WirelessMastCreate
 from app.services import nas as nas_service
+from app.services import pop_site_nas_links
 from app.services import wireless_mast as wireless_mast_service
 from app.services.audit_helpers import diff_dicts, log_audit_event, model_to_dict
 from app.services.common import coerce_uuid
 from app.services.file_storage import build_content_disposition, file_uploads
-from app.services.network import pop_site_nas_links
 from app.services.object_storage import ObjectNotFoundError
 
 logger = logging.getLogger(__name__)

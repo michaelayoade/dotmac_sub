@@ -17,12 +17,11 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.services import db_session_adapter
+from app.services import db_session_adapter, pop_site_nas_links
 from app.services import web_network_pop_sites as web_network_pop_sites_service
 from app.services.audit_helpers import build_audit_activities
 from app.services.auth_dependencies import require_permission
 from app.services.domain_errors import DomainError
-from app.services.network import pop_site_nas_links
 from app.services.owner_commands import CommandContext
 from app.web.request_parsing import parse_form_data_sync
 

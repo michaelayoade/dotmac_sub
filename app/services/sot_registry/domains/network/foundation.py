@@ -34,7 +34,7 @@ SERVICES: tuple[SOTService, ...] = (
     ),
     SOTService(
         name="network.pop_site_nas_links",
-        module="app.services.network.pop_site_nas_links",
+        module="app.services.pop_site_nas_links",
         owns=("POP site NAS assignment", "POP site NAS list projection"),
         depends_on=("network.identity", "auth.permission_gate"),
         contract=ServiceContract(

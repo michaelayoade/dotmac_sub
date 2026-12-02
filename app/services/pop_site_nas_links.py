@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.audit import AuditActorType
 from app.models.catalog import NasDevice
 from app.models.network_monitoring import PopSite
-from app.services.audit_adapter import stage_audit_event
+from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.audit_helpers import resolve_actor_label_from_db
 from app.services.domain_errors import DomainError
 from app.services.events import emit_event
@@ -186,9 +186,7 @@ def save_pop_site_nas_links(
                 action="update_nas_links",
                 entity_type="pop_site",
                 entity_id=str(site.id),
-                actor_type=AuditActorType.user,
-                actor_id=str(command.actor_id),
-                actor_label=actor_label,
+                actor=AuditActor.user(str(command.actor_id), label=actor_label),
                 metadata={
                     "added_nas_ids": [str(value) for value in added],
                     "removed_nas_ids": [str(value) for value in removed],
