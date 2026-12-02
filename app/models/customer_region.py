@@ -11,6 +11,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Table,
     Text,
@@ -43,13 +44,40 @@ class CustomerRegion(Base):
 
     __tablename__ = "customer_regions"
     __table_args__ = (
+        CheckConstraint(
+            "latitude >= -90 AND latitude <= 90", name="ck_customer_region_latitude"
+        ),
+        CheckConstraint(
+            "longitude >= -180 AND longitude <= 180",
+            name="ck_customer_region_longitude",
+        ),
+        CheckConstraint("radius_meters > 0", name="ck_customer_region_radius"),
         CheckConstraint("length(color) = 7", name="ck_customer_region_color"),
+        CheckConstraint(
+            "match_mode IN ('nearest', 'nas', 'pop_site', 'manual')",
+            name="ck_customer_region_match_mode",
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
+    # The squash baseline creates the current model before replaying migration
+    # 648, which indexes these historical columns. Application code ignores them.
+    latitude: Mapped[float | None] = mapped_column(nullable=True)
+    longitude: Mapped[float | None] = mapped_column(nullable=True)
+    radius_meters: Mapped[float] = mapped_column(nullable=False, default=300)
     color: Mapped[str] = mapped_column(String(7), nullable=False, default="#0ea5e9")
+    match_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="nearest"
+    )
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    nas_device_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("nas_devices.id", ondelete="SET NULL")
+    )
+    pop_site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("pop_sites.id", ondelete="SET NULL")
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(

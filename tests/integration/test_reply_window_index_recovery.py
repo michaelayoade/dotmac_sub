@@ -19,7 +19,7 @@ from scripts.ci import template_database
 ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR = "710_inbox_reply_window_projection"
 REPAIR = "711_repair_inbox_reply_window_index"
-CURRENT_LOCAL_HEAD = "712_outage_connectivity_session_indexes"
+CURRENT_LOCAL_HEAD = "713_customer_region_nas_membership"
 INDEX = "public.ix_inbox_conversations_reply_window"
 CREATE = (
     "CREATE INDEX CONCURRENTLY ix_inbox_conversations_reply_window "
