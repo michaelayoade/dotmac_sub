@@ -275,11 +275,7 @@ def test_24_hour_context_does_not_load_equipment_or_restricted_tickets(
         query = projection.CONNECTIVITY_DURATION_LIST.build_query(
             search=None, filters={}, page=1
         )
-        from app.services.list_query import PageMeta
-
-        return projection.ConnectivityDurationPage(
-            rows=(), query=query, page_meta=PageMeta.from_query(query, 0)
-        )
+        return projection.ConnectivityDurationPage(rows=(), query=query, has_next=False)
 
     monkeypatch.setattr(projection, "customer_connectivity_24h", duration)
     context = network_monitoring._detected_outages_connectivity_context(
@@ -310,11 +306,7 @@ def test_connectivity_fragment_uses_duration_page_size(db_session, monkeypatch):
         query = projection.CONNECTIVITY_DURATION_LIST.build_query(
             search=None, filters={}, page=3, per_page=10
         )
-        from app.services.list_query import PageMeta
-
-        return projection.ConnectivityDurationPage(
-            rows=(), query=query, page_meta=PageMeta.from_query(query, 25)
-        )
+        return projection.ConnectivityDurationPage(rows=(), query=query, has_next=False)
 
     monkeypatch.setattr(projection, "customer_connectivity_24h", duration)
     monkeypatch.setattr(
@@ -336,7 +328,7 @@ def test_connectivity_fragment_uses_duration_page_size(db_session, monkeypatch):
     )
     assert response["template"] == "admin/network/_detected_outages_connectivity.html"
     assert calls == [{"page": 3, "page_size": 10, "include_tickets": False}]
-    assert response["context"]["duration"].page_meta.total_pages == 3
+    assert response["context"]["duration"].page == 3
     assert "page=2&per_page=10" in response["context"]["duration_url"](page=2)
     assert "/detected-outages/connectivity?" in response["context"]["duration_url"](
         page=2, fragment=True
@@ -385,10 +377,9 @@ def test_equipment_type_change_replaces_choices_and_full_page_url(
     )
 
 
-def test_24_hour_fragment_renders_days_and_numbered_pages():
+def test_24_hour_fragment_renders_days_and_bounded_pagination():
     from jinja2 import Environment, FileSystemLoader
 
-    from app.services.list_query import PageMeta
     from app.services.topology.outage_console import (
         CONNECTIVITY_DURATION_LIST,
         ConnectivityDurationPage,
@@ -417,9 +408,10 @@ def test_24_hour_fragment_renders_days_and_numbered_pages():
                 ticket_number=None,
                 ticket_status=None,
             ),
-        ),
+        )
+        * 10,
         query=query,
-        page_meta=PageMeta.from_query(query, 25),
+        has_next=True,
     )
     env = Environment(loader=FileSystemLoader("templates"), autoescape=True)
     env.filters["app_datetime"] = lambda value, *_: str(value)
@@ -441,9 +433,11 @@ def test_24_hour_fragment_renders_days_and_numbered_pages():
         connectivity_full=False,
     )
     assert "2d 3h 4m" in html
-    assert "Showing 21–25 of 25" in html
-    assert 'aria-current="page"' in html
+    assert "Showing 21–30 · Page 3" in html
+    assert "at least" not in html
+    assert "Page 3" in html
     assert "/admin/network/detected-outages?page=2" in html
+    assert "/admin/network/detected-outages?page=4" in html
 
 
 def test_equipment_fragment_auto_refreshes_type_without_update_button():
