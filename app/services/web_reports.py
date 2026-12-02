@@ -17,6 +17,7 @@ from sqlalchemy import (
     Numeric,
     String,
     and_,
+    case,
     func,
     literal,
     or_,
@@ -29,7 +30,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 
 from app.models.billing import Invoice, InvoiceStatus, Payment, PaymentStatus
-from app.models.catalog import Subscription, SubscriptionStatus
+from app.models.catalog import NasDevice, Subscription, SubscriptionStatus
+from app.models.customer_region import CustomerRegion
+from app.models.network_monitoring import PopSite
 from app.models.subscriber import AccountStatus, Subscriber, SubscriberCategory
 from app.schemas.status_presentation import StatusTone
 from app.services import billing as billing_service
@@ -189,6 +192,31 @@ class RegionalReportData:
     total_customers: int
     total_active_services: int
     unassigned_customers: int
+    primary_currency: str | None
+    primary_collected_max: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PopSiteRegionalRow:
+    region_id: str | None
+    name: str
+    color: str
+    pop_site_count: int
+    active_site_count: int
+    nas_count: int
+    active_customers: int
+    suspended_customers: int
+    money: tuple[RegionalReportMoney, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PopSiteRegionalReportData:
+    rows: tuple[PopSiteRegionalRow, ...]
+    currency_totals: tuple[RegionalReportMoney, ...]
+    region_options: tuple[RegionOption, ...]
+    date_from: str
+    date_to: str
+    selected_region_id: str | None
     primary_currency: str | None
     primary_collected_max: Decimal
 
@@ -1157,6 +1185,254 @@ def get_regional_report_data(
         primary_currency=primary_currency,
         primary_collected_max=primary_collected_max,
     )
+
+
+def get_pop_site_regional_report_data(
+    db: Session, *, query: RegionalReportQuery
+) -> PopSiteRegionalReportData:
+    """Regional totals from POP site NAS membership, with shared money split equally."""
+    start, end, effective_from, effective_to = _regional_report_window(
+        date_from=query.date_from.isoformat() if query.date_from else None,
+        date_to=query.date_to.isoformat() if query.date_to else None,
+    )
+    regions = list_regions(db, include_inactive=False)
+    options = tuple(
+        RegionOption(id=region.id, name=region.name, color=region.color)
+        for region in regions
+    )
+    match = and_(
+        CustomerRegion.is_active.is_(True),
+        or_(
+            CustomerRegion.pop_site_id == PopSite.id,
+            func.lower(CustomerRegion.name) == func.lower(PopSite.region),
+        ),
+    )
+    ranked_sites = (
+        select(
+            PopSite.id.label("site_id"),
+            CustomerRegion.id.label("region_id"),
+            func.row_number()
+            .over(
+                partition_by=PopSite.id,
+                order_by=(
+                    case((CustomerRegion.pop_site_id == PopSite.id, 0), else_=1),
+                    CustomerRegion.id,
+                ),
+            )
+            .label("site_rank"),
+        )
+        .select_from(PopSite)
+        .outerjoin(CustomerRegion, match)
+        .cte("ranked_pop_sites")
+    )
+    sites = (
+        select(ranked_sites.c.site_id, ranked_sites.c.region_id)
+        .where(ranked_sites.c.site_rank == 1)
+        .cte("regional_pop_sites")
+    )
+    memberships = (
+        select(
+            Subscriber.id.label("subscriber_id"),
+            sites.c.region_id.label("region_id"),
+        )
+        .select_from(Subscription)
+        .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
+        .join(NasDevice, NasDevice.id == Subscription.provisioning_nas_device_id)
+        .join(sites, sites.c.site_id == NasDevice.pop_site_id)
+        .where(subscriber_service.visible_subscriber_clause())
+        .distinct()
+        .cte("pop_region_memberships")
+    )
+    weighted = select(
+        memberships.c.subscriber_id,
+        memberships.c.region_id,
+        func.count()
+        .over(partition_by=memberships.c.subscriber_id)
+        .label("region_count"),
+    ).cte("weighted_pop_memberships")
+    site_counts = {
+        row.region_id: (
+            int(row.site_count),
+            int(row.active_site_count),
+            int(row.nas_count),
+        )
+        for row in db.execute(
+            select(
+                sites.c.region_id,
+                func.count(func.distinct(sites.c.site_id)).label("site_count"),
+                func.count(
+                    func.distinct(case((PopSite.is_active.is_(True), PopSite.id)))
+                ).label("active_site_count"),
+                func.count(NasDevice.id).label("nas_count"),
+            )
+            .select_from(sites)
+            .join(PopSite, PopSite.id == sites.c.site_id)
+            .outerjoin(NasDevice, NasDevice.pop_site_id == sites.c.site_id)
+            .group_by(sites.c.region_id)
+        )
+    }
+    customer_counts: dict[UUID | None, dict[str, int]] = {}
+    for row in db.execute(
+        select(
+            memberships.c.region_id,
+            sa_cast(Subscriber.status, String).label("status"),
+            func.count().label("customer_count"),
+        )
+        .join(Subscriber, Subscriber.id == memberships.c.subscriber_id)
+        .group_by(memberships.c.region_id, Subscriber.status)
+    ):
+        customer_counts.setdefault(row.region_id, {})[row.status] = int(
+            row.customer_count
+        )
+    invoice_statuses = (
+        InvoiceStatus.issued,
+        InvoiceStatus.partially_paid,
+        InvoiceStatus.paid,
+        InvoiceStatus.overdue,
+    )
+    money: dict[UUID | None, dict[str, list[Decimal]]] = {}
+    for row in db.execute(
+        select(
+            weighted.c.region_id,
+            Invoice.currency,
+            func.sum(Invoice.total / weighted.c.region_count).label("billed"),
+            func.sum(Invoice.balance_due / weighted.c.region_count).label(
+                "outstanding"
+            ),
+        )
+        .join(Invoice, Invoice.account_id == weighted.c.subscriber_id)
+        .where(
+            Invoice.is_active.is_(True),
+            Invoice.is_proforma.is_(False),
+            Invoice.status.in_(invoice_statuses),
+            Invoice.issued_at.isnot(None),
+            Invoice.issued_at >= start,
+            Invoice.issued_at < end,
+        )
+        .group_by(weighted.c.region_id, Invoice.currency)
+    ):
+        values = money.setdefault(row.region_id, {}).setdefault(
+            str(row.currency or "NGN"), [Decimal("0"), Decimal("0"), Decimal("0")]
+        )
+        values[0] += row.billed or Decimal("0")
+        values[2] += row.outstanding or Decimal("0")
+    for row in db.execute(
+        select(
+            weighted.c.region_id,
+            Payment.currency,
+            func.sum(
+                (Payment.amount - func.coalesce(Payment.refunded_amount, 0))
+                / weighted.c.region_count
+            ).label("collected"),
+        )
+        .join(Payment, Payment.account_id == weighted.c.subscriber_id)
+        .where(
+            Payment.is_active.is_(True),
+            Payment.status == PaymentStatus.succeeded,
+            Payment.paid_at.isnot(None),
+            Payment.paid_at >= start,
+            Payment.paid_at < end,
+        )
+        .group_by(weighted.c.region_id, Payment.currency)
+    ):
+        values = money.setdefault(row.region_id, {}).setdefault(
+            str(row.currency or "NGN"), [Decimal("0"), Decimal("0"), Decimal("0")]
+        )
+        values[1] += row.collected or Decimal("0")
+    region_rows = [
+        (region.id, region.name, region.color or DEFAULT_REGION_COLOR)
+        for region in regions
+        if query.region_id is None or region.id == query.region_id
+    ]
+    if query.region_id is None and (
+        None in site_counts or None in customer_counts or None in money
+    ):
+        region_rows.append((None, "Unassigned", "#94a3b8"))
+    rows = tuple(
+        PopSiteRegionalRow(
+            region_id=str(region_key) if region_key else None,
+            name=name,
+            color=color,
+            pop_site_count=site_counts.get(region_key, (0, 0, 0))[0],
+            active_site_count=site_counts.get(region_key, (0, 0, 0))[1],
+            nas_count=site_counts.get(region_key, (0, 0, 0))[2],
+            active_customers=customer_counts.get(region_key, {}).get("active", 0),
+            suspended_customers=customer_counts.get(region_key, {}).get("suspended", 0),
+            money=tuple(
+                RegionalReportMoney(currency, values[0], values[1], values[2])
+                for currency, values in sorted(money.get(region_key, {}).items())
+            ),
+        )
+        for region_key, name, color in region_rows
+    )
+    totals: dict[str, list[Decimal]] = {}
+    for row in rows:
+        for item in row.money:
+            values = totals.setdefault(
+                item.currency, [Decimal("0"), Decimal("0"), Decimal("0")]
+            )
+            values[0] += item.billed
+            values[1] += item.collected
+            values[2] += item.outstanding
+    currency_totals = tuple(
+        RegionalReportMoney(currency, values[0], values[1], values[2])
+        for currency, values in sorted(totals.items())
+    )
+    primary_currency = currency_totals[0].currency if currency_totals else None
+    return PopSiteRegionalReportData(
+        rows=rows,
+        currency_totals=currency_totals,
+        region_options=options,
+        date_from=effective_from,
+        date_to=effective_to,
+        selected_region_id=str(query.region_id) if query.region_id else None,
+        primary_currency=primary_currency,
+        primary_collected_max=max(
+            (
+                item.collected
+                for row in rows
+                for item in row.money
+                if item.currency == primary_currency
+            ),
+            default=Decimal("0"),
+        ),
+    )
+
+
+def build_pop_site_regional_report_csv(data: PopSiteRegionalReportData) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "region",
+            "bts_pop_sites",
+            "nas_devices",
+            "active_customers",
+            "suspended_customers",
+            "currency",
+            "collected",
+            "billed",
+            "outstanding",
+        ]
+    )
+    for row in data.rows:
+        for item in row.money or (
+            RegionalReportMoney("", Decimal("0"), Decimal("0"), Decimal("0")),
+        ):
+            writer.writerow(
+                [
+                    row.name,
+                    row.pop_site_count,
+                    row.nas_count,
+                    row.active_customers,
+                    row.suspended_customers,
+                    item.currency,
+                    item.collected,
+                    item.billed,
+                    item.outstanding,
+                ]
+            )
+    return output.getvalue()
 
 
 def build_regional_report_csv(data: RegionalReportData) -> str:

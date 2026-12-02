@@ -892,12 +892,19 @@ def reports_regional_performance(
     date_from: str | None = None,
     date_to: str | None = None,
     region_id: str | None = None,
+    view: str = "regions",
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
 
+    if view not in {"regions", "pop-sites"}:
+        raise HTTPException(status_code=400, detail="Unsupported regional report view")
     try:
-        report_data = web_reports_service.get_regional_report_data(
+        report_data = (
+            web_reports_service.get_pop_site_regional_report_data
+            if view == "pop-sites"
+            else web_reports_service.get_regional_report_data
+        )(
             db,
             query=_regional_report_query(
                 date_from=date_from,
@@ -915,6 +922,7 @@ def reports_regional_performance(
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
         "report": report_data,
+        "report_view": view,
         "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
     return templates.TemplateResponse(
@@ -930,21 +938,29 @@ def reports_regional_performance_export(
     date_from: str | None = None,
     date_to: str | None = None,
     region_id: str | None = None,
+    view: str = "regions",
     db: Session = Depends(get_db),
 ):
+    if view not in {"regions", "pop-sites"}:
+        raise HTTPException(status_code=400, detail="Unsupported regional report view")
     try:
-        report_data = web_reports_service.get_regional_report_data(
-            db,
-            query=_regional_report_query(
-                date_from=date_from,
-                date_to=date_to,
-                region_id=region_id,
-            ),
+        report_query = _regional_report_query(
+            date_from=date_from, date_to=date_to, region_id=region_id
         )
+        if view == "pop-sites":
+            pop_report = web_reports_service.get_pop_site_regional_report_data(
+                db, query=report_query
+            )
+            content = web_reports_service.build_pop_site_regional_report_csv(pop_report)
+        else:
+            region_report = web_reports_service.get_regional_report_data(
+                db, query=report_query
+            )
+            content = web_reports_service.build_regional_report_csv(region_report)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(
-        web_reports_service.build_regional_report_csv(report_data),
+        content,
         media_type="text/csv",
         headers={
             "Content-Disposition": "attachment; filename=regional-performance.csv"
