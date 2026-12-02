@@ -26,7 +26,7 @@ def test_stats_cards_remain_admin_only_and_route_is_an_adapter():
         "availability_stats.service if availability_stats else none" not in admin_cards
     )
     assert 'aria-label="Customer statistics and service availability"' in admin_cards
-    assert "xl:grid-cols-6" in admin_cards
+    assert "sm:grid-cols-2 xl:grid-cols-3" in admin_cards
     assert admin_cards.count('aria-label="How uptime was calculated"') == 1
     assert admin_cards.count('aria-label="How downtime was calculated"') == 1
     card_positions = [
