@@ -40,6 +40,10 @@ operator to select:
 The interface never automatically selects an address. Preview returns a typed
 decision and SHA-256 fingerprint. Confirmation resubmits the exact reviewed
 router, pool, address, fingerprint, reason, actor, and idempotency key.
+Preview names any missing current router, current IPv4, exact IP assignment,
+target inventory address, or IP-assignment safety review instead of presenting
+an incomplete move as ready. Confirmation recomputes the same evidence and
+returns the specific missing items if an incomplete review is submitted.
 
 The ordinary subscription Save form renders the router read-only for existing
 subscriptions and rejects a forged NAS change at the server boundary. The
@@ -82,6 +86,8 @@ The preview or command refuses the move when:
 - the requested address is invalid, outside the pool, absent from inventory,
   reserved, management-owned, routed, device-owned, or already assigned;
 - the current exact-service IPv4 assignment is missing or ambiguous;
+- the current provisioning router or another required reviewed detail is
+  missing;
 - current served-IP, RADIUS, or session evidence is not aligned; or
 - any fingerprinted evidence changed between preview and confirmation.
 
