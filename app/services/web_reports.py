@@ -41,6 +41,7 @@ from app.services import customer_connection_types as customer_connection_types_
 from app.services import subscriber as subscriber_service
 from app.services import subscriber_growth
 from app.services import usage_summary as usage_summary_service
+from app.services.billing import reporting as billing_reporting_service
 from app.services.customer_regions import (
     DEFAULT_REGION_COLOR,
     RegionOption,
@@ -1330,12 +1331,6 @@ def get_pop_site_regional_report_data(
         customer_counts.setdefault(row.region_id, {})[row.status] = int(
             row.customer_count
         )
-    invoice_statuses = (
-        InvoiceStatus.issued,
-        InvoiceStatus.partially_paid,
-        InvoiceStatus.paid,
-        InvoiceStatus.overdue,
-    )
     money: dict[UUID | None, dict[str, list[Decimal]]] = {}
     for row in db.execute(
         select(
@@ -1350,7 +1345,9 @@ def get_pop_site_regional_report_data(
         .where(
             Invoice.is_active.is_(True),
             Invoice.is_proforma.is_(False),
-            Invoice.status.in_(invoice_statuses),
+            Invoice.status.in_(
+                billing_reporting_service.REGIONAL_REPORT_INVOICE_STATUSES
+            ),
             Invoice.issued_at.isnot(None),
             Invoice.issued_at >= start,
             Invoice.issued_at < end,
@@ -1385,7 +1382,7 @@ def get_pop_site_regional_report_data(
             str(row.currency or "NGN"), [Decimal("0"), Decimal("0"), Decimal("0")]
         )
         values[1] += row.collected or Decimal("0")
-    region_rows = [
+    region_rows: list[tuple[UUID | None, str, str]] = [
         (region.id, region.name, region.color or DEFAULT_REGION_COLOR)
         for region in regions
         if query.region_id is None or region.id == query.region_id
@@ -1412,8 +1409,8 @@ def get_pop_site_regional_report_data(
         for region_key, name, color in region_rows
     )
     totals: dict[str, list[Decimal]] = {}
-    for row in rows:
-        for item in row.money:
+    for region_row in rows:
+        for item in region_row.money:
             values = totals.setdefault(
                 item.currency, [Decimal("0"), Decimal("0"), Decimal("0")]
             )

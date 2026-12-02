@@ -479,6 +479,8 @@ def test_regional_performance_guidance_explains_blank_region_scope() -> None:
     content = " ".join(guide.steps).lower()
     assert "leave region blank" in content
     assert "all configured regions" in content
+    assert "show pop sites by region" in content
+    assert "export follow the current view" in content
 
 
 def test_project_infrastructure_guide_is_linked_and_searchable() -> None:

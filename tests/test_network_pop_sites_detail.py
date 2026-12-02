@@ -16,9 +16,9 @@ from app.models.system_user import SystemUser
 from app.schemas.catalog import NasDeviceCreate, SubscriptionCreate
 from app.services import catalog as catalog_service
 from app.services import nas as nas_service
+from app.services import pop_site_nas_links
 from app.services import web_network_pop_sites as pop_sites_service
 from app.services.domain_errors import DomainError
-from app.services.network import pop_site_nas_links
 from app.services.owner_commands import CommandContext
 
 
