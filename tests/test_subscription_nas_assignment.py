@@ -184,12 +184,10 @@ def test_missing_current_router_is_named_before_and_during_confirmation(
         assert preview.decision_detail == (
             "The service access move is missing: current router."
         )
+        command = _command(evidence, preview.fingerprint, key="missing-current-router")
         db_session.commit()
         with pytest.raises(ServiceAccessMoveError) as raised:
-            move_subscription_service_access(
-                db_session,
-                _command(evidence, preview.fingerprint, key="missing-current-router"),
-            )
+            move_subscription_service_access(db_session, command)
 
     assert raised.value.code.endswith(".incomplete_preview")
     assert raised.value.message == preview.decision_detail
