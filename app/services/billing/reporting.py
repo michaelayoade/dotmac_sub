@@ -55,12 +55,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_AR_AGING_BUCKET_DAYS = (30, 60, 90)
 DEFAULT_UPCOMING_CHARGE_BANDS = "50000-100000,100000-500000,500000-"
 DASHBOARD_COLLECTION_STATUSES = (InvoiceStatus.paid, InvoiceStatus.partially_paid)
-REGIONAL_REPORT_INVOICE_STATUSES: tuple[InvoiceStatus, ...] = (
-    InvoiceStatus.issued,
-    InvoiceStatus.partially_paid,
-    InvoiceStatus.paid,
-    InvoiceStatus.overdue,
-)
 
 
 @dataclass(frozen=True, slots=True)

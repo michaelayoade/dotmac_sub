@@ -1754,7 +1754,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/billing/reporting.py:903"
+        "app/services/billing/reporting.py:897"
       ]
     },
     {
@@ -5903,7 +5903,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/billing/reporting.py:302",
+        "app/services/billing/reporting.py:296",
         "app/services/web_system_config.py:219",
         "app/services/web_system_config.py:260",
         "app/services/web_system_config.py:369",
@@ -5934,7 +5934,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/billing/reporting.py:311",
+        "app/services/billing/reporting.py:305",
         "app/services/web_system_config.py:216",
         "app/services/web_system_config.py:257",
         "app/services/web_system_config.py:405",
@@ -5962,7 +5962,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/billing/reporting.py:290",
+        "app/services/billing/reporting.py:284",
         "app/services/web_system_config.py:218",
         "app/services/web_system_config.py:259",
         "app/services/web_system_config.py:426",
@@ -5992,7 +5992,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/billing/reporting.py:312",
+        "app/services/billing/reporting.py:306",
         "app/services/web_system_config.py:217",
         "app/services/web_system_config.py:258",
         "app/services/web_system_config.py:406",
@@ -9444,7 +9444,7 @@
         "app/services/web_integrations_whatsapp.py:74",
         "app/services/web_network_speedtests.py:248",
         "app/services/web_network_speedtests.py:94",
-        "app/services/web_reports.py:1588",
+        "app/services/web_reports.py:1586",
         "app/services/web_system_geocode_tool.py:326",
         "app/tasks/notifications.py:858",
         "app/tasks/notifications.py:901",

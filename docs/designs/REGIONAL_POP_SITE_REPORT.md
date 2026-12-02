@@ -17,8 +17,8 @@ provisioning NAS devices. Customer status is counted once in each such region.
 Each eligible customer-wide invoice or payment in the selected inclusive date window is
 split equally across the customer's distinct linked regions; multiple sites in
 one region do not multiply money. Invoice and payment eligibility follows the
-existing regional report, with invoice status eligibility supplied by billing
-reporting. Customers without a site-linked provisioning NAS do
+existing regional report, with invoice status eligibility supplied by the
+shared invoice classification module. Customers without a site-linked provisioning NAS do
 not enter the POP site financial view. Money remains separate by currency.
 
 The POP site status card shows active and inactive site counts by region. The
