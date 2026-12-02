@@ -1,5 +1,49 @@
 # Outage Classifier & Last-Mile Diagnoser
 
+## Admin customer connectivity list
+
+The detected-outages page first renders persisted classifier incidents. Its
+customer connectivity section is a read-only HTMX fragment loaded when selected
+or brought into view; a full-render URL is available without JavaScript. The
+`monitoring:read` permission applies to both requests, and ticket details remain
+gated by `support:ticket:read`.
+This is a NOC/support investigation list. The first view identifies the current
+tab and gives a loading state; fragment errors keep a retry control. The table
+shows customer, BTS, session state, downtime start and duration, medium, latest
+signal, and any authorized service ticket. The customer and ticket links lead
+to their existing detail pages. Empty, unknown-start, and estimated-start
+states remain distinct. The table scrolls horizontally on narrow screens.
+
+`app.services.topology.outage_console.customer_connectivity_24h` owns the 24-hour
+cohort: active subscriptions with no fresh RADIUS session and a known downtime
+start at least 24 hours old. An open confirmed outage interval supplies the
+start ahead of an estimated accounting disconnect. The list sorts by start
+then subscription ID, and reads one bounded page plus one row to determine
+whether a next page exists. It never counts the full cohort on the page request.
+Its typed list contract offers 10, 20, 50, and 100 rows, with 20 as the
+default. The UI offers Previous and Next navigation and shows only the row
+range and current page, without a total count. It formats the owner's
+elapsed seconds as days, hours, and minutes. The source timestamp and estimate
+marker remain visible so duration is not mistaken for confirmed provider
+downtime. The latest accounting disconnect is looked up by subscription using
+the `(subscription_id, session_end)` index; the fresh-session probe uses the
+`radius_active_sessions(subscription_id)` index. Both indexes are additive,
+built concurrently on PostgreSQL, and support the bounded read without a
+fleet-wide count.
+
+On the By equipment tab, changing BTS/Cabinet/Node type refreshes the equipment
+choices in place. The previous equipment ID, search text, and customer rows are
+cleared so an asset from one type is never carried into another. Explicit
+searches refresh the same fragment; selecting an asset still opens its customer
+list. The resulting type/search state is reflected in the full-page URL, and
+ordinary forms remain available without JavaScript.
+
+The lazy Node health chart answers how the classified infrastructure nodes are
+distributed among healthy, node outage, service fault, monitoring fault, and
+unknown states. Its larger responsive doughnut is paired with visible count and
+percentage rows for all five states, including zero values. Tooltips repeat the
+state, count, and share; the list remains usable if the chart cannot render.
+
 Turn three monitoring signals into a single, self-consistent judgement: **what is
 actually down, how deep, and why** — and never mistake one customer's dead router
 for a basestation outage.

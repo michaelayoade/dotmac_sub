@@ -1,5 +1,6 @@
 {% from "components/ui/macros.html" import status_presentation_badge %}
 {% set bulk_selection_enabled = customer_bulk_action_contract.selection_enabled if customer_bulk_action_contract is defined else false %}
+{% set eager_suffix = '&eager=true' if eager|default(false) else '' %}
 <div
     x-data="customersTable()"
     data-filtered-total="{{ page_meta.total_items }}"
@@ -37,7 +38,7 @@
                         aria-sort="{% if list_query.sort_by == 'name' %}{{ 'ascending' if list_query.sort_dir == 'asc' else 'descending' }}{% else %}none{% endif %}"
                         class="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <a class="group inline-flex items-center gap-1.5 hover:text-slate-700 dark:hover:text-slate-200"
-                           href="{{ name_sort_url }}"
+                           href="{{ name_sort_url }}{{ eager_suffix }}"
                            hx-get="{{ name_sort_url }}"
                            hx-target="#customers-table"
                            hx-push-url="true"
@@ -66,7 +67,7 @@
                         aria-sort="{% if list_query.sort_by == 'status' %}{{ 'ascending' if list_query.sort_dir == 'asc' else 'descending' }}{% else %}none{% endif %}"
                         class="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <a class="group inline-flex items-center gap-1.5 hover:text-slate-700 dark:hover:text-slate-200"
-                           href="{{ status_sort_url }}"
+                           href="{{ status_sort_url }}{{ eager_suffix }}"
                            hx-get="{{ status_sort_url }}"
                            hx-target="#customers-table"
                            hx-push-url="true"
@@ -363,7 +364,7 @@
                 <!-- Previous -->
                 {% if page_meta.has_previous %}
                 {% set previous_url = list_query.url('/admin/customers', page=page_meta.page - 1) %}
-                <a href="{{ previous_url }}"
+                <a href="{{ previous_url }}{{ eager_suffix }}"
                    hx-get="{{ previous_url }}"
                    hx-target="#customers-table"
                    hx-push-url="true"
@@ -388,7 +389,7 @@
                               aria-current="page" aria-label="Customer page {{ p }}, current page">{{ p }}</span>
                         {% else %}
                         {% set page_url = list_query.url('/admin/customers', page=p) %}
-                        <a href="{{ page_url }}"
+                        <a href="{{ page_url }}{{ eager_suffix }}"
                            hx-get="{{ page_url }}"
                            hx-target="#customers-table"
                            hx-push-url="true"
@@ -404,7 +405,7 @@
                 <!-- Next -->
                 {% if page_meta.has_next %}
                 {% set next_url = list_query.url('/admin/customers', page=page_meta.page + 1) %}
-                <a href="{{ next_url }}"
+                <a href="{{ next_url }}{{ eager_suffix }}"
                    hx-get="{{ next_url }}"
                    hx-target="#customers-table"
                    hx-push-url="true"

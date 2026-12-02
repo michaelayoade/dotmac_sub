@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -195,6 +196,29 @@ def test_customer_query_canonicalizes_aliases_and_rejects_bad_filter_values():
             nas_id="not-a-uuid",
             pop_site_id=None,
         )
+
+
+def test_customer_region_filter_accepts_only_unassigned_or_a_uuid():
+    region_id = uuid4()
+    base = dict(
+        search=None,
+        status="suspended",
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+    )
+
+    unassigned = build_customer_list_query(**base, region_id=" UnAssigned ")
+    configured = build_customer_list_query(**base, region_id=str(region_id))
+
+    assert unassigned.filter_value("region_id") == "unassigned"
+    assert unassigned.filter_value("status") == "suspended"
+    assert configured.filter_value("region_id") == str(region_id)
+    assert parse_qs(urlsplit(unassigned.url("/admin/customers")).query)[
+        "region_id"
+    ] == ["unassigned"]
+    with pytest.raises(ValueError, match="region_id must be a valid UUID"):
+        build_customer_list_query(**base, region_id="unknown")
 
 
 def test_customer_query_defaults_stale_page_size_values():

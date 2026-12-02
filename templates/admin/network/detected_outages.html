@@ -71,119 +71,23 @@
         {% endif %}
     </div>
 
+    {% if show_connectivity %}
+    {% include "admin/network/_detected_outages_connectivity.html" %}
+    {% else %}
     <section id="detected-outages-connectivity" aria-label="Customer Connectivity"
-             class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <h2 class="font-semibold text-slate-900 dark:text-white">Customer Connectivity</h2>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Review customers by equipment or find those without a live session for 24+ hours, regardless of equipment health.</p>
-            </div>
-            {% if detail %}<span class="text-xs text-slate-500 dark:text-slate-400">Equipment: {{ detail.equipment_status or 'status unavailable' }}</span>{% endif %}
-        </div>
-
-        <nav aria-label="Customer connectivity views" class="mt-4 flex gap-4 border-b border-slate-200 text-sm dark:border-slate-700">
-            <a href="/admin/network/detected-outages?scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}#detected-outages-connectivity"
-               {% if connectivity_view.value == 'equipment' %}aria-current="page"{% endif %}
-               class="border-b-2 px-1 pb-2 font-medium {{ 'border-sky-600 text-sky-700 dark:text-sky-300' if connectivity_view.value == 'equipment' else 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-300' }}">By equipment</a>
-            <a href="/admin/network/detected-outages?connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}#detected-outages-connectivity"
-               {% if connectivity_view.value == 'over_24h' %}aria-current="page"{% endif %}
-               class="border-b-2 px-1 pb-2 font-medium {{ 'border-sky-600 text-sky-700 dark:text-sky-300' if connectivity_view.value == 'over_24h' else 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-300' }}">No live session 24h+</a>
-        </nav>
-
-        {% if connectivity_view.value == 'equipment' %}
-        <form method="get" action="/admin/network/detected-outages"
-              class="mt-4 flex flex-wrap items-end gap-3">
-            <label class="text-xs font-medium text-slate-600 dark:text-slate-300">Equipment type
-                <select name="scope" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900">
-                    <option value="basestation" {% if scope.value == 'basestation' %}selected{% endif %}>BTS</option>
-                    <option value="cabinet" {% if scope.value == 'cabinet' %}selected{% endif %}>Cabinet</option>
-                    <option value="node" {% if scope.value == 'node' %}selected{% endif %}>Node</option>
-                </select>
-            </label>
-            <label class="text-xs font-medium text-slate-600 dark:text-slate-300">Search equipment
-                <input name="q" value="{{ q }}" placeholder="Name" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900">
-            </label>
-            <button type="submit" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:border-sky-400 dark:border-slate-600 dark:text-slate-200">Update list</button>
-        </form>
-
-        <form method="get" action="/admin/network/detected-outages"
-              class="mt-3 flex flex-wrap items-end gap-3">
-            <input type="hidden" name="scope" value="{{ scope.value }}">
-            <input type="hidden" name="q" value="{{ q }}">
-            <label class="min-w-0 flex-1 text-xs font-medium text-slate-600 dark:text-slate-300">Select {{ 'BTS' if scope.value == 'basestation' else 'cabinet' if scope.value == 'cabinet' else 'node' }}
-                <select name="scope_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" {% if not choices %}disabled{% endif %}>
-                    <option value="" {% if not scope_id %}selected{% endif %} disabled>Choose equipment</option>
-                    {% for choice in choices %}
-                    <option value="{{ choice.id }}" {% if scope_id == choice.id %}selected{% endif %}>{{ choice.name }}</option>
-                    {% endfor %}
-                </select>
-            </label>
-            <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700" {% if not choices %}disabled{% endif %}>Show customers</button>
-        </form>
-        {% if not choices %}<p class="mt-2 text-sm text-slate-500">No matching active equipment.</p>{% endif %}
-        {% endif %}
-
-        {% if connectivity_view.value == 'equipment' and scope_id and not detail %}<p role="status" class="mt-4 text-sm text-amber-700 dark:text-amber-300">Equipment not found or inactive.</p>{% endif %}
-        {% if detail or duration %}
-        {% set rows = detail.rows if detail else duration.rows %}
-        <div class="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700">
-            {% if detail %}
-            <h3 class="font-medium text-slate-900 dark:text-white">{{ detail.scope_name }} customers</h3>
-            <div class="mt-2 flex flex-wrap gap-4 text-sm text-slate-600 dark:text-slate-300">
-                <span><strong class="text-slate-900 dark:text-white">{{ detail.total_customers }}</strong> mapped</span>
-                <span><strong class="text-amber-700 dark:text-amber-300">{{ detail.without_session }}</strong> without a live session</span>
-                {% if can_view_tickets %}<span><strong class="text-slate-900 dark:text-white">{{ detail.open_service_tickets }}</strong> customers with open service tickets</span>{% endif %}
-            </div>
-            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">No live session requires investigation; it does not by itself prove an outage. A confirmed outage uses the outage ledger. Otherwise, time since the last recorded disconnect is an estimate and may lag. Signal is the latest available reading.</p>
-            <nav aria-label="Customer connectivity filters" class="mt-3 flex flex-wrap gap-3 text-sm">
-                {% for value, label in [('all', 'All customers'), ('no_session', 'No live session'), ('no_ticket', 'No service ticket')] %}
-                {% if value != 'no_ticket' or can_view_tickets %}
-                <a href="/admin/network/detected-outages?scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ value }}&q={{ q | urlencode }}#detected-outages-connectivity"
-                   class="{% if status_filter.value == value %}font-semibold text-sky-700 underline dark:text-sky-300{% else %}text-slate-600 hover:underline dark:text-slate-300{% endif %}">{{ label }}</a>
-                {% endif %}
-                {% endfor %}
-            </nav>
-            {% else %}
-            <h3 class="font-medium text-slate-900 dark:text-white">Customers without a live session for 24+ hours</h3>
-            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Across active subscriptions, regardless of equipment health. A confirmed outage uses its recorded start; otherwise the last disconnect is an estimate. No live session alone does not prove a provider outage. Customers with an unknown start are excluded.</p>
-            {% endif %}
-            <div class="mt-3 overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                    <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        <tr><th class="pb-2 pr-3">Customer</th>{% if duration %}<th class="pb-2 pr-3">BTS</th>{% endif %}<th class="pb-2 pr-3">Connection</th><th class="pb-2 pr-3">Downtime start</th><th class="pb-2 pr-3">Down for</th><th class="pb-2 pr-3">Medium</th><th class="pb-2 pr-3">Latest signal</th><th class="pb-2">Service ticket</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for c in rows %}
-                        <tr class="border-t border-slate-100 dark:border-slate-700">
-                            <td class="py-2 pr-3 font-medium text-slate-900 dark:text-white">
-                                {% if can(request, 'subscription:read') %}<a href="/admin/catalog/subscriptions/{{ c.subscription_id }}" class="text-sky-700 hover:underline dark:text-sky-300">{{ c.customer_name }}</a>{% else %}{{ c.customer_name }}{% endif %}
-                            </td>
-                            {% if duration %}<td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{{ c.basestation_name or 'BTS unknown' }}</td>{% endif %}
-                            <td class="py-2 pr-3">{% if c.has_live_session %}<span class="text-emerald-700 dark:text-emerald-300">Online</span>{% else %}<span class="text-amber-700 dark:text-amber-300">No live session</span>{% endif %}</td>
-                            <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{{ c.downtime_started_at | app_datetime('%Y-%m-%d %H:%M', 'Unknown') }}{% if c.downtime_quality and c.downtime_quality != 'exact' %} <span class="text-xs text-amber-700 dark:text-amber-300">estimated</span>{% endif %}</td>
-                            <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{% if c.downtime_seconds is not none %}{{ c.downtime_seconds // 3600 }}h {{ (c.downtime_seconds % 3600) // 60 }}m{% else %}Unknown{% endif %}</td>
-                            <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{{ c.medium or 'Unknown' }}</td>
-                            <td class="py-2 pr-3 text-slate-600 dark:text-slate-300">{% if c.signal_dbm is not none %}{{ c.signal_dbm }} dBm{% else %}Unavailable{% endif %}</td>
-                            <td class="py-2">{% if not can_view_tickets %}<span class="text-slate-400">Restricted</span>{% elif c.ticket_id %}<a href="/admin/support/tickets/{{ c.ticket_id }}" class="text-sky-700 hover:underline dark:text-sky-300">#{{ c.ticket_number or c.ticket_id }} · {{ c.ticket_status }}</a>{% else %}<span class="text-slate-500">No open service ticket</span>{% endif %}</td>
-                        </tr>
-                        {% else %}
-                        <tr><td colspan="{{ 8 if duration else 7 }}" class="py-4 text-slate-500">{{ 'No customers have a recorded 24-hour session gap.' if duration else 'No customers match this filter.' }}</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% set current_page = detail.page if detail else duration.page %}
-            {% set has_next = detail.has_next if detail else duration.has_next %}
-            {% if current_page > 1 or has_next %}
-            <nav aria-label="Customer connectivity pages" class="mt-4 flex items-center justify-between text-sm">
-                {% if current_page > 1 %}<a href="/admin/network/detected-outages?{% if duration %}connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}{% else %}scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&q={{ q | urlencode }}{% endif %}&customer_page={{ current_page - 1 }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Previous</a>{% else %}<span></span>{% endif %}
-                <span class="text-slate-500">Page {{ current_page }}</span>
-                {% if has_next %}<a href="/admin/network/detected-outages?{% if duration %}connectivity_view=over_24h&scope={{ scope.value }}{% if scope_id %}&scope_id={{ scope_id }}{% endif %}&q={{ q | urlencode }}{% else %}scope={{ scope.value }}&scope_id={{ detail.scope_id }}&status_filter={{ status_filter.value }}&q={{ q | urlencode }}{% endif %}&customer_page={{ current_page + 1 }}#detected-outages-connectivity" class="text-sky-700 underline dark:text-sky-300">Next</a>{% else %}<span></span>{% endif %}
-            </nav>
-            {% endif %}
-        </div>
-        {% endif %}
+             class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800"
+             hx-get="{{ connectivity_url }}"
+             hx-trigger="{{ 'load once' if connectivity_view.value == 'over_24h' else 'revealed once' }}"
+             hx-sync="#detected-outages-connectivity:drop"
+             hx-swap="outerHTML">
+        <h2 class="font-semibold text-slate-900 dark:text-white">Customer Connectivity</h2>
+        <p id="detected-outages-connectivity-status" role="status" class="mt-2 text-sm text-slate-600 dark:text-slate-300">Loading customer connectivity...</p>
+        <button type="button" class="mt-2 text-sm text-sky-700 underline dark:text-sky-300"
+                hx-get="{{ connectivity_url }}" hx-target="#detected-outages-connectivity"
+                hx-swap="outerHTML">Load or retry</button>
+        <noscript><a href="{{ connectivity_fallback_url }}" class="mt-2 block text-sky-700 underline">Open customer connectivity</a></noscript>
     </section>
+    {% endif %}
 
     {% if show_live %}
     {% include "admin/network/_detected_outages_live.html" %}
@@ -260,7 +164,11 @@ function renderDetectedOutagesChart() {
             themeColor('semantic-neutral-600')
         ]
     };
-    const chart = DotmacCharts.createDoughnutChart(ctx, chartData, { legend: { display: false }, cutout: '68%' });
+    const chart = DotmacCharts.createDoughnutChart(ctx, chartData, {
+        legend: { display: false },
+        cutout: '60%',
+        tooltipFormatter: '{b}: {c} nodes ({d}%)'
+    });
     DotmacCharts.registerChart('node-health-chart', chart);
     ctx.dataset.chartRendered = 'true';
 }
@@ -280,6 +188,18 @@ function ensureDetectedOutagesChart() {
 document.addEventListener('DOMContentLoaded', ensureDetectedOutagesChart);
 document.body.addEventListener('htmx:afterSwap', ensureDetectedOutagesChart);
 document.body.addEventListener('htmx:beforeRequest', function (event) {
+    const connectivityStatus = event.detail.elt?.closest('#detected-outages-connectivity') && document.getElementById('detected-outages-connectivity-status');
+    if (connectivityStatus) connectivityStatus.textContent = 'Loading customer connectivity...';
+    const connectivityError = event.detail.elt?.closest('#detected-outages-connectivity') && document.getElementById('detected-outages-connectivity-error');
+    if (connectivityError) connectivityError.classList.add('hidden');
+    if (event.detail.elt?.id === 'detected-outages-equipment-type' || event.detail.elt?.id === 'detected-outages-equipment-filters') {
+        const choiceForm = document.getElementById('detected-outages-equipment-choice');
+        choiceForm?.querySelectorAll('select, button').forEach(control => { control.disabled = true; });
+        if (connectivityError) {
+            connectivityError.textContent = 'Updating equipment choices...';
+            connectivityError.classList.remove('hidden');
+        }
+    }
     if (event.detail.elt?.closest('#detected-outages-live')) {
         document.getElementById('detected-outages-live-status').textContent = 'Loading live network diagnosis…';
     }
@@ -290,6 +210,15 @@ document.body.addEventListener('htmx:beforeRequest', function (event) {
 });
 function showDetectedOutagesLoadError(event) {
     const source = event.detail.elt;
+    if (source?.closest('#detected-outages-connectivity')) {
+        const status = document.getElementById('detected-outages-connectivity-status');
+        if (status) status.textContent = 'Customer connectivity could not be loaded. Try again.';
+        const error = document.getElementById('detected-outages-connectivity-error');
+        if (error) {
+            error.textContent = 'Customer connectivity could not be updated. Try again.';
+            error.classList.remove('hidden');
+        }
+    }
     if (source?.closest('#detected-outages-live')) {
         const status = document.getElementById('detected-outages-live-status');
         if (status) status.textContent = 'Live diagnosis could not be loaded. Try again.';

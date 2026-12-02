@@ -778,6 +778,7 @@ _CUSTOMER_BULK_FILTER_KEYS = (
     "pop_site_id",
     "infrastructure_type",
     "infrastructure_id",
+    "region_id",
 )
 
 
@@ -861,6 +862,7 @@ def resolve_bulk_customer_scope(
             pop_site_id=selection.filter_value("pop_site_id"),
             infrastructure_type=selection.filter_value("infrastructure_type"),
             infrastructure_id=selection.filter_value("infrastructure_id"),
+            region_id=selection.filter_value("region_id"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -874,6 +876,7 @@ def resolve_bulk_customer_scope(
         pop_site_id=list_query.filter_value("pop_site_id"),
         infrastructure_type=list_query.filter_value("infrastructure_type"),
         infrastructure_id=list_query.filter_value("infrastructure_id"),
+        region_id=list_query.filter_value("region_id"),
     )
     return ResolvedCustomerBulkScope(selection=selection, customers=customers)
 

@@ -86,6 +86,18 @@ Dotmac UI standard, interaction behavior follows Carbon's data-table/filter/
 pagination patterns and WCAG 2.2 AA is the accessibility floor. This governs
 behavior and accessibility, not the product's visual theme.
 
+Customer region links accept a configured region UUID or the `unassigned`
+sentinel. Both pass through the normalized `ListQuery`; the latter uses the
+canonical winning-region relation to select customers without an assignment.
+The first full-page response renders filters and controls without calculating
+the filtered customer count or projecting rows. The summary and paginated table
+load together after the shell renders, and notification choices load when the
+send dialog opens.
+The direct `eager=true` URL remains available when client-side loading is
+unavailable and persists through filter submission, sorting, and pagination.
+Search, filters, pagination, and export retain the same canonical scope in the
+deferred response.
+
 The customer CSV export consumes the same canonical list scope and stable sort
 as the current filtered customer view. The default full export contains identity,
 contact, account, subscription, service-access, IP, NAS, POP,
@@ -140,6 +152,8 @@ After a full-page selection, an explicit second control may select all customers
 matching the canonical `ListQuery` search and filters. No selection means no
 bulk controls, and an empty ID array is invalid rather than an alias for all
 filtered rows. Search, filter, and page-size changes clear selection.
+The filtered bulk payload includes `region_id`, including `unassigned`, and the
+server re-resolves that region before preview and execution.
 
 Customer bulk update and message commands are preview-first. Confirmation sends
 the previewed matched count and exact-membership token; execution re-resolves

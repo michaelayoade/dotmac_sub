@@ -69,3 +69,24 @@ def test_report_chart_runtime_reveals_fallback_for_failed_chart(
 
     expect(page.get_by_role("alert")).to_be_visible()
     expect(page.locator('[data-report-chart-state="unavailable"]')).to_be_visible()
+
+
+def test_doughnut_chart_supports_explicit_count_and_share_tooltip(
+    anon_page: Page,
+) -> None:
+    page = anon_page
+    page.set_content(
+        '<div style="width:360px;height:360px"><canvas id="node-chart"></canvas></div>'
+    )
+    _load_chart_runtime(page)
+    formatter = page.evaluate(
+        """() => {
+            const chart = DotmacCharts.createDoughnutChart(
+                document.getElementById('node-chart'),
+                { labels: ['Healthy', 'Unknown'], values: [4, 1] },
+                { legend: { display: false }, tooltipFormatter: '{b}: {c} nodes ({d}%)' }
+            );
+            return chart._echarts.getOption().tooltip[0].formatter;
+        }"""
+    )
+    assert formatter == "{b}: {c} nodes ({d}%)"
