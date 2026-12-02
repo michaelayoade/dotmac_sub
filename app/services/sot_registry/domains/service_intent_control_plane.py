@@ -808,7 +808,8 @@ DOMAIN = DomainSOT(
                 "the subscription NAS binding, invokes required flush-only IPv4 "
                 "lifecycle participants in the same transaction, and relies on "
                 "the staged served-projection event for RADIUS-first session "
-                "convergence. Billing and commercial state are excluded."
+                "convergence. Preview and confirmation name missing move "
+                "evidence. Billing and commercial state are excluded."
             ),
             contract=ServiceContract(
                 concerns=(

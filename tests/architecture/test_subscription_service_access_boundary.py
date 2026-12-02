@@ -30,6 +30,19 @@ def test_ipv4_participants_are_private_to_service_access_coordinator() -> None:
     assert offenders == []
 
 
+def test_missing_move_evidence_is_decided_by_the_owner_in_both_steps() -> None:
+    owner = OWNER.read_text(encoding="utf-8")
+    routes = CATALOG_ROUTES.read_text(encoding="utf-8")
+    preview = owner.split("def preview_subscription_service_access_move(", 1)[1]
+    preview = preview.split("def _prior_outcome(", 1)[0]
+    confirmation = owner.split("def _move_subscription_service_access(", 1)[1]
+
+    assert "_missing_move_evidence(" in preview
+    assert "_missing_move_evidence(" in confirmation
+    assert '"The reviewed move evidence is incomplete."' not in owner
+    assert "_missing_move_evidence(" not in routes
+
+
 def test_generic_edit_cannot_submit_a_router_move() -> None:
     workflow_source = WORKFLOW.read_text()
     form_source = FORM.read_text()

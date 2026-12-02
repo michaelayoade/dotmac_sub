@@ -21,6 +21,7 @@ from app.services.owner_commands import CommandContext
 from app.services.subscription_nas_assignment import (
     MoveSubscriptionServiceAccessCommand,
     ServiceAccessMoveDecision,
+    ServiceAccessMoveError,
     move_subscription_service_access,
     preview_subscription_service_access_move,
 )
@@ -157,6 +158,44 @@ def test_preview_rejects_pool_not_linked_to_target_router(
         target_ipv4=evidence["target_address"].address,
     )
     assert blocked.decision is ServiceAccessMoveDecision.target_pool_not_linked
+
+
+def test_missing_current_router_is_named_before_and_during_confirmation(
+    db_session,
+    catalog_offer,
+) -> None:
+    evidence = _service_access_evidence(db_session, catalog_offer)
+    subscription = evidence["subscription"]
+    subscription.provisioning_nas_device_id = None
+    db_session.commit()
+
+    with patch(
+        "app.services.ip_consistency_audit._external_ip_state",
+        return_value=_radius_state(evidence),
+    ):
+        preview = preview_subscription_service_access_move(
+            db_session,
+            subscription_id=subscription.id,
+            target_nas_device_id=evidence["target_nas"].id,
+            target_pool_id=evidence["target_pool"].id,
+            target_ipv4=evidence["target_address"].address,
+        )
+        assert preview.decision is ServiceAccessMoveDecision.incomplete_evidence
+        assert preview.decision_detail == (
+            "The service access move is missing: current router."
+        )
+        db_session.commit()
+        with pytest.raises(ServiceAccessMoveError) as raised:
+            move_subscription_service_access(
+                db_session,
+                _command(evidence, preview.fingerprint, key="missing-current-router"),
+            )
+
+    assert raised.value.code.endswith(".incomplete_preview")
+    assert raised.value.message == preview.decision_detail
+    assert raised.value.details["missing"] == ("current_router",)
+    db_session.refresh(subscription)
+    assert subscription.provisioning_nas_device_id is None
 
 
 def test_preview_accepts_shared_pool_linked_by_nas_radius_configuration(
