@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditActorType
-from app.models.catalog import NasDevice
+from app.models.catalog import NasDevice, Subscription
 from app.models.network_monitoring import PopSite
 from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.audit_helpers import resolve_actor_label_from_db
@@ -80,6 +80,18 @@ def linked_nas_devices(db: Session, *, site_id: UUID) -> tuple[NasDevice, ...]:
             .where(NasDevice.pop_site_id == site_id)
             .order_by(NasDevice.name, NasDevice.id)
         ).all()
+    )
+
+
+def count_linked_services(db: Session, *, site_id: UUID) -> int:
+    """Count services provisioned through NAS devices linked to this site."""
+    return int(
+        db.scalar(
+            select(func.count(Subscription.id))
+            .join(NasDevice, Subscription.provisioning_nas_device_id == NasDevice.id)
+            .where(NasDevice.pop_site_id == site_id)
+        )
+        or 0
     )
 
 

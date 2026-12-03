@@ -714,13 +714,8 @@ def detail_page_data(
         if tab in ("customer-services", "map")
         else ()
     )
-    service_impact_count = int(
-        db.scalar(
-            select(func.count(Subscription.id))
-            .join(NasDevice, Subscription.provisioning_nas_device_id == NasDevice.id)
-            .where(NasDevice.pop_site_id == pop_site.id)
-        )
-        or 0
+    service_impact_count = pop_site_nas_links.count_linked_services(
+        db, site_id=pop_site.id
     )
 
     hardware_devices: list[dict[str, object]] = []

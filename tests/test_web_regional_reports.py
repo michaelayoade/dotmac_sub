@@ -9,6 +9,7 @@ import pytest
 
 from app.models.catalog import NasDevice, Subscription, SubscriptionStatus
 from app.models.customer_region import CustomerRegion
+from app.models.subscriber import UserType
 from app.services.web_reports import (
     PopSiteRegionalReportData,
     PopSiteRegionalRow,
@@ -215,6 +216,7 @@ def test_pop_site_report_template_shows_totals_and_keeps_view_in_filters():
 def test_regional_reports_count_services_by_their_own_nas_links(
     db_session, pop_site, subscriber, catalog_offer
 ):
+    subscriber.user_type = UserType.customer
     mapped_nas = NasDevice(
         name=f"Mapped report NAS {uuid4().hex}",
         pop_site_id=pop_site.id,

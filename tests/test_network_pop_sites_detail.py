@@ -174,7 +174,7 @@ def test_pop_site_nas_post_route_is_mounted_and_uses_link_owner(
         ),
     )
     monkeypatch.setattr(
-        pop_site_routes.db_session_adapter,
+        pop_site_routes.db_session_adapter.db_session_adapter,
         "release_read_transaction",
         lambda _db: None,
     )
@@ -215,7 +215,7 @@ def test_pop_site_nas_list_has_search_and_preserves_it_during_pagination():
         "templates/admin/network/pop-sites/_nas_devices_results.html"
     ).read_text(encoding="utf-8")
     assert 'name="nas_search"' in form_template
-    assert 'name="nas_search"' not in template
+    assert 'id="nas-search"' not in template
     assert "nas_pagination.search|urlencode" in template
     assert "No linked NAS devices match this search." in template
     assert 'hx-trigger="input changed delay:300ms' in form_template

@@ -189,7 +189,7 @@ def pop_site_save_nas_devices(
             status_code=303,
         )
     command_id = uuid4()
-    db_session_adapter.release_read_transaction(db)
+    db_session_adapter.db_session_adapter.release_read_transaction(db)
     try:
         pop_site_nas_links.save_pop_site_nas_links(
             db,
