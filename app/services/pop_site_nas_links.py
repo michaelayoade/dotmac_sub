@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditActorType
@@ -54,6 +54,15 @@ class PopSiteNasPage:
     per_page: int
     total: int
     total_pages: int
+    search: str
+
+
+@dataclass(frozen=True, slots=True)
+class PopSiteNasListQuery:
+    site_id: UUID
+    page: int = 1
+    per_page: int = 5
+    search: str = ""
 
 
 def _error(suffix: str, message: str) -> DomainError:
@@ -75,28 +84,37 @@ def linked_nas_devices(db: Session, *, site_id: UUID) -> tuple[NasDevice, ...]:
 
 
 def page_linked_nas_devices(
-    db: Session, *, site_id: UUID, page: int = 1, per_page: int = 5
+    db: Session, *, query: PopSiteNasListQuery
 ) -> PopSiteNasPage:
-    if per_page not in (5, 10, 50, 100) or page < 1:
+    if query.per_page not in (5, 10, 50, 100) or query.page < 1:
         raise ValueError("Unsupported NAS page or page size")
-    total = int(
-        db.scalar(
-            select(func.count(NasDevice.id)).where(NasDevice.pop_site_id == site_id)
+    search = query.search.strip()
+    if len(search) > 120:
+        raise ValueError("NAS search is too long")
+    filters = [NasDevice.pop_site_id == query.site_id]
+    if search:
+        pattern = f"%{search}%"
+        filters.append(
+            or_(
+                NasDevice.name.ilike(pattern),
+                NasDevice.code.ilike(pattern),
+                NasDevice.ip_address.ilike(pattern),
+                NasDevice.management_ip.ilike(pattern),
+            )
         )
-        or 0
-    )
-    total_pages = max(1, (total + per_page - 1) // per_page)
-    page = min(page, total_pages)
+    total = int(db.scalar(select(func.count(NasDevice.id)).where(*filters)) or 0)
+    total_pages = max(1, (total + query.per_page - 1) // query.per_page)
+    page = min(query.page, total_pages)
     devices = tuple(
         db.scalars(
             select(NasDevice)
-            .where(NasDevice.pop_site_id == site_id)
+            .where(*filters)
             .order_by(NasDevice.name, NasDevice.id)
-            .offset((page - 1) * per_page)
-            .limit(per_page)
+            .offset((page - 1) * query.per_page)
+            .limit(query.per_page)
         ).all()
     )
-    return PopSiteNasPage(devices, page, per_page, total, total_pages)
+    return PopSiteNasPage(devices, page, query.per_page, total, total_pages, search)
 
 
 def save_pop_site_nas_links(

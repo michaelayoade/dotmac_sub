@@ -2,10 +2,12 @@
 
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 from starlette.datastructures import FormData
+from starlette.requests import Request
 
 from app.models.catalog import NasDevice, NasVendor, SubscriptionStatus
 from app.models.network import NetworkZone
@@ -20,6 +22,8 @@ from app.services import pop_site_nas_links
 from app.services import web_network_pop_sites as pop_sites_service
 from app.services.domain_errors import DomainError
 from app.services.owner_commands import CommandContext
+from app.web.admin import network_pop_sites as pop_site_routes
+from app.web.admin import router as admin_router
 
 
 def _nas_link_command(
@@ -77,9 +81,15 @@ def test_site_nas_links_drive_paged_information_and_customer_services(
     assert first is not None
     assert first["nas_pagination"].total == 6
     assert len(first["nas_devices"]) == 5
+    assert first["service_impact_count"] == 1
+    assert first["customer_services"] == []
+    services = pop_sites_service.detail_page_data(
+        db_session, str(site_id), tab="customer-services"
+    )
+    assert services is not None
     assert any(
         service["subscription_id"] == str(subscription_id)
-        for service in first["customer_services"]
+        for service in services["customer_services"]
     )
     second = pop_sites_service.detail_page_data(
         db_session, str(site_id), nas_page=2, nas_per_page=5
@@ -88,11 +98,27 @@ def test_site_nas_links_drive_paged_information_and_customer_services(
     assert [device.id for device in second["nas_devices"]] == [nas_ids[-1]]
     for size in (10, 50, 100):
         larger = pop_site_nas_links.page_linked_nas_devices(
-            db_session, site_id=site_id, per_page=size
+            db_session,
+            query=pop_site_nas_links.PopSiteNasListQuery(
+                site_id=site_id, per_page=size
+            ),
         )
         assert larger.total == 6
         assert len(larger.devices) == 6
         assert larger.total_pages == 1
+    matching = pop_sites_service.detail_page_data(
+        db_session, str(site_id), nas_search="Site NAS 05"
+    )
+    assert matching is not None
+    assert matching["nas_pagination"].total == 1
+    assert matching["nas_pagination"].search == "Site NAS 05"
+    assert [device.id for device in matching["nas_devices"]] == [nas_ids[-1]]
+    missing = pop_sites_service.detail_page_data(
+        db_session, str(site_id), nas_search="No matching NAS"
+    )
+    assert missing is not None
+    assert missing["nas_pagination"].total == 0
+    assert missing["nas_devices"] == ()
     db_session.rollback()
 
     pop_site_nas_links.save_pop_site_nas_links(
@@ -135,6 +161,104 @@ def test_site_nas_links_refuse_stale_and_foreign_assignments(db_session, pop_sit
         )
 
 
+def test_pop_site_nas_post_route_is_mounted_and_uses_link_owner(
+    db_session, monkeypatch
+):
+    site_id, nas_id, actor_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    captured: list[pop_site_nas_links.SavePopSiteNasLinksCommand] = []
+    monkeypatch.setattr(
+        pop_site_routes,
+        "parse_form_data_sync",
+        lambda _request: FormData(
+            [("nas_device_ids", str(nas_id)), ("expected_nas_ids", str(nas_id))]
+        ),
+    )
+    monkeypatch.setattr(
+        pop_site_routes.db_session_adapter,
+        "release_read_transaction",
+        lambda _db: None,
+    )
+    monkeypatch.setattr(
+        pop_site_routes.pop_site_nas_links,
+        "save_pop_site_nas_links",
+        lambda _db, command: captured.append(command),
+    )
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+
+    response = pop_site_routes.pop_site_save_nas_devices(
+        request,
+        str(site_id),
+        db=db_session,
+        auth={"principal_id": str(actor_id)},
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        f"/admin/network/pop-sites/{site_id}?tab=information"
+    )
+    assert captured[0].site_id == site_id
+    assert captured[0].nas_ids == (nas_id,)
+    assert captured[0].expected_nas_ids == (nas_id,)
+    assert captured[0].actor_id == actor_id
+    assert any(
+        route.path == "/admin/network/pop-sites/{pop_site_id}/nas-devices"
+        and "POST" in route.methods
+        for route in admin_router.routes
+    )
+
+
+def test_pop_site_nas_list_has_search_and_preserves_it_during_pagination():
+    form_template = Path(
+        "templates/admin/network/pop-sites/_nas_devices.html"
+    ).read_text(encoding="utf-8")
+    template = Path(
+        "templates/admin/network/pop-sites/_nas_devices_results.html"
+    ).read_text(encoding="utf-8")
+    assert 'name="nas_search"' in form_template
+    assert 'name="nas_search"' not in template
+    assert "nas_pagination.search|urlencode" in template
+    assert "No linked NAS devices match this search." in template
+    assert 'hx-trigger="input changed delay:300ms' in form_template
+    assert 'hx-target="#pop-site-nas-results"' in template
+
+
+def test_linked_nas_fragment_queries_only_the_bounded_nas_list(
+    db_session, pop_site, monkeypatch
+):
+    nas = NasDevice(name="Fragment NAS", pop_site_id=pop_site.id)
+    db_session.add(nas)
+    db_session.commit()
+    monkeypatch.setattr(
+        pop_site_routes.web_network_pop_sites_service,
+        "detail_page_data",
+        lambda *_args, **_kwargs: pytest.fail("fragment rebuilt the full site page"),
+    )
+    monkeypatch.setattr(
+        pop_site_routes.templates,
+        "TemplateResponse",
+        lambda template, context: (template, context),
+    )
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+
+    template, context = pop_site_routes.pop_site_linked_nas_fragment(
+        request,
+        str(pop_site.id),
+        nas_page=1,
+        nas_per_page=5,
+        nas_search="Fragment",
+        db=db_session,
+    )
+
+    assert template == "admin/network/pop-sites/_nas_devices_results.html"
+    assert [device.id for device in context["nas_devices"]] == [nas.id]
+    assert context["nas_pagination"].search == "Fragment"
+    assert any(
+        route.path == "/admin/network/pop-sites/{pop_site_id}/nas-devices"
+        and "GET" in route.methods
+        for route in admin_router.routes
+    )
+
+
 def test_pop_site_detail_includes_hardware_and_customer_services(
     db_session,
     pop_site,
@@ -166,16 +290,30 @@ def test_pop_site_detail_includes_hardware_and_customer_services(
         ),
     )
 
-    payload = pop_sites_service.detail_page_data(db_session, str(pop_site.id))
+    payload = pop_sites_service.detail_page_data(
+        db_session, str(pop_site.id), tab="hardware"
+    )
     assert payload is not None
     assert payload["service_impact_count"] == 1
-    assert len(payload["customer_services"]) == 1
     assert any(
         device["device_type"] == "Core Device" for device in payload["hardware_devices"]
     )
     assert any(
         device["device_type"] == "NAS Router" for device in payload["hardware_devices"]
     )
+    assert (
+        next(
+            device["ping_status"]
+            for device in payload["hardware_devices"]
+            if device["device_type"] == "NAS Router"
+        )
+        == "Not checked"
+    )
+    services = pop_sites_service.detail_page_data(
+        db_session, str(pop_site.id), tab="customer-services"
+    )
+    assert services is not None
+    assert len(services["customer_services"]) == 1
 
 
 def test_pop_site_detail_includes_map_markers_from_service_addresses(
@@ -217,7 +355,9 @@ def test_pop_site_detail_includes_map_markers_from_service_addresses(
         ),
     )
 
-    payload = pop_sites_service.detail_page_data(db_session, str(pop_site.id))
+    payload = pop_sites_service.detail_page_data(
+        db_session, str(pop_site.id), tab="map"
+    )
     assert payload is not None
     markers = payload["map_markers"]
     assert any(marker["type"] == "service" for marker in markers)

@@ -996,6 +996,13 @@ class NasDeviceCreate(NasDeviceBase):
 
 
 class NasDeviceUpdate(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def reject_pop_site_reassignment(cls, value: object) -> object:
+        if isinstance(value, dict) and "pop_site_id" in value:
+            raise ValueError("Manage NAS site links from the POP/BTS site edit page")
+        return value
+
     name: str | None = Field(default=None, min_length=1, max_length=160)
     code: str | None = Field(default=None, max_length=60)
     vendor: NasVendor | None = None
@@ -1004,7 +1011,6 @@ class NasDeviceUpdate(BaseModel):
     firmware_version: str | None = Field(default=None, max_length=80)
     description: str | None = None
 
-    pop_site_id: UUID | None = None
     rack_position: str | None = Field(default=None, max_length=40)
 
     ip_address: str | None = Field(default=None, max_length=64)

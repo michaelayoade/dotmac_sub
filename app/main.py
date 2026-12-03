@@ -104,6 +104,7 @@ _CORE_ROUTER_SPECS = [
     ("app.api.chat_widget", "router", "web", "none"),
     ("app.api.crm", "router", "api", "none"),
     ("app.api.search", "router", "api", "readperm:customer:read"),
+    ("app.api.search", "nas_router", "api", "user"),
     ("app.api.network_ont_ops", "router", "api", "user"),
     ("app.api.network_olt_ops", "router", "api", "user"),
     ("app.web.auth", "router", "web", "none"),
