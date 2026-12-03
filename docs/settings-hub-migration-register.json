@@ -8799,9 +8799,9 @@
         "app/services/web_customer_actions.py:2813",
         "app/services/web_customer_actions.py:3378",
         "app/services/web_customer_details.py:462",
-        "app/services/web_customer_lists.py:102",
-        "app/services/web_customer_lists.py:306",
-        "app/services/web_customer_lists.py:793",
+        "app/services/web_customer_lists.py:101",
+        "app/services/web_customer_lists.py:305",
+        "app/services/web_customer_lists.py:792",
         "app/services/web_customer_user_access.py:353",
         "app/services/web_customer_user_access.py:457",
         "app/services/web_network_core_devices_views.py:3196",
@@ -8848,8 +8848,8 @@
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
         "app/web/admin/notifications.py:1073",
-        "app/web/admin/reports.py:3300",
-        "app/web/admin/reports.py:3303",
+        "app/web/admin/reports.py:3316",
+        "app/web/admin/reports.py:3319",
         "app/web/admin/resellers.py:496",
         "app/web/admin/resellers.py:501",
         "app/web/admin/resellers.py:526",
@@ -8904,7 +8904,7 @@
         "templates/admin/inbox/detail.html:273",
         "templates/admin/inbox/email_routes.html:861",
         "templates/admin/inbox/email_routes.html:922",
-        "templates/admin/network/pop-sites/detail.html:436",
+        "templates/admin/network/pop-sites/detail.html:480",
         "templates/admin/notifications/_template_preview.html:8",
         "templates/admin/notifications/alert_policies.html:115",
         "templates/admin/notifications/alert_policies.html:116",
@@ -9444,7 +9444,7 @@
         "app/services/web_integrations_whatsapp.py:74",
         "app/services/web_network_speedtests.py:248",
         "app/services/web_network_speedtests.py:94",
-        "app/services/web_reports.py:1315",
+        "app/services/web_reports.py:1639",
         "app/services/web_system_geocode_tool.py:326",
         "app/tasks/notifications.py:858",
         "app/tasks/notifications.py:901",
@@ -9746,7 +9746,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_network_fiber.py:829"
+        "app/services/web_network_fiber.py:789"
       ]
     },
     {
@@ -9773,7 +9773,7 @@
       "source_references": [
         "app/services/network_map.py:488",
         "app/services/web_network_fiber.py:241",
-        "app/services/web_network_fiber.py:604"
+        "app/services/web_network_fiber.py:584"
       ]
     },
     {
@@ -9798,8 +9798,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_network_fiber.py:826",
-        "app/services/web_network_fiber.py:890"
+        "app/services/web_network_fiber.py:786",
+        "app/services/web_network_fiber.py:850"
       ]
     },
     {
@@ -9824,8 +9824,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_network_fiber.py:827",
-        "app/services/web_network_fiber.py:937"
+        "app/services/web_network_fiber.py:787",
+        "app/services/web_network_fiber.py:897"
       ]
     },
     {
@@ -26488,7 +26488,7 @@
       "method": "GET",
       "path": "/admin/customer-regions",
       "tab": "network",
-      "source": "app/web/admin/customer_regions.py:52",
+      "source": "app/web/admin/customer_regions.py:53",
       "handler": "customer_regions_index",
       "permissions": [
         "gis:map:view"
@@ -26500,7 +26500,7 @@
       "method": "POST",
       "path": "/admin/customer-regions",
       "tab": "network",
-      "source": "app/web/admin/customer_regions.py:100",
+      "source": "app/web/admin/customer_regions.py:97",
       "handler": "customer_region_save",
       "permissions": [],
       "calls": [],
@@ -26510,7 +26510,7 @@
       "method": "POST",
       "path": "/admin/customer-regions/{region_id}/disable",
       "tab": "network",
-      "source": "app/web/admin/customer_regions.py:202",
+      "source": "app/web/admin/customer_regions.py:181",
       "handler": "customer_region_disable",
       "permissions": [],
       "calls": [],
@@ -30899,55 +30899,19 @@
     },
     {
       "source": "templates/admin/customer_regions/index.html",
-      "name": "latitude",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
-      "name": "longitude",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
-      "name": "match_mode",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
       "name": "name",
       "tab": "system",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
     {
       "source": "templates/admin/customer_regions/index.html",
-      "name": "nas_device_id",
+      "name": "nas_device_ids",
       "tab": "system",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
     {
       "source": "templates/admin/customer_regions/index.html",
       "name": "notes",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
-      "name": "pop_site_id",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
-      "name": "priority",
-      "tab": "system",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/customer_regions/index.html",
-      "name": "radius_meters",
       "tab": "system",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -35438,7 +35402,7 @@
     "app/web/admin/catalog_settings.py": "1b708976a77853bb4ac68749958d9619f5964e6078272d6c37c27c431b2b9767",
     "app/web/admin/custom_fields.py": "dfa41084e38514ccb5ffcb1b067301de6127740980b1abcc8e4927aa3472122e",
     "app/web/admin/customer_connection_types.py": "f551b8b7cb3d8fe040ebd67c02b293e9574e7a9abb575ed0508d40cb302cab38",
-    "app/web/admin/customer_regions.py": "095747de4fa2bc91a8fae64b33561d923020f3fc40e515070db79d760b904dd5",
+    "app/web/admin/customer_regions.py": "eaa7c3d769b5cbcd55baf7ac4b80b6901530692eeb91317c9c7f0a2ec75f9370",
     "app/web/admin/inbox.py": "6ca2ddb99deedfae09ae47d50a3eaf7028b91207186bdd7a7c65dcadcbdc5213",
     "app/web/admin/integrations.py": "25d48216689cc3b1d953d00dcf3659c9998f47505a77eb8eeeda7a099974e4b1",
     "app/web/admin/notifications.py": "4cef64da29d92b150e6600a95a5fe4939589ee61a3aa6c69ed5874119ddf91bd",

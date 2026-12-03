@@ -21,7 +21,7 @@ from app.web.templates import templates
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REVIEWED_BASE_MAP_NORMALIZED_SHA256 = (
-    "f23c764ab11d29b02dca520f73a39da67d174fe014eeddf155113b4f4f955259"
+    "6c7cf776f93d3494a61e17386a85d0f13647b25ccd982bdf393758c3da5bcfe9"
 )
 
 

@@ -305,13 +305,16 @@ DOMAIN = DomainSOT(
                 "financial.invoices",
                 "financial.payments",
                 "gis.customer_regions",
+                "network.pop_site_nas_links",
                 "ui.list_contracts",
             ),
             notes=(
                 "The report is a read-only aggregate projection. Financial facts "
                 "are bounded by the selected date window; customer status, "
                 "connection type, active service, and winning region are "
-                "current-state inputs and are labeled as such in the UI."
+                "current-state inputs and are labeled as such in the UI. "
+                "The POP site view reads NAS links and splits shared financial "
+                "facts equally across the customer's linked regions."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -326,6 +329,7 @@ DOMAIN = DomainSOT(
                             "canonical invoice records",
                             "canonical payment records",
                             "configured customer regions",
+                            "POP site NAS links",
                             "explicit customer connection type",
                         ),
                     ),
@@ -374,10 +378,16 @@ DOMAIN = DomainSOT(
                         source="successful active payments collected in the selected window",
                     ),
                     AuthorityInput(
+                        name="POP site NAS links",
+                        owner="network.pop_site_nas_links",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="PopSite identity and NasDevice.pop_site_id",
+                    ),
+                    AuthorityInput(
                         name="configured customer regions",
                         owner="gis.customer_regions",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                        source="active radius regions and canonical winning assignment",
+                        source="active configured regions, canonical NAS region memberships, and customer assignment",
                     ),
                 ),
                 transaction=TransactionContract(
@@ -413,6 +423,7 @@ DOMAIN = DomainSOT(
                 steward="Self-Care reporting",
                 design_refs=(
                     "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
+                    "docs/designs/REGIONAL_POP_SITE_REPORT.md",
                     "docs/ADMIN_WORKFLOW_GUIDANCE.md",
                     "docs/SOT_RELATIONSHIP_MAP.md",
                 ),

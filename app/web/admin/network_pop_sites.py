@@ -1,5 +1,7 @@
 """Admin network POP sites web routes."""
 
+from uuid import UUID, uuid4
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -15,9 +17,12 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.services import db_session_adapter, pop_site_nas_links
 from app.services import web_network_pop_sites as web_network_pop_sites_service
 from app.services.audit_helpers import build_audit_activities
 from app.services.auth_dependencies import require_permission
+from app.services.domain_errors import DomainError
+from app.services.owner_commands import CommandContext
 from app.web.request_parsing import parse_form_data_sync
 
 templates = Jinja2Templates(directory="templates")
@@ -109,7 +114,12 @@ def pop_site_create(request: Request, db: Session = Depends(get_db)):
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("network:pop:read"))],
 )
-def pop_site_edit(request: Request, pop_site_id: str, db: Session = Depends(get_db)):
+def pop_site_edit(
+    request: Request,
+    pop_site_id: str,
+    nas_error: str | None = None,
+    db: Session = Depends(get_db),
+):
     pop_site = web_network_pop_sites_service.get_pop_site(db, pop_site_id)
     if not pop_site:
         return templates.TemplateResponse(
@@ -127,7 +137,87 @@ def pop_site_edit(request: Request, pop_site_id: str, db: Session = Depends(get_
     )
     context = _base_context(request, db, active_page="pop-sites")
     context.update(form_context)
+    context["selected_nas_devices"] = pop_site_nas_links.linked_nas_devices(
+        db, site_id=pop_site.id
+    )
+    nas_messages = {
+        "invalid": "Invalid NAS selection. Reload the page and try again.",
+        "invalid_scope": "POP site write permission is required.",
+        "invalid_actor": "Your staff account could not be resolved.",
+        "site_not_found": "POP/BTS site was not found.",
+        "duplicate_nas": "A NAS device was selected more than once.",
+        "stale_links": "NAS links changed. Review the current list and try again.",
+        "nas_not_found": "A selected NAS device was not found.",
+        "nas_at_other_site": "A selected NAS belongs to another site. Remove it there first.",
+    }
+    context["nas_error"] = (
+        nas_messages.get(
+            nas_error, "NAS links could not be saved. Reload and try again."
+        )
+        if nas_error
+        else None
+    )
     return templates.TemplateResponse("admin/network/pop-sites/form.html", context)
+
+
+@router.post(
+    "/pop-sites/{pop_site_id}/nas-devices",
+    response_class=HTMLResponse,
+)
+def pop_site_save_nas_devices(
+    request: Request,
+    pop_site_id: str,
+    db: Session = Depends(get_db),
+    auth: dict[str, object] = Depends(require_permission("network:pop:write")),
+):
+    form = parse_form_data_sync(request)
+    try:
+        actor_id = UUID(str(auth.get("principal_id") or ""))
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=403, detail="Staff identity is required"
+        ) from None
+    try:
+        site_id = UUID(pop_site_id)
+        nas_ids = tuple(UUID(str(value)) for value in form.getlist("nas_device_ids"))
+        expected_ids = tuple(
+            UUID(str(value)) for value in form.getlist("expected_nas_ids")
+        )
+    except (TypeError, ValueError):
+        return RedirectResponse(
+            f"/admin/network/pop-sites/{pop_site_id}/edit?nas_error=invalid",
+            status_code=303,
+        )
+    command_id = uuid4()
+    db_session_adapter.release_read_transaction(db)
+    try:
+        pop_site_nas_links.save_pop_site_nas_links(
+            db,
+            pop_site_nas_links.SavePopSiteNasLinksCommand(
+                context=CommandContext(
+                    command_id=command_id,
+                    correlation_id=command_id,
+                    actor=f"user:{actor_id}",
+                    scope=pop_site_nas_links.WRITE_SCOPE,
+                    reason="Network operator updated POP/BTS site NAS links",
+                    idempotency_key=f"pop-site-nas:{command_id}",
+                ),
+                site_id=site_id,
+                nas_ids=nas_ids,
+                expected_nas_ids=expected_ids,
+                actor_id=actor_id,
+            ),
+        )
+    except DomainError as exc:
+        # The edit page reads the authoritative set again after a refusal.
+        code = exc.code.rsplit(".", 1)[-1]
+        return RedirectResponse(
+            f"/admin/network/pop-sites/{pop_site_id}/edit?nas_error={code}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/admin/network/pop-sites/{pop_site_id}?tab=information", status_code=303
+    )
 
 
 @router.post(
@@ -169,9 +259,15 @@ def pop_site_detail(
     request: Request,
     pop_site_id: str,
     tab: str = "information",
+    nas_page: int = Query(1, ge=1),
+    nas_per_page: int = Query(5),
     db: Session = Depends(get_db),
 ):
-    page_data = web_network_pop_sites_service.detail_page_data(db, pop_site_id)
+    if nas_per_page not in (5, 10, 50, 100):
+        raise HTTPException(status_code=422, detail="Unsupported NAS page size")
+    page_data = web_network_pop_sites_service.detail_page_data(
+        db, pop_site_id, nas_page=nas_page, nas_per_page=nas_per_page
+    )
     if not page_data:
         return templates.TemplateResponse(
             "admin/errors/404.html",

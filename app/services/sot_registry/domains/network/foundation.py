@@ -33,6 +33,104 @@ SERVICES: tuple[SOTService, ...] = (
         ),
     ),
     SOTService(
+        name="network.pop_site_nas_links",
+        module="app.services.pop_site_nas_links",
+        owns=("POP site NAS assignment", "POP site NAS list projection"),
+        depends_on=("network.identity", "auth.permission_gate"),
+        contract=ServiceContract(
+            concerns=(
+                ConcernContract(
+                    name="POP site NAS assignment",
+                    role=OwnerRole.COMMAND_WRITER,
+                    input_names=(
+                        "authorized staff action",
+                        "canonical site and NAS identities",
+                    ),
+                    canonical_writer="network.pop_site_nas_links",
+                ),
+                ConcernContract(
+                    name="POP site NAS list projection",
+                    role=OwnerRole.RESOLVER,
+                    input_names=("canonical site and NAS identities",),
+                ),
+            ),
+            authoritative_inputs=(
+                AuthorityInput(
+                    name="authorized staff action",
+                    owner="auth.permission_gate",
+                    kind=AuthorityKind.CONTROL_INPUT,
+                    source="authenticated network:pop:write principal",
+                ),
+                AuthorityInput(
+                    name="canonical site and NAS identities",
+                    owner="network.identity",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="PopSite.id and NasDevice.pop_site_id",
+                ),
+            ),
+            transaction=TransactionContract(
+                mode=TransactionMode.OWNER_MANAGED,
+                boundary="One link-set replacement commits NAS links, audit and events atomically.",
+                locking="Lock the site, then affected NAS rows in UUID order; refuse foreign links.",
+                idempotency="Repeating the same target set produces no new audit or events.",
+                retries="Reload and review the site after a stale-set or concurrent-link conflict.",
+            ),
+            errors=ErrorContract(
+                domain_codes=owner_command_boundary_error_codes(
+                    "network.pop_site_nas_links"
+                )
+                + (
+                    "network.pop_site_nas_links.invalid_scope",
+                    "network.pop_site_nas_links.invalid_actor",
+                    "network.pop_site_nas_links.site_not_found",
+                    "network.pop_site_nas_links.duplicate_nas",
+                    "network.pop_site_nas_links.stale_links",
+                    "network.pop_site_nas_links.nas_not_found",
+                    "network.pop_site_nas_links.nas_at_other_site",
+                ),
+                mapping_owner="admin POP site web adapter",
+                fail_closed_on=(
+                    "stale links",
+                    "missing or foreign NAS",
+                    "unresolved staff identity",
+                ),
+            ),
+            events=EventContract(
+                event_types=("nas_device.updated",),
+                schema_version=1,
+                delivery_owner="events.dispatcher",
+                compatibility="Additive site-link payload within version 1.",
+                replay="Consumers deduplicate by event identity and read current NasDevice.pop_site_id.",
+            ),
+            projections=(
+                ProjectionContract(
+                    name="POP site NAS list projection",
+                    input_names=("canonical site and NAS identities",),
+                    writer="network.pop_site_nas_links",
+                    freshness="Read from NAS rows on every request.",
+                    stale_behavior="An empty site returns an empty device list.",
+                    drift_signal="A linked NAS is absent from the site list or its customer services.",
+                    rebuild_operation="Rerun page_linked_nas_devices and the site customer-services query.",
+                    repair_owner="network.pop_site_nas_links",
+                ),
+            ),
+            migration=MigrationContract(
+                state=AuthorityMigrationState.NATIVE,
+                new_owner="network.pop_site_nas_links",
+                old_owner=None,
+                verification="Focused link, pagination and customer-service tests.",
+                cutover_gate="POP site UI uses the typed link command.",
+                fallback_retirement="No parallel POP-site NAS writer is added.",
+            ),
+            steward="network operations",
+            design_refs=(
+                "docs/designs/POP_SITE_NAS_LINKS.md",
+                "docs/SOT_RELATIONSHIP_MAP.md",
+            ),
+            test_refs=("tests/test_network_pop_sites_detail.py",),
+        ),
+    ),
+    SOTService(
         name="network.monitoring_inventory",
         module="app.services.network_monitoring",
         owns=(

@@ -23,6 +23,7 @@ from app.models.subscriber import Reseller, Subscriber, SubscriberCategory
 from app.models.wireless_mast import WirelessMast
 from app.schemas.wireless_mast import WirelessMastCreate
 from app.services import nas as nas_service
+from app.services import pop_site_nas_links
 from app.services import wireless_mast as wireless_mast_service
 from app.services.audit_helpers import diff_dicts, log_audit_event, model_to_dict
 from app.services.common import coerce_uuid
@@ -661,7 +662,9 @@ def list_page_data(
     }
 
 
-def detail_page_data(db: Session, pop_site_id: str) -> dict[str, object] | None:
+def detail_page_data(
+    db: Session, pop_site_id: str, *, nas_page: int = 1, nas_per_page: int = 5
+) -> dict[str, object] | None:
     """Return POP site detail payload."""
     pop_site = get_pop_site(db, pop_site_id)
     if not pop_site:
@@ -671,7 +674,10 @@ def detail_page_data(db: Session, pop_site_id: str) -> dict[str, object] | None:
         .where(NetworkDevice.pop_site_id == pop_site.id)
         .order_by(NetworkDevice.name)
     ).all()
-    nas_devices = db.scalars(
+    nas_page_data = pop_site_nas_links.page_linked_nas_devices(
+        db, site_id=pop_site.id, page=nas_page, per_page=nas_per_page
+    )
+    active_nas_devices = db.scalars(
         select(NasDevice)
         .where(NasDevice.pop_site_id == pop_site.id)
         .where(NasDevice.is_active.is_(True))
@@ -686,7 +692,6 @@ def detail_page_data(db: Session, pop_site_id: str) -> dict[str, object] | None:
         select(Subscription)
         .join(NasDevice, Subscription.provisioning_nas_device_id == NasDevice.id)
         .where(NasDevice.pop_site_id == pop_site.id)
-        .where(NasDevice.is_active.is_(True))
         .order_by(Subscription.updated_at.desc())
     ).all()
 
@@ -705,7 +710,7 @@ def detail_page_data(db: Session, pop_site_id: str) -> dict[str, object] | None:
                 "detail_url": f"/admin/network/core-devices/{device.id}",
             }
         )
-    for nas in nas_devices:
+    for nas in active_nas_devices:
         ping = nas_service.get_ping_status(nas.ip_address or nas.management_ip)
         ping_ok = ping.get("state") == "reachable"
         hardware_devices.append(
@@ -828,7 +833,8 @@ def detail_page_data(db: Session, pop_site_id: str) -> dict[str, object] | None:
     return {
         "pop_site": pop_site,
         "devices": devices,
-        "nas_devices": nas_devices,
+        "nas_devices": nas_page_data.devices,
+        "nas_pagination": nas_page_data,
         "hardware_devices": hardware_devices,
         "masts": masts,
         "customer_services": customer_services,

@@ -39,6 +39,6 @@ class NetworkMapPage(BasePage):
         checkboxes = self.page.locator(
             ".network-map-layers input[type='checkbox']:not([disabled])"
         )
-        expect(checkboxes).to_have_count(13)
+        expect(checkboxes).to_have_count(12)
         for index in range(checkboxes.count()):
             expect(checkboxes.nth(index)).to_be_checked()

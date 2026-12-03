@@ -53,14 +53,12 @@ DOMAIN = DomainSOT(
             module="app.services.customer_regions",
             owns=(
                 "customer region configuration",
-                "radius-based customer region assignment",
-                "overlapping customer region tie-break resolution",
+                "NAS-based customer region membership",
             ),
             depends_on=(
                 "auth.permission_gate",
                 "customer.accounts",
                 "network.identity",
-                "gis.spatial_sync",
             ),
             contract=ServiceContract(
                 concerns=(
@@ -71,21 +69,11 @@ DOMAIN = DomainSOT(
                         canonical_writer="gis.customer_regions",
                     ),
                     ConcernContract(
-                        name="radius-based customer region assignment",
+                        name="NAS-based customer region membership",
                         role=OwnerRole.RESOLVER,
                         input_names=(
                             "configured customer regions",
-                            "customer service location",
-                            "network session identity",
-                        ),
-                    ),
-                    ConcernContract(
-                        name="overlapping customer region tie-break resolution",
-                        role=OwnerRole.POLICY,
-                        input_names=(
-                            "configured customer regions",
-                            "customer service location",
-                            "network session identity",
+                            "subscription NAS identity",
                         ),
                     ),
                 ),
@@ -106,22 +94,10 @@ DOMAIN = DomainSOT(
                         source="customer_regions rows written only by this owner",
                     ),
                     AuthorityInput(
-                        name="customer service location",
-                        owner="customer.accounts",
-                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                        source=(
-                            "the stable primary geocoded subscriber address and POP "
-                            "assignment"
-                        ),
-                    ),
-                    AuthorityInput(
-                        name="network session identity",
+                        name="subscription NAS identity",
                         owner="network.identity",
-                        kind=AuthorityKind.OBSERVATION,
-                        source=(
-                            "subscription provisioning NAS and canonical active-session "
-                            "NAS observations"
-                        ),
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="subscription.provisioning_nas_device_id",
                     ),
                 ),
                 transaction=TransactionContract(
@@ -151,7 +127,7 @@ DOMAIN = DomainSOT(
                     ),
                     mapping_owner="admin customer-regions web adapter",
                     fail_closed_on=(
-                        "invalid geometry or matching policy",
+                        "invalid region name, color, or NAS selection",
                         "missing region",
                         "duplicate region name",
                     ),
@@ -170,18 +146,17 @@ DOMAIN = DomainSOT(
                         name="customer region assignment",
                         input_names=(
                             "configured customer regions",
-                            "customer service location",
-                            "network session identity",
+                            "subscription NAS identity",
                         ),
                         writer="gis.customer_regions",
                         freshness="resolved from authoritative inputs on each query",
-                        stale_behavior="omit assignment when required location is absent",
+                        stale_behavior="show Unassigned when no subscription NAS maps to an active region",
                         drift_signal=(
-                            "SQL cohort and deterministic resolver select different "
-                            "winning region identities"
+                            "SQL membership and deterministic resolver return different "
+                            "sets of region identities"
                         ),
                         rebuild_operation=(
-                            "rerun customer_region_assignment_cte or resolve_region"
+                            "rerun customer_region_assignment_cte or resolve_regions"
                         ),
                         repair_owner="gis.customer_regions",
                     ),

@@ -1,21 +1,54 @@
 # Customer Region Source of Truth
 
-`gis.customer_regions` owns configured customer-region records and the
-deterministic assignment of a customer location to one winning region. Admin
-routes are transport adapters: they authorize and parse requests, construct a
-typed command, release read-only authorization transactions, and map domain
-errors to responses.
+`gis.customer_regions` owns named customer-region records and their manually
+linked NAS devices. The existing Customer Regions editor uses the shared NAS
+typeahead to add and remove links. Each save enters `execute_owner_command`
+once, locks the region row, replaces its links, and stages
+`customer_region.changed` in the same transaction.
 
-The owner consumes the authorized command, the canonical customer service
-location from `customer.accounts`, and NAS/session identity observations from
-`network.identity`. A save or disable command enters
-`execute_owner_command` exactly once. Existing rows are locked, helpers flush
-without committing, and `customer_region.changed` is staged in the same
-transaction as the configuration change.
+## Admin page contract
 
-Region assignment is a request-time projection. Its freshness is the database
-snapshot used by the query. Missing coordinates produce no assignment rather
-than a guess. Drift is detectable by comparing the SQL assignment relation
-with `resolve_region` for the same inputs; repair is an idempotent rerun because
-no assignment is persisted. Overlaps resolve by infrastructure match, match
-mode, explicit priority, distance, and stable region identity in that order.
+`/admin/customer-regions` is a settings editor for staff with
+`gis:area:write`; `gis:map:view` users can inspect it. The first view shows
+region name, state, and linked NAS names. The primary action saves a named
+region and its selected NAS set. Row actions edit or disable a region. The
+NAS picker reuses the existing searchable typeahead; selected devices can be
+removed before saving. The owner validates names, colors, and NAS identities.
+The page reports validation errors without inventing an assignment.
+
+A customer belongs to every active region linked to a configured NAS on any of
+their subscriptions. Subscription provisioning NAS is the authoritative input;
+active RADIUS sessions and geocoded addresses do not assign regions. A customer
+with no matching subscription NAS is Unassigned. Membership is resolved on each
+query. SQL membership and the deterministic Python resolver must return the
+same set. Repair is an idempotent rerun because assignment is not persisted.
+
+Regional customer counts can include the same customer in multiple rows.
+Customer-wide invoice and payment amounts are divided equally among that
+customer's regions so total money is not duplicated. The unassigned row owns
+amounts for customers with no mapped region. Network maps may still use service
+coordinates for point markers, but no longer draw region circles.
+
+Migration 713 copies each legacy single-NAS link into the membership table and
+allows region rows without coordinates. Legacy geometry columns remain in the
+database as rollback evidence, but no application writer or resolver reads them.
+Before deployment, operators should review existing regions and map every NAS
+that belongs to each region; a legacy circle cannot infer those links. Confirm
+customer-list memberships and regional financial totals in staging before
+acceptance. Contract removal of inert geometry columns follows verified cutover.
+
+## Operator verification
+
+1. Record existing regions and their configured single NAS links before the
+   migration. The migration copies those links; all other NAS membership must
+   be assigned manually in the editor.
+2. In staging, add and remove NAS links on a test region and confirm that the
+   customer list and regional report change on the next query.
+3. Check one customer with subscriptions on two linked NAS devices: the
+   customer must appear in both regions and outside Unassigned. Check a
+   customer with no linked NAS: that customer must appear in Unassigned.
+4. Compare report currency totals before accepting staging. Each customer's
+   invoice and payment amount is divided by their number of matching regions.
+5. Keep legacy geometry data until membership and report verification is
+   complete; rollback of application code after creating geometry-free regions
+   requires a separate compatibility plan.
