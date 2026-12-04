@@ -8601,7 +8601,7 @@
         "app/services/crm_reporting.py:903",
         "app/services/crm_reporting.py:928",
         "app/services/crm_reporting.py:946",
-        "app/services/customer_bulk_message_contracts.py:40",
+        "app/services/customer_bulk_message_contracts.py:41",
         "app/services/customer_canonical_profile_patch.py:25",
         "app/services/customer_experience_handoffs.py:207",
         "app/services/customer_identity_normalization.py:10",
