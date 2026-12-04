@@ -221,9 +221,16 @@ or compensation decision. `customer.service_level` owns their typed read and
 reuses the period interval engine already used by the shadow scorer. This
 operational projection does not arm the contractual admin display selector.
 
-- Current means the Africa/Lagos month from its first midnight through now;
-  Last period is the complete preceding calendar month; Custom includes the
-  selected end date. Internally all windows are half-open UTC intervals.
+- On both Statistics screens, the usage calculation owns the exact reporting
+  window. Current runs from the earliest subscription activation through now
+  (or the existing 30-day fallback when activation is unavailable); Last runs
+  from 60 days ago through 30 days ago. Custom includes both selected UTC
+  calendar dates. Availability consumes the usage result's effective timestamps,
+  converting its inclusive end once to the interval engine's half-open end.
+  The shared period label uses UTC. Missing usage bounds leave availability
+  unavailable rather than silently substituting a different calendar period.
+  Standalone availability queries without usage bounds retain their Lagos
+  calendar periods; contractual SLA calendar scoring is unaffected.
 - The cards show only the subscription with the latest confirmed RADIUS
   monitoring interval inside the selected window. A subscription with no
   confirmed monitoring in that window is not selected. If none has monitoring,

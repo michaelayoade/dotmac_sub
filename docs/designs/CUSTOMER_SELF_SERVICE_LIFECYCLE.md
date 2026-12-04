@@ -229,6 +229,12 @@ Completed in this slice:
   summary. Both views omit the separate Total Usage card; the portal keeps its
   Subscription Averages card. The portal uses the authenticated subscriber scope
   and the same typed custom window, summary, and per-service availability owners.
+  Both Statistics adapters pass the usage result's effective UTC timestamps to
+  availability. Current retains activation-to-now, Last retains the rolling
+  60-to-30-days-ago window, and Custom retains inclusive UTC calendar days. The
+  availability interval engine converts the inclusive end to an exclusive end
+  without selecting another calendar window. No resolved usage period means no
+  availability calculation; labels identify the shared UTC period.
   Its Uptime and Downtime cards show only their labels and measured values;
   service names, evidence explanations, provisional words, and reason messages
   remain on the admin view.

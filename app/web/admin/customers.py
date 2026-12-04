@@ -1886,23 +1886,31 @@ def person_detail_stats(
     )
 
     try:
-        availability_stats = query_customer_statistics_availability(
-            db=db,
-            query=CustomerStatisticsAvailabilityQuery(
-                customer_id=UUID(str(subscriber.id)),
-                period=StatisticsPeriod(usage_result.period.value),
-                start_date=(
-                    usage_result.date_range.start_date
-                    if usage_result.date_range is not None
-                    else None
+        if (
+            usage_result.effective_start_at is None
+            or usage_result.effective_end_at is None
+        ):
+            availability_message = "The usage calculation period is unavailable."
+        else:
+            availability_stats = query_customer_statistics_availability(
+                db=db,
+                query=CustomerStatisticsAvailabilityQuery(
+                    customer_id=UUID(str(subscriber.id)),
+                    period=StatisticsPeriod(usage_result.period.value),
+                    start_date=(
+                        usage_result.date_range.start_date
+                        if usage_result.date_range is not None
+                        else None
+                    ),
+                    end_date=(
+                        usage_result.date_range.end_date
+                        if usage_result.date_range is not None
+                        else None
+                    ),
+                    usage_start_at=usage_result.effective_start_at,
+                    usage_end_at=usage_result.effective_end_at,
                 ),
-                end_date=(
-                    usage_result.date_range.end_date
-                    if usage_result.date_range is not None
-                    else None
-                ),
-            ),
-        )
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:

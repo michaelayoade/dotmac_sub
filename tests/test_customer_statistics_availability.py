@@ -6,6 +6,8 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from app.models.catalog import Subscription
 from app.models.network_monitoring import CustomerOutageInterval
 from app.services import customer_service_level as sla
@@ -201,6 +203,92 @@ def test_calendar_windows_include_custom_end_date():
         datetime(2026, 11, 10, tzinfo=zone).astimezone(UTC),
         datetime(2026, 11, 13, tzinfo=zone).astimezone(UTC),
     )
+
+
+@pytest.mark.parametrize("period", ("current", "last", "custom"))
+def test_statistics_reuses_actual_usage_calculation_bounds(period, monkeypatch):
+    from app.services import customer_portal_flow_services as usage
+    from app.services.usage_summary import UsageDateRange
+
+    now = datetime(2026, 12, 4, 10, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+    monkeypatch.setattr(usage, "datetime", Clock)
+    date_range = (
+        UsageDateRange(date(2026, 11, 1), date(2026, 11, 30))
+        if period == "custom"
+        else None
+    )
+    start, inclusive_end = usage._usage_period_bounds(
+        period,
+        activated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        date_range=date_range,
+    )
+    query = sla.CustomerStatisticsAvailabilityQuery(
+        customer_id=uuid4(),
+        period=sla.StatisticsPeriod(period),
+        start_date=date_range.start_date if date_range else None,
+        end_date=date_range.end_date if date_range else None,
+        evaluated_at=now,
+        usage_start_at=start,
+        usage_end_at=inclusive_end,
+    )
+    availability_start, exclusive_end = sla.statistics_period_bounds(query)
+    assert availability_start == start
+    assert exclusive_end - timedelta(microseconds=1) == inclusive_end
+    if period == "current":
+        assert availability_start == datetime(2026, 1, 1, tzinfo=UTC)
+    elif period == "last":
+        assert availability_start == now - timedelta(days=60)
+        assert inclusive_end == now - timedelta(days=30)
+    else:
+        assert availability_start == datetime(2026, 11, 1, tzinfo=UTC)
+        assert exclusive_end == datetime(2026, 12, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    (
+        (START, None),
+        (None, END),
+        (END, START),
+        (START.replace(tzinfo=None), END),
+        (START, END.replace(tzinfo=None)),
+    ),
+)
+def test_statistics_rejects_invalid_usage_calculation_bounds(start, end):
+    with pytest.raises(ValueError):
+        sla.CustomerStatisticsAvailabilityQuery(
+            customer_id=uuid4(),
+            period=sla.StatisticsPeriod.current,
+            usage_start_at=start,
+            usage_end_at=end,
+        )
+
+
+def test_resolved_usage_window_keeps_utc_label_and_inclusive_end(
+    db_session, subscriber
+):
+    result = sla.query_customer_statistics_availability(
+        db_session,
+        sla.CustomerStatisticsAvailabilityQuery(
+            customer_id=subscriber.id,
+            period=sla.StatisticsPeriod.custom,
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 30),
+            usage_start_at=datetime(2026, 11, 1, tzinfo=UTC),
+            usage_end_at=datetime(2026, 12, 1, tzinfo=UTC) - timedelta(microseconds=1),
+            evaluated_at=datetime(2026, 12, 4, tzinfo=UTC),
+        ),
+    )
+    assert result.period_start == datetime(2026, 11, 1, tzinfo=UTC)
+    assert result.period_end == datetime(2026, 12, 1, tzinfo=UTC)
+    assert result.calendar_timezone == "UTC"
+    assert result.period_label == "01 Nov 2026 to 30 Nov 2026"
 
 
 def test_future_custom_period_has_no_confirmed_activity(db_session, subscriber):
