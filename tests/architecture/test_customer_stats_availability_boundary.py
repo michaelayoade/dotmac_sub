@@ -20,7 +20,7 @@ def test_stats_cards_are_shared_and_routes_use_the_same_owner():
     cards = template.split("{% macro availability_duration", 1)[1].split(
         "{% if usage_enable_records_chart %}", 1
     )[0]
-    assert "{% if usage_theme == 'admin' %}" not in cards
+    assert cards.count("{% if usage_theme == 'admin' %}") >= 2
     assert "service.uptime_lower_seconds" in cards
     assert "service.confirmed_downtime_seconds" in cards
     assert "availability_stats.services" in cards

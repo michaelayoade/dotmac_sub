@@ -141,6 +141,9 @@ class TestCustomerPortalUsagePage:
             assert expected in portal_html
         assert portal_html.count(">Total Usage</p>") == 1
         assert 'action="/portal/usage#usage-records-panel"' in portal_html
+        assert "Test service" not in portal_html
+        assert "How uptime was calculated" not in portal_html
+        assert "How downtime was calculated" not in portal_html
 
         unavailable = replace(result, usage_source="unavailable", filtered_totals=None)
         unavailable_html = template.render(
@@ -212,6 +215,21 @@ class TestCustomerPortalUsagePage:
         assert "Unknown or unattributed offline: 2.0 hours" in provisional_html
         assert provisional_html.count('aria-label="How uptime was calculated"') == 1
         assert provisional_html.count('aria-label="How downtime was calculated"') == 1
+
+        portal_provisional_html = environment.get_template(
+            "customer/usage/_content.html"
+        ).render(
+            **result.to_template_context(),
+            availability_stats=replace(
+                context["availability_stats"], services=(second_service,)
+            ),
+        )
+        assert "22.0 hours–1.00 days" in portal_provisional_html
+        assert "Second service" not in portal_provisional_html
+        assert "Provisional" not in portal_provisional_html
+        assert "2.0 hours are unexplained" not in portal_provisional_html
+        assert "How uptime was calculated" not in portal_provisional_html
+        assert "How downtime was calculated" not in portal_provisional_html
 
     def test_typed_custom_date_range_is_inclusive(
         self, db_session, subscriber, subscription

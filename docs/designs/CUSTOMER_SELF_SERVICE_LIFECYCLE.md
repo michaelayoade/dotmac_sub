@@ -229,6 +229,9 @@ Completed in this slice:
   summary. Both views omit the separate Total Usage card; the portal keeps its
   Subscription Averages card. The portal uses the authenticated subscriber scope
   and the same typed custom window, summary, and per-service availability owners.
+  Its Uptime and Downtime cards show only their labels and measured values;
+  service names, evidence explanations, provisional words, and reason messages
+  remain on the admin view.
 
 The lifecycle migration is complete. Further changes extend this contract and
 must preserve these owners rather than introduce compatibility writers.

@@ -214,6 +214,8 @@ not reject the Statistics panel.
 
 Customer Details > Service > Statistics and the portal Usage Records card share
 the Uptime and Downtime presentation for the authenticated customer.
+The portal shows only the card labels and measured values; the admin view keeps
+the service labels, evidence explanations, provisional words, and reason text.
 These are operational time measurements, not a contractual SLA score, verdict,
 or compensation decision. `customer.service_level` owns their typed read and
 reuses the period interval engine already used by the shadow scorer. This

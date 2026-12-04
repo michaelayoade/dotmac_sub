@@ -3550,8 +3550,9 @@ network summary composition.
    availability cards through their own owner and Africa/Lagos calendar bounds.
    The old current-path, daily infrastructure snapshot, PON working-ONT ratio,
    and raw ticket timestamp derivations are absent from this route. The two
-   cards show per-service details without summing service durations. Their
-   information controls explain the evidence. Usage CSV stays usage-only.
+   cards show per-service details without summing service durations. Admin
+   information controls explain the evidence; portal cards show only Uptime and
+   Downtime values. Usage CSV stays usage-only.
 9. `customer.reseller_status_actions` (`app/services/reseller_portal.py`) owns
    the reseller-scoped impact preview for deactivate, restore, and disable. It
    evaluates current subscription state, active enforcement locks, duplicate-
