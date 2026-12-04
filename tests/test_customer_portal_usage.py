@@ -94,7 +94,7 @@ class TestCustomerPortalUsagePage:
         }
         html = template.render(usage_portal=result.to_template_context(), **context)
         for expected in (
-            "Total data used",
+            "Total Usage",
             "7.50",
             "Download",
             "4.50",
@@ -125,7 +125,7 @@ class TestCustomerPortalUsagePage:
         for expected in (
             "Usage Records",
             "Apply date range",
-            "Total data used",
+            "Total Usage",
             "7.50",
             "Download",
             "4.50",
@@ -139,7 +139,7 @@ class TestCustomerPortalUsagePage:
             "start_date=2026-05-01&amp;end_date=2026-05-03",
         ):
             assert expected in portal_html
-        assert "Total Usage</p>" not in portal_html
+        assert portal_html.count(">Total Usage</p>") == 1
         assert 'action="/portal/usage#usage-records-panel"' in portal_html
 
         unavailable = replace(result, usage_source="unavailable", filtered_totals=None)
@@ -147,7 +147,7 @@ class TestCustomerPortalUsagePage:
             usage_portal=unavailable.to_template_context(), **context
         )
         assert "Usage summary is unavailable" in unavailable_html
-        assert "Total data used" not in unavailable_html
+        assert "Total Usage" not in unavailable_html
 
         partial_html = template.render(
             usage_portal=result.to_template_context(),

@@ -3545,7 +3545,7 @@ network summary composition.
    customer-linked outage ledger intervals, and positive exact-subscription
    RADIUS accounting bounds known connected time. Unknown time remains
    provisional, never assumed uptime.
-   Download, Upload, Total Data Used, and Daily Average use the same inclusive
+   Download, Upload, Total Usage, and Daily Average use the same inclusive
    usage-record filter on both screens. The selected period also scopes the
    availability cards through their own owner and Africa/Lagos calendar bounds.
    The old current-path, daily infrastructure snapshot, PON working-ONT ratio,

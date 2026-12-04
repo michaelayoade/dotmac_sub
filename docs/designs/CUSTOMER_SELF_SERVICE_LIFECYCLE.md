@@ -221,12 +221,12 @@ Completed in this slice:
   pagination links, and CSV export preserve that exact window. CSV serialization
   remains an admin adapter concern, exports all matching rows rather than only the
   current page, and neutralizes spreadsheet-formula prefixes in textual cells.
-  The shared admin and customer portal summary directly below the date filter shows total data used,
+  The shared admin and customer portal summary directly below the date filter shows Total Usage,
   download, upload, and daily average in GB (GB/day for the average). These
   values use every daily record in the selected window before pagination;
   daily average divides total by its inclusive calendar-day count. A query with
   no usage is an authoritative zero; an unavailable source shows no numeric
-  summary. Both views omit the duplicate Total Usage card; the portal keeps its
+  summary. Both views omit the separate Total Usage card; the portal keeps its
   Subscription Averages card. The portal uses the authenticated subscriber scope
   and the same typed custom window, summary, and per-service availability owners.
 

@@ -32,7 +32,7 @@ def test_stats_cards_are_shared_and_routes_use_the_same_owner():
     card_positions = [
         cards.index(f">{label}</p>")
         for label in (
-            "Total data used",
+            "Total Usage",
             "Download",
             "Upload",
             "Daily average",
@@ -41,7 +41,7 @@ def test_stats_cards_are_shared_and_routes_use_the_same_owner():
         )
     ]
     assert card_positions == sorted(card_positions)
-    for label in ("Total data used", "Download", "Upload", "Daily average"):
+    for label in ("Total Usage", "Download", "Upload", "Daily average"):
         card = cards.split(f">{label}</p>", 1)[1].split("</div>", 1)[0]
         assert "<details" not in card
     route = (ROOT / "app/web/admin/customers.py").read_text()
