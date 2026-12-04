@@ -1389,6 +1389,8 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
         return SimpleNamespace(
             period=query.period,
             date_range=None,
+            effective_start_at=datetime(2026, 10, 5, tzinfo=UTC),
+            effective_end_at=datetime(2026, 11, 4, tzinfo=UTC),
             to_template_context=lambda: {
                 "usage_records": (),
                 "period": query.period.value,
@@ -1454,6 +1456,12 @@ def test_person_detail_stats_normalizes_usage_period(monkeypatch, db_session):
     assert captured["availability_query"].period.value == "last"
     assert captured["availability_query"].start_date is None
     assert captured["availability_query"].end_date is None
+    assert captured["availability_query"].usage_start_at == datetime(
+        2026, 10, 5, tzinfo=UTC
+    )
+    assert captured["availability_query"].usage_end_at == datetime(
+        2026, 11, 4, tzinfo=UTC
+    )
     assert captured["template_name"] == "admin/customers/_stats_panel.html"
     assert captured["context"]["usage_portal"]["period"] == "last"
     assert captured["context"]["usage_subscription_id"] == "sub-123"
