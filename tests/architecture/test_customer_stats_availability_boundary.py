@@ -50,6 +50,8 @@ def test_stats_cards_are_shared_and_routes_use_the_same_owner():
     ]
     assert "query_customer_statistics_availability(" in stats_route
     assert "StatisticsPeriod(usage_result.period.value)" in stats_route
+    assert "usage_start_at=usage_result.effective_start_at" in stats_route
+    assert "usage_end_at=usage_result.effective_end_at" in stats_route
     assert "usage_result.date_range.start_date" in stats_route
     assert "usage_result.date_range.end_date" in stats_route
     assert "query_customer_availability(" not in stats_route
@@ -64,6 +66,8 @@ def test_stats_cards_are_shared_and_routes_use_the_same_owner():
     assert "query_customer_statistics_availability(" in portal_route
     assert "require_customer_subscriber_id(" in portal_route
     assert "StatisticsPeriod(usage_result.period.value)" in portal_route
+    assert "usage_start_at=usage_result.effective_start_at" in portal_route
+    assert "usage_end_at=usage_result.effective_end_at" in portal_route
 
 
 def test_statistics_owner_uses_only_authoritative_period_evidence():

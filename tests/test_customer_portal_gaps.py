@@ -958,7 +958,7 @@ class TestCustomerUsageRoute:
             ),
             patch(
                 "app.services.customer_service_level.query_customer_statistics_availability",
-            ),
+            ) as query_availability,
             patch(
                 "app.web.customer.routes.customer_portal.get_usage_history",
                 return_value={"has_history": False, "chart_records": []},
@@ -996,6 +996,12 @@ class TestCustomerUsageRoute:
         assert context["usage_records_default_view"] == "chart"
         assert context["usage_records_chart_id"] == "portal-usage-records-chart"
         assert context["usage_records_chart_label"] == "Daily Usage (GB)"
+        query_availability.assert_not_called()
+        assert context["availability_stats"] is None
+        assert (
+            context["availability_message"]
+            == "The usage calculation period is unavailable."
+        )
         # Live streaming is enabled for customers with an active subscription so
         # the usage page subscribes to the /portal/bandwidth/my/live SSE stream.
         assert context["bandwidth_chart_live_stream"] is True

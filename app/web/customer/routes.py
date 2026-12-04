@@ -1155,15 +1155,23 @@ def customer_usage(
     availability_stats = None
     availability_message = None
     try:
-        availability_stats = query_customer_statistics_availability(
-            db=db,
-            query=CustomerStatisticsAvailabilityQuery(
-                customer_id=customer_id,
-                period=StatisticsPeriod(usage_result.period.value),
-                start_date=date_range.start_date if date_range else None,
-                end_date=date_range.end_date if date_range else None,
-            ),
-        )
+        if (
+            usage_result.effective_start_at is None
+            or usage_result.effective_end_at is None
+        ):
+            availability_message = "The usage calculation period is unavailable."
+        else:
+            availability_stats = query_customer_statistics_availability(
+                db=db,
+                query=CustomerStatisticsAvailabilityQuery(
+                    customer_id=customer_id,
+                    period=StatisticsPeriod(usage_result.period.value),
+                    start_date=date_range.start_date if date_range else None,
+                    end_date=date_range.end_date if date_range else None,
+                    usage_start_at=usage_result.effective_start_at,
+                    usage_end_at=usage_result.effective_end_at,
+                ),
+            )
     except Exception:
         logger.exception("Customer portal availability query failed")
         availability_message = "Availability evidence could not be loaded."

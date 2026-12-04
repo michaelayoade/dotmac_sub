@@ -3102,6 +3102,7 @@ DOMAIN = DomainSOT(
                 "immutable SLA period-score revisions and evidence snapshots",
             ),
             depends_on=(
+                "customer.usage_summary",
                 "access.subscription_lifecycle_evidence",
                 "billing.contracts",
                 "financial.prepaid_service_coverage",
@@ -3136,7 +3137,11 @@ DOMAIN = DomainSOT(
                 "positive subscription-bound monitoring through the same "
                 "interval engine, then displays only the service whose exact-"
                 "subscription RADIUS interval ends latest inside the selected "
-                "window. No monitoring means no selected service; equal "
+                "window. Both Statistics adapters pass the usage owner's exact "
+                "resolved UTC calculation bounds; the inclusive usage end is "
+                "converted once to an exclusive interval end. Missing usage "
+                "bounds never fall back to calendar-month availability. "
+                "No monitoring means no selected service; equal "
                 "timestamps use subscription UUID order. A future-only "
                 "custom window returns an empty projection with its selected "
                 "dates intact. This has no SLA "
@@ -3177,6 +3182,7 @@ DOMAIN = DomainSOT(
                         name="customer Statistics latest-used service availability projection",
                         role=OwnerRole.RESOLVER,
                         input_names=(
+                            "resolved usage calculation window",
                             "period-scoped lifecycle evidence",
                             "positive subscription monitoring evidence",
                             "qualifying downtime intervals",
@@ -3200,6 +3206,16 @@ DOMAIN = DomainSOT(
                     ),
                 ),
                 authoritative_inputs=(
+                    AuthorityInput(
+                        name="resolved usage calculation window",
+                        owner="customer.usage_summary",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "typed usage-page effective_start_at and effective_end_at; "
+                            "the UTC usage calculation owns Current, Last and inclusive "
+                            "custom bounds for the shared Statistics screens"
+                        ),
+                    ),
                     AuthorityInput(
                         name="contractual SLA terms",
                         owner="customer.service_level",
@@ -3676,9 +3692,9 @@ DOMAIN = DomainSOT(
                 "prefers RADIUS session bytes over imported daily bytes on "
                 "overlapping days, with a labeled bandwidth estimate for "
                 "days without either recorded source. Admin and portal Statistics "
-                "adapters send the selected period to customer.service_level's "
-                "typed operational availability read, which resolves its own "
-                "Africa/Lagos calendar window. Usage "
+                "adapters send the usage result's exact resolved UTC bounds to "
+                "customer.service_level's typed operational availability read; "
+                "it does not reinterpret their period as a Lagos calendar month. Usage "
                 "summary retains its own window and does not interpret outage "
                 "evidence."
             ),

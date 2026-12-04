@@ -1,11 +1,12 @@
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import pytest
 from jinja2 import Environment, FileSystemLoader
 
 
@@ -141,6 +142,17 @@ class TestCustomerPortalUsagePage:
             assert expected in portal_html
         assert portal_html.count(">Total Usage</p>") == 1
         assert 'action="/portal/usage#usage-records-panel"' in portal_html
+        utc_html = template.render(
+            usage_portal=result.to_template_context(),
+            **{
+                **context,
+                "availability_stats": replace(
+                    context["availability_stats"], calendar_timezone="UTC"
+                ),
+            },
+        )
+        assert "(UTC)" in utc_html
+        assert "(Africa/Lagos)" not in utc_html
         assert "Test service" not in portal_html
         assert "How uptime was calculated" not in portal_html
         assert "How downtime was calculated" not in portal_html
@@ -723,14 +735,99 @@ class TestCustomerPortalUsagePage:
 
 
 class TestCustomerUsageRoute:
+    @pytest.mark.parametrize("has_bounds", (True, False))
+    def test_admin_stats_reuses_usage_bounds_without_calendar_fallback(
+        self, has_bounds
+    ):
+        from app.services.customer_portal_flow_services import (
+            UsagePageResult,
+            UsagePeriod,
+            UsageSummaryProjection,
+        )
+        from app.services.customer_service_level import statistics_period_bounds
+        from app.web.admin.customers import person_detail_stats
+
+        customer_id = UUID("00000000-0000-0000-0000-000000000123")
+        start = datetime(2026, 5, 4, 10, tzinfo=UTC)
+        end = datetime(2026, 6, 3, 10, tzinfo=UTC)
+        usage_page = UsagePageResult(
+            usage_records=(),
+            chart_records=(),
+            period=UsagePeriod.last,
+            page=1,
+            per_page=25,
+            total=0,
+            total_pages=1,
+            usage_summary=UsageSummaryProjection(
+                average_daily_usage_gb=0,
+                average_speed_mbps=0,
+                average_download_mbps=0,
+                average_upload_mbps=0,
+            ),
+            fup_status=None,
+            usage_source="postgres" if has_bounds else "unavailable",
+            has_subscription=True,
+            period_total_gb=0,
+            filtered_totals=None,
+            date_range=None,
+            effective_start_at=start if has_bounds else None,
+            effective_end_at=end if has_bounds else None,
+        )
+        with (
+            patch(
+                "app.web.admin.customers._get_subscriber",
+                return_value=SimpleNamespace(id=customer_id),
+            ),
+            patch(
+                "app.web.admin.customers.customer_portal.query_usage_page",
+                return_value=usage_page,
+            ),
+            patch(
+                "app.web.admin.customers.resolve_customer_subscription",
+                return_value=None,
+            ),
+            patch(
+                "app.web.admin.customers._load_initial_bandwidth_stats",
+                return_value=None,
+            ),
+            patch(
+                "app.services.customer_service_level.query_customer_statistics_availability"
+            ) as availability,
+            patch("app.web.admin.customers.templates.TemplateResponse") as render,
+        ):
+            person_detail_stats(
+                request=MagicMock(),
+                customer_id=str(customer_id),
+                usage_period="last",
+                usage_page=1,
+                usage_per_page=25,
+                usage_view="table",
+                usage_start_date=None,
+                usage_end_date=None,
+                db=MagicMock(),
+            )
+        if has_bounds:
+            query = availability.call_args.kwargs["query"]
+            assert query.customer_id == customer_id
+            assert statistics_period_bounds(query) == (
+                start,
+                end + timedelta(microseconds=1),
+            )
+        else:
+            availability.assert_not_called()
+            assert render.call_args.args[1]["availability_stats"] is None
+
+    @pytest.mark.parametrize("period", ("current", "last", "custom"))
     def test_usage_page_uses_typed_window_and_availability(
         self,
+        period,
     ) -> None:
         from app.services.customer_portal_flow_services import (
             UsagePageResult,
             UsagePeriod,
             UsageSummaryProjection,
         )
+        from app.services.customer_service_level import statistics_period_bounds
         from app.services.usage_summary import FilteredUsageTotals, UsageDateRange
         from app.web.customer.routes import customer_usage
 
@@ -741,7 +838,7 @@ class TestCustomerUsageRoute:
         usage_page = UsagePageResult(
             usage_records=(),
             chart_records=(),
-            period=UsagePeriod.custom,
+            period=UsagePeriod(period),
             page=1,
             per_page=25,
             total=0,
@@ -757,7 +854,14 @@ class TestCustomerUsageRoute:
             has_subscription=True,
             period_total_gb=0,
             filtered_totals=FilteredUsageTotals(0, 0, 0, 0, 3),
-            date_range=UsageDateRange(date(2026, 5, 1), date(2026, 5, 3)),
+            date_range=(
+                UsageDateRange(date(2026, 5, 1), date(2026, 5, 3))
+                if period == "custom"
+                else None
+            ),
+            effective_start_at=datetime(2026, 5, 1, tzinfo=UTC),
+            effective_end_at=datetime(2026, 5, 4, tzinfo=UTC)
+            - timedelta(microseconds=1),
         )
         template_response = MagicMock(name="template_response")
 
@@ -797,12 +901,12 @@ class TestCustomerUsageRoute:
         ):
             response = customer_usage(
                 request=request,
-                period="custom",
+                period=period,
                 page=1,
                 per_page=25,
                 view="table",
-                start_date=date(2026, 5, 1),
-                end_date=date(2026, 5, 3),
+                start_date=date(2026, 5, 1) if period == "custom" else None,
+                end_date=date(2026, 5, 3) if period == "custom" else None,
                 db=MagicMock(),
             )
 
@@ -815,14 +919,17 @@ class TestCustomerUsageRoute:
         assert context["usage_chart_records"] == usage_page.chart_records
         assert context["availability_stats"] == "availability"
         assert context["usage_filter_enabled"] is True
-        assert (
-            context["usage_date_query"] == "&start_date=2026-05-01&end_date=2026-05-03"
+        assert context["usage_date_query"] == (
+            "&start_date=2026-05-01&end_date=2026-05-03" if period == "custom" else ""
         )
         usage_query = query_usage.call_args.kwargs["query"]
         assert usage_query.customer_id == customer_id
         assert usage_query.date_range == usage_page.date_range
-        assert query_availability.call_args.kwargs["query"].start_date == date(
-            2026, 5, 1
+        availability_query = query_availability.call_args.kwargs["query"]
+        assert availability_query.customer_id == customer_id
+        assert statistics_period_bounds(availability_query) == (
+            usage_page.effective_start_at,
+            usage_page.effective_end_at + timedelta(microseconds=1),
         )
         assert context["usage_enable_records_chart"] is True
         assert context["usage_records_default_view"] == "table"
