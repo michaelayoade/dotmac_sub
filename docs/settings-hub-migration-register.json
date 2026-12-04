@@ -3242,8 +3242,8 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/service_period_policy.py:29",
-        "app/web/customer/routes.py:2447",
-        "app/web/customer/routes.py:694"
+        "app/web/customer/routes.py:2512",
+        "app/web/customer/routes.py:695"
       ]
     },
     {
@@ -9455,9 +9455,9 @@
         "app/web/admin/inbox.py:5541",
         "app/web/admin/inbox.py:5554",
         "app/web/admin/integrations.py:1404",
-        "app/web/customer/routes.py:211",
-        "app/web/customer/routes.py:2634",
-        "app/web/customer/routes.py:2802",
+        "app/web/customer/routes.py:212",
+        "app/web/customer/routes.py:2699",
+        "app/web/customer/routes.py:2867",
         "templates/admin/inbox/email_routes.html:356",
         "templates/admin/inbox/email_routes.html:693",
         "templates/admin/integrations/whatsapp/config.html:38",
@@ -19646,7 +19646,7 @@
       "source_references": [
         "app/services/customer_portal_profile_commands.py:35",
         "app/services/sot_registry/domains/customer_context.py:1923",
-        "app/web/customer/routes.py:1829"
+        "app/web/customer/routes.py:1894"
       ]
     },
     {

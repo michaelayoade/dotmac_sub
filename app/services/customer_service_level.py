@@ -400,7 +400,7 @@ class AvailabilitySelectionReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class CustomerStatisticsAvailabilityQuery:
-    """Staff-only latest-used-service availability request."""
+    """Authenticated customer or staff latest-used-service availability request."""
 
     customer_id: UUID
     period: StatisticsPeriod
