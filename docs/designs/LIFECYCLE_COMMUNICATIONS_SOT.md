@@ -116,6 +116,9 @@ The receipt is the durable dispatch outbox, not a Celery result projection.
 No new schema is introduced. The typed `BulkMessageSpec` binds confirmation to
 current scope and impact; `BulkSendReceipt` persists the specification, actor,
 canonical fingerprint, attempts, counts, and resulting notification identifiers.
+Filtered previews accept the customer list's `region_id` scope, including the
+empty and `unassigned` values. An empty region is omitted from the canonical
+fingerprint so receipts admitted before this filter was typed remain replayable.
 
 Acceptance commits before the best-effort worker wakeup. Broker unavailability
 therefore returns accepted status, never an instruction to submit another send.

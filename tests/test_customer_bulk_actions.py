@@ -186,6 +186,43 @@ def test_filtered_bulk_scope_preserves_unassigned_region(monkeypatch):
     assert observed["status"] == "suspended"
 
 
+@pytest.mark.parametrize("region_id", ["", "unassigned"])
+def test_bulk_message_preview_accepts_customer_list_region_filter(
+    db_session, region_id
+):
+    customer = Subscriber(
+        first_name="Preview",
+        last_name="Region",
+        email="preview-region@example.com",
+        user_type=UserType.customer,
+        is_active=True,
+    )
+    template = NotificationTemplate(
+        name="Region preview email",
+        code="region_preview_email",
+        channel=NotificationChannel.email,
+        subject="Service update",
+        body="Hello {customer_name}",
+        is_active=True,
+    )
+    db_session.add_all([customer, template])
+    db_session.commit()
+
+    preview = web_customer_actions.queue_bulk_message_from_payload(
+        db_session,
+        {
+            "selection": {"mode": "filtered", "filters": {"region_id": region_id}},
+            "channel": "email",
+            "template_id": str(template.id),
+            "preview_only": True,
+        },
+    )
+
+    assert preview["preview"] is True
+    assert preview["matched_count"] == 1
+    assert preview["queued_count"] == 1
+
+
 def _previewed_message_payload(
     db_session,
     *,
