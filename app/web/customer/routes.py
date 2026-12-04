@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from urllib.parse import quote_plus, urlsplit
 from uuid import UUID, uuid4
@@ -76,6 +76,7 @@ from app.services.customer_context import (
     optional_customer_account_id,
     optional_customer_subscriber_id,
     require_customer_account_id,
+    require_customer_subscriber_id,
     resolve_customer_context,
 )
 from app.services.customer_portal_context import (
@@ -1099,9 +1100,12 @@ def customer_payment_receipt_pdf(
 @router.get("/usage", response_class=HTMLResponse)
 def customer_usage(
     request: Request,
-    period: str = Query("current", pattern="^(current|last)$"),
+    period: str = Query("current", pattern="^(current|last|custom)$"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
+    view: str = Query("chart", pattern="^(chart|table)$"),
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ) -> Response:
     """Customer usage dashboard."""
@@ -1111,9 +1115,58 @@ def customer_usage(
             url="/portal/auth/login?next=/portal/usage", status_code=303
         )
     subscription = resolve_customer_subscription(db, customer)
-    usage_data = customer_portal.get_usage_page(
-        db, customer, period=period, page=page, per_page=per_page
+    from app.services.customer_service_level import (
+        CustomerStatisticsAvailabilityQuery,
+        StatisticsPeriod,
+        query_customer_statistics_availability,
     )
+
+    customer_id = UUID(require_customer_subscriber_id(db, customer))
+    try:
+        if (start_date is None) != (end_date is None):
+            raise customer_portal.UsageQueryError(
+                code="usage_date_range_incomplete",
+                message="Select both a start date and an end date.",
+                retryable=False,
+            )
+        date_range = (
+            customer_portal.UsageDateRange(start_date, end_date)
+            if start_date is not None and end_date is not None
+            else None
+        )
+        selected_period = (
+            customer_portal.UsagePeriod.custom
+            if date_range is not None
+            else customer_portal.UsagePeriod(period)
+        )
+        usage_result = customer_portal.query_usage_page(
+            db=db,
+            query=customer_portal.UsagePageQuery(
+                customer_id=customer_id,
+                period=selected_period,
+                date_range=date_range,
+                page=page,
+                per_page=per_page,
+            ),
+        )
+    except customer_portal.UsageQueryError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    usage_data = usage_result.to_template_context()
+    availability_stats = None
+    availability_message = None
+    try:
+        availability_stats = query_customer_statistics_availability(
+            db=db,
+            query=CustomerStatisticsAvailabilityQuery(
+                customer_id=customer_id,
+                period=StatisticsPeriod(usage_result.period.value),
+                start_date=date_range.start_date if date_range else None,
+                end_date=date_range.end_date if date_range else None,
+            ),
+        )
+    except Exception:
+        logger.exception("Customer portal availability query failed")
+        availability_message = "Availability evidence could not be loaded."
     usage_history = customer_portal.get_usage_history(db, customer, months=12)
 
     return templates.TemplateResponse(
@@ -1124,6 +1177,18 @@ def customer_usage(
             **usage_data,
             "usage_history": usage_history,
             "usage_chart_records": usage_data.get("chart_records", []),
+            "availability_stats": availability_stats,
+            "availability_message": availability_message,
+            "usage_filter_enabled": True,
+            "usage_start_date": usage_data["start_date"],
+            "usage_end_date": usage_data["end_date"],
+            "usage_date_query": (
+                f"&start_date={usage_data['start_date']}&end_date={usage_data['end_date']}"
+                if date_range
+                else ""
+            ),
+            "usage_anchor": "#usage-records-panel",
+            "usage_view": view,
             "active_page": "usage",
             "bandwidth_chart_initial_stats": _load_initial_bandwidth_stats(
                 db,
@@ -1133,7 +1198,7 @@ def customer_usage(
             # customer has a subscription to read against.
             "bandwidth_chart_live_stream": bool(usage_data.get("has_subscription")),
             "usage_enable_records_chart": True,
-            "usage_records_default_view": "chart",
+            "usage_records_default_view": "table" if view == "table" else "chart",
             "usage_records_chart_id": "portal-usage-records-chart",
             "usage_records_chart_label": "Daily Usage (GB)",
         },
