@@ -210,13 +210,14 @@ not reject the Statistics panel.
   and candidate evidence, but no ordinary admin surface presents both as
   competing authorities.
 
-### Staff Customer Statistics operational cards
+### Customer Statistics operational cards
 
-Customer Details > Service > Statistics keeps its two Uptime and Downtime cards.
+Customer Details > Service > Statistics and the portal Usage Records card share
+the Uptime and Downtime presentation for the authenticated customer.
 These are operational time measurements, not a contractual SLA score, verdict,
 or compensation decision. `customer.service_level` owns their typed read and
 reuses the period interval engine already used by the shadow scorer. This
-staff-only projection does not arm the contractual admin display selector.
+operational projection does not arm the contractual admin display selector.
 
 - Current means the Africa/Lagos month from its first midnight through now;
   Last period is the complete preceding calendar month; Custom includes the

@@ -113,6 +113,35 @@ class TestCustomerPortalUsagePage:
         ):
             assert expected in html
 
+        portal_html = environment.get_template("customer/usage/_content.html").render(
+            **result.to_template_context(),
+            **context,
+            usage_filter_enabled=True,
+            usage_date_query="&start_date=2026-05-01&end_date=2026-05-03",
+            usage_anchor="#usage-records-panel",
+            usage_enable_records_chart=True,
+            usage_records_default_view="table",
+        )
+        for expected in (
+            "Usage Records",
+            "Apply date range",
+            "Total data used",
+            "7.50",
+            "Download",
+            "4.50",
+            "Upload",
+            "3.00",
+            "Daily average",
+            "2.50",
+            "Uptime",
+            "Downtime",
+            "01 May 2026 to 03 May 2026",
+            "start_date=2026-05-01&amp;end_date=2026-05-03",
+        ):
+            assert expected in portal_html
+        assert "Total Usage</p>" not in portal_html
+        assert 'action="/portal/usage#usage-records-panel"' in portal_html
+
         unavailable = replace(result, usage_source="unavailable", filtered_totals=None)
         unavailable_html = template.render(
             usage_portal=unavailable.to_template_context(), **context
@@ -676,27 +705,42 @@ class TestCustomerPortalUsagePage:
 
 
 class TestCustomerUsageRoute:
-    def test_usage_page_defaults_to_chart_and_includes_initial_bandwidth_stats(
+    def test_usage_page_uses_typed_window_and_availability(
         self,
     ) -> None:
+        from app.services.customer_portal_flow_services import (
+            UsagePageResult,
+            UsagePeriod,
+            UsageSummaryProjection,
+        )
+        from app.services.usage_summary import FilteredUsageTotals, UsageDateRange
         from app.web.customer.routes import customer_usage
 
         request = MagicMock()
-        customer = {"subscriber_id": "sub-1", "account_id": "acct-1"}
+        customer_id = UUID("00000000-0000-0000-0000-000000000123")
+        customer = {"subscriber_id": str(customer_id)}
         subscription = SimpleNamespace(id="svc-123")
-        usage_page = {
-            "usage_records": [],
-            "chart_records": [],
-            "period": "current",
-            "page": 1,
-            "per_page": 25,
-            "total": 0,
-            "total_pages": 1,
-            "usage_summary": {},
-            "fup_status": None,
-            "usage_source": "none",
-            "has_subscription": True,
-        }
+        usage_page = UsagePageResult(
+            usage_records=(),
+            chart_records=(),
+            period=UsagePeriod.custom,
+            page=1,
+            per_page=25,
+            total=0,
+            total_pages=1,
+            usage_summary=UsageSummaryProjection(
+                average_daily_usage_gb=0,
+                average_speed_mbps=0,
+                average_download_mbps=0,
+                average_upload_mbps=0,
+            ),
+            fup_status=None,
+            usage_source="postgres",
+            has_subscription=True,
+            period_total_gb=0,
+            filtered_totals=FilteredUsageTotals(0, 0, 0, 0, 3),
+            date_range=UsageDateRange(date(2026, 5, 1), date(2026, 5, 3)),
+        )
         template_response = MagicMock(name="template_response")
 
         with (
@@ -705,8 +749,16 @@ class TestCustomerUsageRoute:
                 return_value=customer,
             ),
             patch(
-                "app.web.customer.routes.customer_portal.get_usage_page",
+                "app.web.customer.routes.customer_portal.query_usage_page",
                 return_value=usage_page,
+            ) as query_usage,
+            patch(
+                "app.services.customer_service_level.query_customer_statistics_availability",
+                return_value="availability",
+            ) as query_availability,
+            patch(
+                "app.web.customer.routes.require_customer_subscriber_id",
+                return_value=str(customer_id),
             ),
             patch(
                 "app.web.customer.routes.customer_portal.get_usage_history",
@@ -727,9 +779,12 @@ class TestCustomerUsageRoute:
         ):
             response = customer_usage(
                 request=request,
-                period="current",
+                period="custom",
                 page=1,
                 per_page=25,
+                view="table",
+                start_date=date(2026, 5, 1),
+                end_date=date(2026, 5, 3),
                 db=MagicMock(),
             )
 
@@ -739,8 +794,19 @@ class TestCustomerUsageRoute:
         assert context["bandwidth_chart_initial_stats"] == {
             "current_rx_formatted": "9.41 Kbps"
         }
-        assert context["usage_chart_records"] == usage_page["chart_records"]
+        assert context["usage_chart_records"] == usage_page.chart_records
+        assert context["availability_stats"] == "availability"
+        assert context["usage_filter_enabled"] is True
+        assert (
+            context["usage_date_query"] == "&start_date=2026-05-01&end_date=2026-05-03"
+        )
+        usage_query = query_usage.call_args.kwargs["query"]
+        assert usage_query.customer_id == customer_id
+        assert usage_query.date_range == usage_page.date_range
+        assert query_availability.call_args.kwargs["query"].start_date == date(
+            2026, 5, 1
+        )
         assert context["usage_enable_records_chart"] is True
-        assert context["usage_records_default_view"] == "chart"
+        assert context["usage_records_default_view"] == "table"
         assert context["usage_records_chart_id"] == "portal-usage-records-chart"
         assert context["usage_records_chart_label"] == "Daily Usage (GB)"

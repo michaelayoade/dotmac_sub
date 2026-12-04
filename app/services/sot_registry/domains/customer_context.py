@@ -3097,7 +3097,7 @@ DOMAIN = DomainSOT(
             module="app.services.customer_service_level",
             owns=(
                 "per-subscription SLA policy resolution and period score",
-                "staff Statistics latest-used service availability projection",
+                "customer Statistics latest-used service availability projection",
                 "immutable effective-dated SLA policy versions",
                 "immutable SLA period-score revisions and evidence snapshots",
             ),
@@ -3131,7 +3131,7 @@ DOMAIN = DomainSOT(
                 "never produce passing or at-risk. The "
                 "legacy topology.customer_availability stays the "
                 "contractual SLA display authority until the shadow-comparison "
-                "gate cuts over. Staff Statistics separately projects "
+                "gate cuts over. Admin and portal Statistics separately project "
                 "lifecycle-active time, exact confirmed outage intervals and "
                 "positive subscription-bound monitoring through the same "
                 "interval engine, then displays only the service whose exact-"
@@ -3147,7 +3147,7 @@ DOMAIN = DomainSOT(
                 "a cause or tolerance. The selector vocabulary is deliberately "
                 "legacy-only in this slice, so configuration cannot arm the "
                 "candidate. SLA remains absent from customer portal/API "
-                "surfaces; two operational admin scores never coexist."
+                "surfaces; the shared operational cards are not SLA scores."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -3174,7 +3174,7 @@ DOMAIN = DomainSOT(
                         ),
                     ),
                     ConcernContract(
-                        name="staff Statistics latest-used service availability projection",
+                        name="customer Statistics latest-used service availability projection",
                         role=OwnerRole.RESOLVER,
                         input_names=(
                             "period-scoped lifecycle evidence",
@@ -3667,7 +3667,7 @@ DOMAIN = DomainSOT(
             notes=(
                 "Authoritative zero is a valid total. Customer clients do "
                 "not replace server totals with loaded-session pages or "
-                "retention-limited chart series. Operator-selected custom "
+                "retention-limited chart series. Customer-selected custom "
                 "date ranges are inclusive calendar-day windows; the Stats "
                 "Records total, download, upload, and daily average use the "
                 "complete filtered daily record set before pagination. The "
@@ -3675,8 +3675,8 @@ DOMAIN = DomainSOT(
                 "result rather than the visible page. Admin report usage "
                 "prefers RADIUS session bytes over imported daily bytes on "
                 "overlapping days, with a labeled bandwidth estimate for "
-                "days without either recorded source. The admin Statistics "
-                "adapter sends its selected period to customer.service_level's "
+                "days without either recorded source. Admin and portal Statistics "
+                "adapters send the selected period to customer.service_level's "
                 "typed operational availability read, which resolves its own "
                 "Africa/Lagos calendar window. Usage "
                 "summary retains its own window and does not interpret outage "
