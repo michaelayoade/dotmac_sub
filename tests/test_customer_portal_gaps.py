@@ -907,24 +907,40 @@ class TestCustomerUsageRoute:
     def test_usage_page_defaults_to_chart_and_includes_initial_bandwidth_stats(
         self,
     ) -> None:
+        from uuid import UUID
+
+        from app.services.customer_portal_flow_services import (
+            UsagePageResult,
+            UsagePeriod,
+            UsageSummaryProjection,
+        )
         from app.web.customer.routes import customer_usage
 
         request = MagicMock()
-        customer = {"subscriber_id": "sub-1", "account_id": "acct-1"}
+        customer_id = UUID("00000000-0000-0000-0000-000000000123")
+        customer = {"subscriber_id": str(customer_id)}
         subscription = SimpleNamespace(id="svc-123")
-        usage_page = {
-            "usage_records": [],
-            "chart_records": [],
-            "period": "current",
-            "page": 1,
-            "per_page": 25,
-            "total": 0,
-            "total_pages": 1,
-            "usage_summary": {},
-            "fup_status": None,
-            "usage_source": "none",
-            "has_subscription": True,
-        }
+        usage_page = UsagePageResult(
+            usage_records=(),
+            chart_records=(),
+            period=UsagePeriod.current,
+            page=1,
+            per_page=25,
+            total=0,
+            total_pages=1,
+            usage_summary=UsageSummaryProjection(
+                average_daily_usage_gb=0,
+                average_speed_mbps=0,
+                average_download_mbps=0,
+                average_upload_mbps=0,
+            ),
+            fup_status=None,
+            usage_source="postgres",
+            has_subscription=True,
+            period_total_gb=0,
+            filtered_totals=None,
+            date_range=None,
+        )
         template_response = MagicMock(name="template_response")
 
         with (
@@ -933,8 +949,15 @@ class TestCustomerUsageRoute:
                 return_value=customer,
             ),
             patch(
-                "app.web.customer.routes.customer_portal.get_usage_page",
+                "app.web.customer.routes.customer_portal.query_usage_page",
                 return_value=usage_page,
+            ),
+            patch(
+                "app.web.customer.routes.require_customer_subscriber_id",
+                return_value=str(customer_id),
+            ),
+            patch(
+                "app.services.customer_service_level.query_customer_statistics_availability",
             ),
             patch(
                 "app.web.customer.routes.customer_portal.get_usage_history",
@@ -958,6 +981,7 @@ class TestCustomerUsageRoute:
                 period="current",
                 page=1,
                 per_page=25,
+                view="chart",
                 db=MagicMock(),
             )
 
@@ -967,7 +991,7 @@ class TestCustomerUsageRoute:
         assert context["bandwidth_chart_initial_stats"] == {
             "current_rx_formatted": "9.41 Kbps"
         }
-        assert context["usage_chart_records"] == usage_page["chart_records"]
+        assert context["usage_chart_records"] == usage_page.chart_records
         assert context["usage_enable_records_chart"] is True
         assert context["usage_records_default_view"] == "chart"
         assert context["usage_records_chart_id"] == "portal-usage-records-chart"
