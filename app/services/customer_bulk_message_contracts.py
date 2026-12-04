@@ -18,6 +18,7 @@ class CustomerMessageFilters(BaseModel):
     pop_site_id: str = ""
     infrastructure_type: str = ""
     infrastructure_id: str = ""
+    region_id: str = ""
 
 
 class CustomerMessageSelection(BaseModel):

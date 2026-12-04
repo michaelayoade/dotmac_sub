@@ -1,6 +1,8 @@
 """Fast unit behavior; deployed-schema/concurrency evidence lives in integration."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -54,6 +56,29 @@ def _accept(db_session, monkeypatch, command):
     )
     db_session_adapter.release_read_transaction(db_session)
     return owner.accept(db=db_session, command=command)
+
+
+def test_empty_region_filter_preserves_existing_send_fingerprint():
+    spec = _command().spec
+    old_payload = spec.model_dump(mode="json")
+    old_payload["selection"]["filters"].pop("region_id")
+    old_fingerprint = sha256(
+        json.dumps(old_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    assert owner._spec_fingerprint(spec) == old_fingerprint
+    regional = spec.model_copy(
+        update={
+            "selection": spec.selection.model_copy(
+                update={
+                    "filters": spec.selection.filters.model_copy(
+                        update={"region_id": "unassigned"}
+                    )
+                }
+            )
+        }
+    )
+    assert owner._spec_fingerprint(regional) != old_fingerprint
 
 
 def test_replay_returns_receipt_without_revalidating_changed_live_facts(

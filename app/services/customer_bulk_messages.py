@@ -115,6 +115,20 @@ def _locked(db: Session, request_id: UUID) -> SystemJob | None:
     )
 
 
+def _spec_fingerprint(spec: BulkMessageSpec) -> str:
+    payload = spec.model_dump(mode="json")
+    selection = payload.get("selection")
+    if isinstance(selection, dict):
+        filters = selection.get("filters")
+        if isinstance(filters, dict) and filters.get("region_id") == "":
+            # Keep receipts accepted before region_id joined the typed contract
+            # replayable when the customer list has no region filter.
+            filters.pop("region_id")
+    return sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def accept(db: Session, *, command: AcceptBulkMessageCommand) -> BulkSendReceipt:
     def operation() -> BulkSendReceipt:
         if not command.spec.confirmed or command.spec.preview_only:
@@ -122,13 +136,7 @@ def accept(db: Session, *, command: AcceptBulkMessageCommand) -> BulkSendReceipt
                 "invalid_command", "Preview and confirm the message before sending."
             )
         # Replay is checked before re-evaluating current audience or template facts.
-        fingerprint = sha256(
-            json.dumps(
-                command.spec.model_dump(mode="json"),
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
+        fingerprint = _spec_fingerprint(command.spec)
         now = datetime.now(UTC)
         candidate = BulkSendReceipt(
             request_id=command.request_id,
