@@ -35,6 +35,7 @@ _ACTIVITY_ACTIONS = {
     "billing.service_extension_applied",
     "billing.service_extension_canceled",
     "billing.service_extension_reversed",
+    "billing.service_extension_time_credit_released",
     "billing.service_extension_apply_rejected",
 }
 
@@ -129,6 +130,7 @@ class ServiceExtensionCustomerItem:
 
 @dataclass(frozen=True, slots=True)
 class ServiceExtensionSubscriptionItem:
+    extension_entry_id: UUID | None
     subscriber_label: str
     login: str | None
     next_billing_at_display: str
@@ -173,6 +175,7 @@ class ServiceExtensionDetailProjection:
     can_apply: bool
     can_cancel: bool
     can_reverse: bool
+    can_review_reversed_credit: bool
     apply_idempotency_key: str
     cancel_idempotency_key: str
     reverse_idempotency_key: str
@@ -232,6 +235,48 @@ class ServiceExtensionReversalConfirmationProjection:
     preview: service_extensions_service.ServiceExtensionReversalPreview
 
 
+@dataclass(frozen=True, slots=True)
+class ServiceExtensionTimeCreditReviewProjection:
+    extension_id: UUID
+    extension_entry_id: UUID
+    customer_label: str
+    outage_window_display: str
+    previous_billing_display: str
+    resulting_billing_display: str
+    anchor_restored: bool
+    released: bool
+
+
+def build_service_extension_time_credit_review(
+    db: Session,
+    *,
+    extension_id: UUID,
+    extension_entry_id: UUID,
+) -> ServiceExtensionTimeCreditReviewProjection:
+    detail = service_extensions_service.reversed_time_credit_review_detail(
+        db,
+        extension_id=extension_id,
+        extension_entry_id=extension_entry_id,
+    )
+    return ServiceExtensionTimeCreditReviewProjection(
+        extension_id=detail.extension_id,
+        extension_entry_id=detail.extension_entry_id,
+        customer_label=detail.customer_label,
+        outage_window_display=(
+            f"{display_format.format_timestamp(detail.window_start, db)} — "
+            f"{display_format.format_timestamp(detail.window_end, db)}"
+        ),
+        previous_billing_display=display_format.format_timestamp(
+            detail.previous_billing_at, db
+        ),
+        resulting_billing_display=display_format.format_timestamp(
+            detail.resulting_billing_at, db
+        ),
+        anchor_restored=detail.anchor_restored,
+        released=detail.released,
+    )
+
+
 _STATUS_PRESENTATIONS = {
     ServiceExtensionStatus.pending: StatusPresentation(
         value=ServiceExtensionStatus.pending.value,
@@ -271,6 +316,7 @@ _ACTION_LABELS = {
     "billing.service_extension_applied": "Applied",
     "billing.service_extension_canceled": "Canceled",
     "billing.service_extension_reversed": "Reversed",
+    "billing.service_extension_time_credit_released": "Credit reviewed",
     "billing.service_extension_apply_rejected": "Apply blocked",
 }
 
@@ -279,6 +325,7 @@ _ACTION_TONES = {
     "billing.service_extension_applied": StatusTone.positive,
     "billing.service_extension_canceled": StatusTone.neutral,
     "billing.service_extension_reversed": StatusTone.negative,
+    "billing.service_extension_time_credit_released": StatusTone.positive,
     "billing.service_extension_apply_rejected": StatusTone.negative,
 }
 
@@ -404,6 +451,8 @@ def _activity_details(event: AuditEvent, extension: ServiceExtension) -> str:
             f"Grant invalidated; {restored} billing anchor(s) restored and "
             f"{preserved} preserved for safety."
         )
+    if event.action == "billing.service_extension_time_credit_released":
+        return "Staff confirmed the earlier outage time credit was removed."
     return "Pending extension canceled without changing subscription validity."
 
 
@@ -794,6 +843,7 @@ def build_service_extension_detail(
         ),
         sample_subscriptions=tuple(
             ServiceExtensionSubscriptionItem(
+                extension_entry_id=row.extension_entry_id,
                 subscriber_label=item.subscriber_label,
                 login=item.login,
                 next_billing_at_display=display_format.format_timestamp(
@@ -838,6 +888,9 @@ def build_service_extension_detail(
         can_apply=eligibility.can_apply and can_apply_or_cancel,
         can_cancel=eligibility.can_cancel and can_apply_or_cancel,
         can_reverse=eligibility.can_reverse and can_reverse,
+        can_review_reversed_credit=(
+            can_reverse and extension.status == ServiceExtensionStatus.reversed
+        ),
         apply_idempotency_key=(
             service_extensions_service.transition_idempotency_key(
                 extension.id,

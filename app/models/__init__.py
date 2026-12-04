@@ -1018,6 +1018,7 @@ from app.models.service_extension import (  # noqa: F401
     ServiceExtensionReversalEntry,
     ServiceExtensionScope,
     ServiceExtensionStatus,
+    ServiceExtensionTimeCreditRelease,
 )
 from app.models.service_period_purchase import (  # noqa: F401
     OutageCompensationDecision,

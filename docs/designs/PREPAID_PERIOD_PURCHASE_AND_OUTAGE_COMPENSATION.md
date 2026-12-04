@@ -168,6 +168,14 @@ require staff attestation, even after a later renewal. Existing service is not
 clawed back. History remains present after refunds and reversals; withdrawing a
 grant never automatically authorizes another award.
 
+A reversed bulk extension can release one original outage-clock claim only
+after a different authorized staff member reviews that customer's reversal
+outcome, records why the extra time was removed, and cites the reversal or a
+later adjustment. The append-only release leaves the original claim and
+reversal intact. Applied extensions, unreviewed reversals, pause grants, and
+outage awards still block overlapping time. A canceled pending extension
+creates no time claim.
+
 Legacy review uses the repair permission and source-fingerprint checks:
 
 ```
