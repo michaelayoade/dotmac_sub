@@ -2231,7 +2231,13 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             3,
             permission="billing:extension:reverse",
         ),
-        _action("verify-extension", "Verify extension history", 4),
+        _action(
+            "review-reversed-credit",
+            "Review reversed time credit",
+            4,
+            permission="billing:extension:reverse",
+        ),
+        _action("verify-extension", "Verify extension history", 5),
     ),
     "service-period-review": (
         _action("review-held-receipt", "Review held purchase money", 0, 1),

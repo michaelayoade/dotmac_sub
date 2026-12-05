@@ -3420,7 +3420,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/service_extensions.py:1070"
+        "app/services/service_extensions.py:1168"
       ]
     },
     {
@@ -5589,7 +5589,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/sot_registry/domains/financial_access/prepaid.py:654",
+        "app/services/sot_registry/domains/financial_access/prepaid.py:661",
         "app/services/subscription_billing_treatments.py:40"
       ]
     },
@@ -7965,7 +7965,7 @@
         "key": "inbox_widget_message_placeholder",
         "env_var": "INBOX_WIDGET_MESSAGE_PLACEHOLDER",
         "value_type": "string",
-        "default": "Type a message…",
+        "default": "Type a message\u2026",
         "label": "Public Inbox widget message placeholder",
         "owner_command_only": "True",
         "setting_domain_owner": "notifications_communications",
@@ -10915,7 +10915,7 @@
         "env_var": "NETWORK_COA_NEGATIVE_CACHE_TTL_MINUTES",
         "value_type": "integer",
         "default": "15",
-        "label": "CoA negative-cache TTL (min) — skip CoA on a NAS that timed out",
+        "label": "CoA negative-cache TTL (min) \u2014 skip CoA on a NAS that timed out",
         "min_value": "1",
         "max_value": "120",
         "setting_domain_owner": "network",
@@ -13567,7 +13567,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_large",
-        "label": "Outage Confirm Window — Large Impact (seconds)",
+        "label": "Outage Confirm Window \u2014 Large Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_LARGE",
         "value_type": "integer",
         "default": "0",
@@ -13592,7 +13592,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_med",
-        "label": "Outage Confirm Window — Medium Impact (seconds)",
+        "label": "Outage Confirm Window \u2014 Medium Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_MED",
         "value_type": "integer",
         "default": "360",
@@ -13617,7 +13617,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_small",
-        "label": "Outage Confirm Window — Small Impact (seconds)",
+        "label": "Outage Confirm Window \u2014 Small Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_SMALL",
         "value_type": "integer",
         "default": "600",
@@ -13642,7 +13642,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_threshold_large",
-        "label": "Outage Confirm — Large-Impact Threshold (affected)",
+        "label": "Outage Confirm \u2014 Large-Impact Threshold (affected)",
         "env_var": "OUTAGE_CONFIRM_THRESHOLD_LARGE",
         "value_type": "integer",
         "default": "20",
@@ -13667,7 +13667,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_threshold_med",
-        "label": "Outage Confirm — Medium-Impact Threshold (affected)",
+        "label": "Outage Confirm \u2014 Medium-Impact Threshold (affected)",
         "env_var": "OUTAGE_CONFIRM_THRESHOLD_MED",
         "value_type": "integer",
         "default": "5",
@@ -13891,7 +13891,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_resolve_seconds",
-        "label": "Outage Resolve Window — Sustained Recovery (seconds)",
+        "label": "Outage Resolve Window \u2014 Sustained Recovery (seconds)",
         "env_var": "OUTAGE_RESOLVE_SECONDS",
         "value_type": "integer",
         "default": "300",
@@ -16842,7 +16842,7 @@
         "env_var": "SELFSERVE_QUOTE_BASE_FEE",
         "value_type": "string",
         "default": "50000.00",
-        "label": "Base installation fee (NGN) — fallback when no base offer is set",
+        "label": "Base installation fee (NGN) \u2014 fallback when no base offer is set",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -16866,7 +16866,7 @@
         "env_var": "SELFSERVE_QUOTE_BASE_OFFER_ID",
         "value_type": "string",
         "default": "None",
-        "label": "Base install catalog offer id — its price is the base fee",
+        "label": "Base install catalog offer id \u2014 its price is the base fee",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -16940,7 +16940,7 @@
         "env_var": "SELFSERVE_QUOTE_DISTANCE_OFFER_ID",
         "value_type": "string",
         "default": "None",
-        "label": "Per-km drop catalog offer id — its price is the per-km surcharge",
+        "label": "Per-km drop catalog offer id \u2014 its price is the per-km surcharge",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -17014,7 +17014,7 @@
         "env_var": "SELFSERVE_QUOTE_FEE_PER_KM",
         "value_type": "string",
         "default": "25000.00",
-        "label": "Distance surcharge per km beyond free radius (NGN) — PLACEHOLDER",
+        "label": "Distance surcharge per km beyond free radius (NGN) \u2014 PLACEHOLDER",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -20704,7 +20704,7 @@
         "env_var": "USAGE_FUP_SUBMONTHLY_RULES_ENABLED",
         "value_type": "boolean",
         "default": "False",
-        "label": "Allow daily/weekly FUP rules (sub-monthly usage is samples-derived, not billing-grade — enable only after validating the metrics source)",
+        "label": "Allow daily/weekly FUP rules (sub-monthly usage is samples-derived, not billing-grade \u2014 enable only after validating the metrics source)",
         "setting_domain_owner": "subscriber_sessions",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "Specialised surface, bootstrap, or retired control; see source"

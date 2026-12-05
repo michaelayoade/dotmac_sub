@@ -773,9 +773,12 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
         )
     )
     assert old_entry is not None
-    _reverse(db_session, old.id)
+    old_id = old.id
+    old_entry_id = old_entry.id
+    subscription_id = subscription.id
+    _reverse(db_session, old_id)
     assert resolve_compensated_service_time(
-        db_session, TimeCreditQuery(subscription.id)
+        db_session, TimeCreditQuery(subscription_id)
     ).credited
     replacement = _create(
         db_session,
@@ -785,8 +788,9 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
         days=2,
         scope_type=ServiceExtensionScope.network,
     )
+    replacement_id = replacement.id
     with pytest.raises(ServiceExtensionError, match="previous or unresolved"):
-        _apply(db_session, replacement.id)
+        _apply(db_session, replacement_id)
 
     def release(actor_id: str, key: str):
         if db_session.in_transaction():
@@ -800,9 +804,9 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
                     idempotency_key=key,
                     reason="Verified the first grant was removed",
                 ),
-                extension_id=old.id,
-                extension_entry_id=old_entry.id,
-                supporting_ref=f"reversal:{old.id}",
+                extension_id=old_id,
+                extension_entry_id=old_entry_id,
+                supporting_ref=f"reversal:{old_id}",
             ),
         )
 
@@ -815,15 +819,15 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
     assert (
         db_session.scalar(
             select(ServiceExtensionTimeCreditRelease).where(
-                ServiceExtensionTimeCreditRelease.extension_entry_id == old_entry.id
+                ServiceExtensionTimeCreditRelease.extension_entry_id == old_entry_id
             )
         )
         is not None
     )
     assert not resolve_compensated_service_time(
-        db_session, TimeCreditQuery(subscription.id)
+        db_session, TimeCreditQuery(subscription_id)
     ).credited
-    assert _apply(db_session, replacement.id).affected_count == 1
+    assert _apply(db_session, replacement_id).affected_count == 1
 
 
 def test_reverse_is_idempotent_and_rejects_changed_confirmation(
