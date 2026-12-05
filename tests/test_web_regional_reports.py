@@ -7,6 +7,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.models.catalog import NasDevice, Subscription, SubscriptionStatus
+from app.models.customer_region import CustomerRegion
+from app.models.subscriber import UserType
 from app.services.web_reports import (
     PopSiteRegionalReportData,
     PopSiteRegionalRow,
@@ -19,6 +22,8 @@ from app.services.web_reports import (
     _regional_report_window,
     build_pop_site_regional_report_csv,
     build_regional_report_csv,
+    get_pop_site_regional_report_data,
+    get_regional_report_data,
 )
 from app.web.admin.reports import _regional_report_query
 
@@ -206,3 +211,53 @@ def test_pop_site_report_template_shows_totals_and_keeps_view_in_filters():
     assert "row.suspended_customers" in template
     assert "px-3 py-2 text-sm" in template
     assert "NGN collections" not in template
+
+
+def test_regional_reports_count_services_by_their_own_nas_links(
+    db_session, pop_site, subscriber, catalog_offer
+):
+    subscriber.user_type = UserType.customer
+    mapped_nas = NasDevice(
+        name=f"Mapped report NAS {uuid4().hex}",
+        pop_site_id=pop_site.id,
+        is_active=True,
+    )
+    unmapped_nas = NasDevice(
+        name=f"Unmapped report NAS {uuid4().hex}",
+        pop_site_id=pop_site.id,
+        is_active=True,
+    )
+    region = CustomerRegion(
+        name=f"Report region {uuid4().hex}", nas_devices=[mapped_nas]
+    )
+    db_session.add_all([mapped_nas, unmapped_nas, region])
+    db_session.commit()
+    db_session.add_all(
+        [
+            Subscription(
+                subscriber_id=subscriber.id,
+                offer_id=catalog_offer.id,
+                provisioning_nas_device_id=nas.id,
+                status=SubscriptionStatus.active,
+            )
+            for nas in (mapped_nas, unmapped_nas)
+        ]
+    )
+    db_session.commit()
+
+    query = RegionalReportQuery(
+        date_from=date(2026, 6, 1), date_to=date(2026, 6, 30), region_id=None
+    )
+    customer_report = get_regional_report_data(db_session, query=query)
+    by_name = {row.name: row for row in customer_report.rows}
+    assert customer_report.total_active_services == 2
+    assert by_name[region.name].active_services == 1
+    assert by_name["Unassigned"].active_services == 1
+
+    pop_report = get_pop_site_regional_report_data(db_session, query=query)
+    pop_by_name = {row.name: row for row in pop_report.rows}
+    assert pop_by_name[region.name].pop_site_count == 1
+    assert pop_by_name[region.name].nas_count == 1
+    assert pop_by_name[region.name].active_customers == 1
+    assert pop_by_name["Unassigned"].nas_count == 1
+    assert pop_by_name["Unassigned"].active_customers == 1

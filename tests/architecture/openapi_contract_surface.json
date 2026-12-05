@@ -9675,6 +9675,7 @@
    "params": [
     "header:authorization",
     "header:x-api-key",
+    "query:include_inactive",
     "query:limit",
     "query:q!"
    ],
@@ -20959,7 +20960,7 @@
   "NasDeviceCreate": "7840f0578938",
   "NasDeviceRead": "ae380343f1ac",
   "NasDeviceStatus": "d3bf110ac436",
-  "NasDeviceUpdate": "bcbc5d25f748",
+  "NasDeviceUpdate": "7bf2230cabad",
   "NasVendor": "683b74e819e3",
   "NetworkDeviceCreate": "96c80059cedc",
   "NetworkDeviceRead": "cf103ab2244a",

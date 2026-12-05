@@ -296,7 +296,7 @@
             {% if nas_error %}<p role="alert" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/30">{{ nas_error }}</p>{% endif %}
             <div>
                 <label for="nas-search" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Search NAS devices</label>
-                <div class="relative mt-1" data-typeahead-url="/api/v1/search/nas-devices" data-typeahead-min="2" data-typeahead-limit="20" data-typeahead-label="NAS devices" id="pop-site-nas-typeahead">
+                <div class="relative mt-1" data-typeahead-url="/api/v1/search/nas-devices?include_inactive=true" data-typeahead-min="2" data-typeahead-limit="20" data-typeahead-label="NAS devices" id="pop-site-nas-typeahead">
                     <input id="nas-search" type="search" data-typeahead-input autocomplete="off" placeholder="Search by name or IP address" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     <input type="hidden" data-typeahead-hidden>
                     <div data-typeahead-results></div>

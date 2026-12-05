@@ -11,7 +11,7 @@ from typing import cast
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from starlette.datastructures import FormData
 from starlette.requests import Request
 
@@ -22,7 +22,6 @@ from app.models.stored_file import StoredFile
 from app.models.subscriber import Reseller, Subscriber, SubscriberCategory
 from app.models.wireless_mast import WirelessMast
 from app.schemas.wireless_mast import WirelessMastCreate
-from app.services import nas as nas_service
 from app.services import pop_site_nas_links
 from app.services import wireless_mast as wireless_mast_service
 from app.services.audit_helpers import diff_dicts, log_audit_event, model_to_dict
@@ -663,7 +662,13 @@ def list_page_data(
 
 
 def detail_page_data(
-    db: Session, pop_site_id: str, *, nas_page: int = 1, nas_per_page: int = 5
+    db: Session,
+    pop_site_id: str,
+    *,
+    nas_page: int = 1,
+    nas_per_page: int = 5,
+    nas_search: str = "",
+    tab: str = "information",
 ) -> dict[str, object] | None:
     """Return POP site detail payload."""
     pop_site = get_pop_site(db, pop_site_id)
@@ -675,25 +680,43 @@ def detail_page_data(
         .order_by(NetworkDevice.name)
     ).all()
     nas_page_data = pop_site_nas_links.page_linked_nas_devices(
-        db, site_id=pop_site.id, page=nas_page, per_page=nas_per_page
+        db,
+        query=pop_site_nas_links.PopSiteNasListQuery(
+            site_id=pop_site.id,
+            page=nas_page,
+            per_page=nas_per_page,
+            search=nas_search,
+        ),
     )
-    active_nas_devices = db.scalars(
-        select(NasDevice)
-        .where(NasDevice.pop_site_id == pop_site.id)
-        .where(NasDevice.is_active.is_(True))
-        .order_by(NasDevice.name)
-    ).all()
+    active_nas_devices = (
+        db.scalars(
+            select(NasDevice)
+            .options(selectinload(NasDevice.network_device))
+            .where(NasDevice.pop_site_id == pop_site.id)
+            .where(NasDevice.is_active.is_(True))
+            .order_by(NasDevice.name)
+        ).all()
+        if tab == "hardware"
+        else ()
+    )
     masts = db.scalars(
         select(WirelessMast)
         .where(WirelessMast.pop_site_id == pop_site.id)
         .order_by(WirelessMast.name)
     ).all()
-    subscriptions = db.scalars(
-        select(Subscription)
-        .join(NasDevice, Subscription.provisioning_nas_device_id == NasDevice.id)
-        .where(NasDevice.pop_site_id == pop_site.id)
-        .order_by(Subscription.updated_at.desc())
-    ).all()
+    subscriptions = (
+        db.scalars(
+            select(Subscription)
+            .join(NasDevice, Subscription.provisioning_nas_device_id == NasDevice.id)
+            .where(NasDevice.pop_site_id == pop_site.id)
+            .order_by(Subscription.updated_at.desc())
+        ).all()
+        if tab in ("customer-services", "map")
+        else ()
+    )
+    service_impact_count = pop_site_nas_links.count_linked_services(
+        db, site_id=pop_site.id
+    )
 
     hardware_devices: list[dict[str, object]] = []
     for device in devices:
@@ -705,14 +728,28 @@ def detail_page_data(
                 "role": device.role.value.title() if device.role else "-",
                 "ip": device.mgmt_ip or device.hostname or "-",
                 "status": device.status.value.title() if device.status else "Unknown",
-                "ping_status": "OK" if device.last_ping_ok else "Timeout",
+                "ping_status": (
+                    "Not checked"
+                    if device.last_ping_at is None or device.last_ping_ok is None
+                    else "OK"
+                    if device.last_ping_ok
+                    else "Timeout"
+                ),
                 "snmp_status": "OK" if device.last_snmp_ok else "Unknown",
                 "detail_url": f"/admin/network/core-devices/{device.id}",
             }
         )
     for nas in active_nas_devices:
-        ping = nas_service.get_ping_status(nas.ip_address or nas.management_ip)
-        ping_ok = ping.get("state") == "reachable"
+        monitor = nas.network_device
+        ping_status = (
+            "Not checked"
+            if monitor is None
+            or monitor.last_ping_at is None
+            or monitor.last_ping_ok is None
+            else "OK"
+            if monitor.last_ping_ok
+            else "Timeout"
+        )
         hardware_devices.append(
             {
                 "id": str(nas.id),
@@ -721,7 +758,7 @@ def detail_page_data(
                 "role": "NAS",
                 "ip": nas.ip_address or nas.management_ip or "-",
                 "status": nas.status.value.title() if nas.status else "Unknown",
-                "ping_status": "OK" if ping_ok else "Timeout",
+                "ping_status": ping_status,
                 "snmp_status": "Configured" if nas.snmp_community else "Unknown",
                 "detail_url": f"/admin/network/nas/devices/{nas.id}",
             }
@@ -838,7 +875,7 @@ def detail_page_data(
         "hardware_devices": hardware_devices,
         "masts": masts,
         "customer_services": customer_services,
-        "service_impact_count": len(customer_services),
+        "service_impact_count": service_impact_count,
         "map_markers": map_markers,
         "photo_files": photo_files,
         "documents": documents,

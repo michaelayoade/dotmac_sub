@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, or_
@@ -10,6 +11,7 @@ from app.models.network_monitoring import NetworkDevice, PopSite
 from app.models.organization import Organization, OrganizationAccountType
 from app.models.party import Party, PartyContactPoint, PartyContactPointType
 from app.models.subscriber import Reseller, Subscriber, SubscriberCategory, UserType
+from app.schemas.common import ListResponse
 from app.schemas.typeahead import TypeaheadItem
 from app.services import service_address as service_address_service
 from app.services.response import list_response
@@ -374,13 +376,22 @@ def parties_response(db: Session, query: str, limit: int) -> dict:
     return list_response(parties(db, query, limit), limit, 0)
 
 
-def nas_devices(db: Session, query: str, limit: int) -> list[dict]:
+@dataclass(frozen=True, slots=True)
+class NasDeviceSearchQuery:
+    text: str
+    limit: int
+    include_inactive: bool = False
+
+
+def nas_devices(
+    db: Session, *, query: NasDeviceSearchQuery
+) -> tuple[TypeaheadItem, ...]:
     """Search NAS devices by name or IP."""
-    term = (query or "").strip()
+    term = query.text.strip()
     if not term:
-        return []
+        return ()
     like_term = f"%{term}%"
-    results = (
+    devices_query = (
         db.query(NasDevice)
         .outerjoin(NetworkDevice, NasDevice.network_device_id == NetworkDevice.id)
         .filter(
@@ -395,11 +406,13 @@ def nas_devices(db: Session, query: str, limit: int) -> list[dict]:
                 NetworkDevice.mgmt_ip.ilike(like_term),
             )
         )
-        .filter(NasDevice.is_active.is_(True))
-        .limit(limit)
-        .all()
     )
-    items = []
+    if not query.include_inactive:
+        devices_query = devices_query.filter(NasDevice.is_active.is_(True))
+    results = (
+        devices_query.order_by(NasDevice.name, NasDevice.id).limit(query.limit).all()
+    )
+    items: list[TypeaheadItem] = []
     for device in results:
         label = device.name
         if device.management_ip:
@@ -408,12 +421,17 @@ def nas_devices(db: Session, query: str, limit: int) -> list[dict]:
             label = f"{label} ({device.ip_address})"
         elif device.network_device and device.network_device.mgmt_ip:
             label = f"{label} ({device.network_device.mgmt_ip})"
-        items.append({"id": device.id, "label": label})
-    return items
+        items.append(TypeaheadItem(id=device.id, label=label))
+    return tuple(items)
 
 
-def nas_devices_response(db: Session, query: str, limit: int) -> dict:
-    return list_response(nas_devices(db, query, limit), limit, 0)
+def nas_devices_response(
+    db: Session, *, query: NasDeviceSearchQuery
+) -> ListResponse[TypeaheadItem]:
+    items = list(nas_devices(db, query=query))
+    return ListResponse[TypeaheadItem](
+        items=items, count=len(items), limit=query.limit, offset=0
+    )
 
 
 def network_devices(db: Session, query: str, limit: int) -> list[dict]:

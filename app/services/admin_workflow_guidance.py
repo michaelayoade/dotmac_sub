@@ -1427,11 +1427,11 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
     _guide(
         "customer-regions",
         "GIS / Map",
-        "Configure customer regions",
+        "Configure regions",
         "GIS and network administrators",
         "Link NAS devices to named regions so subscription NAS assignments determine customer membership.",
         ("/admin/customer-regions",),
-        "Open Customer Regions from the Settings Hub and review active and disabled regions.",
+        "Open Region Configuration from the Settings Hub and review active and disabled regions.",
         "Create or edit a region, search for NAS devices, add each required device, and remove incorrect devices before saving.",
         "Check the resulting customer list and regional report. A customer with subscriptions on NAS devices in two regions appears in both.",
         "Disable a region when it should stop assigning customers while retaining its configuration for review.",

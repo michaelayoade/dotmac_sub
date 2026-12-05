@@ -274,7 +274,9 @@ def build_nas_device_payload(
         management_port = cast(int | None, form.get("ssh_port"))
         description = cast(str | None, form.get("description") or None)
         pop_site_id = (
-            UUID(str(form["pop_site_id"])) if form.get("pop_site_id") else None
+            UUID(str(form["pop_site_id"]))
+            if not for_update and form.get("pop_site_id")
+            else None
         )
         rack_position = cast(str | None, form.get("location") or None)
         status = NasDeviceStatus(str(form.get("status")))
@@ -318,7 +320,6 @@ def build_nas_device_payload(
                 "management_port": management_port,
                 "nas_ip": nas_ip or None,
                 "description": description,
-                "pop_site_id": pop_site_id,
                 "rack_position": rack_position,
                 "status": status,
                 "supported_connection_types": supported_types,
