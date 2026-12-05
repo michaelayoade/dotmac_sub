@@ -407,8 +407,20 @@ class CustomerStatisticsAvailabilityQuery:
     start_date: date | None = None
     end_date: date | None = None
     evaluated_at: datetime | None = None
+    usage_start_at: datetime | None = None
+    usage_end_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        if (self.usage_start_at is None) != (self.usage_end_at is None):
+            raise ValueError("Usage availability requires both calculation bounds")
+        if self.usage_start_at is not None and self.usage_end_at is not None:
+            if (
+                self.usage_start_at.utcoffset() is None
+                or self.usage_end_at.utcoffset() is None
+            ):
+                raise ValueError("Usage calculation bounds must be timezone-aware")
+            if self.usage_start_at > self.usage_end_at:
+                raise ValueError("Usage calculation start must not follow its end")
         if self.period is StatisticsPeriod.custom:
             if self.start_date is None or self.end_date is None:
                 raise ValueError("Custom availability requires both dates")
@@ -438,10 +450,11 @@ class CustomerStatisticsAvailability:
     period_end: datetime
     services: tuple[SubscriptionStatisticsAvailability, ...]
     selection_reason: AvailabilitySelectionReason | None = None
+    calendar_timezone: str = SLA_CALENDAR_TIMEZONE
 
     @property
     def period_label(self) -> str:
-        zone = ZoneInfo(SLA_CALENDAR_TIMEZONE)
+        zone = ZoneInfo(self.calendar_timezone)
         start = self.period_start.astimezone(zone).strftime("%d %b %Y")
         last_day = (self.period_end - timedelta(microseconds=1)).astimezone(zone)
         return f"{start} to {last_day:%d %b %Y}"
@@ -450,7 +463,17 @@ class CustomerStatisticsAvailability:
 def statistics_period_bounds(
     query: CustomerStatisticsAvailabilityQuery,
 ) -> tuple[datetime, datetime]:
-    """Africa/Lagos calendar periods, represented as half-open UTC spans."""
+    """Reuse resolved usage bounds, or resolve standalone Lagos calendar periods.
+
+    Usage's end instant is inclusive. Convert it once to the interval engine's
+    exclusive end without reinterpreting the dates or clamping the usage period.
+    """
+
+    if query.usage_start_at is not None and query.usage_end_at is not None:
+        return (
+            query.usage_start_at.astimezone(UTC),
+            query.usage_end_at.astimezone(UTC) + timedelta(microseconds=1),
+        )
 
     now = _utc(query.evaluated_at or datetime.now(UTC)) or datetime.now(UTC)
     zone = ZoneInfo(SLA_CALENDAR_TIMEZONE)
@@ -488,12 +511,16 @@ def query_customer_statistics_availability(
 
     now = _utc(query.evaluated_at or datetime.now(UTC)) or datetime.now(UTC)
     start, end = statistics_period_bounds(query)
+    calendar_timezone = (
+        "UTC" if query.usage_start_at is not None else SLA_CALENDAR_TIMEZONE
+    )
     if start >= now:
         return CustomerStatisticsAvailability(
             period_start=start,
             period_end=end,
             services=(),
             selection_reason=AvailabilitySelectionReason.no_confirmed_activity,
+            calendar_timezone=calendar_timezone,
         )
     subscriptions = (
         db.query(Subscription)
@@ -611,6 +638,7 @@ def query_customer_statistics_availability(
     return CustomerStatisticsAvailability(
         period_start=start,
         period_end=end,
+        calendar_timezone=calendar_timezone,
         services=(selected[1],) if selected is not None else (),
         selection_reason=(
             None

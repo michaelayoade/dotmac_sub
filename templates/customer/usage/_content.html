@@ -38,6 +38,9 @@
     {% set usage_period_inactive_class = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300' %}
     {% set usage_panel_class = 'overflow-hidden rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800' %}
     {% set usage_card_class = 'group relative overflow-hidden rounded-2xl border border-slate-200/60 bg-white p-6 shadow-sm transition-all duration-300 hover:shadow-md dark:border-slate-700/60 dark:bg-slate-800' %}
+    {% set usage_filter_class = 'border-b border-slate-200/60 bg-slate-50/60 px-4 py-4 dark:border-slate-700/60 dark:bg-slate-900/20 sm:px-6' %}
+    {% set usage_date_input_class = 'mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 shadow-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white' %}
+    {% set usage_stats_card_class = 'rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800' %}
     {% set usage_table_header_bg = 'bg-slate-50/80 dark:bg-slate-800/50' %}
     {% set usage_row_hover = 'hover:bg-amber-50/50 dark:hover:bg-amber-900/10' %}
     {% set usage_empty_state_bg = 'bg-gradient-to-br from-amber-100 to-amber-50 dark:from-amber-900/30 dark:to-amber-800/20' %}
@@ -49,6 +52,9 @@
     {% set usage_period_inactive_class = 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50 hover:border-stone-400 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-300' %}
     {% set usage_panel_class = 'overflow-hidden rounded-2xl border border-stone-200/60 bg-white/80 shadow-premium backdrop-blur-sm dark:border-stone-700/60 dark:bg-stone-800/80' %}
     {% set usage_card_class = 'group relative overflow-hidden rounded-2xl border border-stone-200/60 bg-white/80 p-6 shadow-premium backdrop-blur-sm transition-all duration-300 hover:shadow-lg dark:border-stone-700/60 dark:bg-stone-800/80' %}
+    {% set usage_filter_class = 'border-b border-stone-300 bg-stone-50/60 px-4 py-4 dark:border-stone-600 dark:bg-stone-700/20 sm:px-6' %}
+    {% set usage_date_input_class = 'mt-1 h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm font-normal text-stone-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:border-stone-600 dark:bg-stone-700 dark:text-white dark:focus:border-brand-400' %}
+    {% set usage_stats_card_class = 'rounded-xl border border-stone-300 bg-stone-50 px-4 py-3 dark:border-stone-600 dark:bg-stone-700/30' %}
     {% set usage_table_header_bg = 'bg-stone-50/80 dark:bg-stone-800/50' %}
     {% set usage_row_hover = 'hover:bg-brand-50/50 dark:hover:bg-brand-900/10' %}
     {% set usage_empty_state_bg = 'bg-gradient-to-br from-brand-100 to-brand-50 dark:from-brand-900/30 dark:to-brand-800/20' %}
@@ -331,7 +337,7 @@
             </div>
         </div>
         {% if usage_filter_enabled %}
-        <form action="{{ usage_navigation_base_url }}{{ usage_anchor }}" method="get" class="border-b border-slate-200/60 bg-slate-50/60 px-4 py-4 dark:border-slate-700/60 dark:bg-slate-900/20 sm:px-6">
+        <form action="{{ usage_navigation_base_url }}{{ usage_anchor }}" method="get" class="{{ usage_filter_class }}">
             <input type="hidden" name="{{ usage_period_query_key }}" value="custom">
             <input type="hidden" name="{{ usage_page_query_key }}" value="1">
             <input type="hidden" name="{{ usage_per_page_query_key }}" value="{{ per_page }}">
@@ -342,13 +348,13 @@
                         Start date
                         <input type="date" name="{{ usage_start_date_query_key }}" value="{{ usage_start_date }}" required
                                max="{{ usage_end_date or '' }}"
-                               class="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 shadow-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                               class="{{ usage_date_input_class }}">
                     </label>
                     <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200">
                         End date
                         <input type="date" name="{{ usage_end_date_query_key }}" value="{{ usage_end_date }}" required
                                min="{{ usage_start_date or '' }}"
-                               class="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 shadow-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                               class="{{ usage_date_input_class }}">
                     </label>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -378,32 +384,32 @@
                 <div>
                     <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Service availability</h2>
                     {% if availability_stats %}
-                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ availability_stats.period_label }} (Africa/Lagos)</p>
+                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ availability_stats.period_label }} ({{ availability_stats.calendar_timezone }})</p>
                     {% endif %}
                 </div>
             </div>
             <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Customer statistics and service availability">
                 {% if filtered_totals %}
-                <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="{{ usage_stats_card_class }}">
                     <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Usage</p>
                     <p class="mt-1 text-xl font-bold text-slate-900 dark:text-white">{{ "{:.2f}".format(filtered_totals.total_gb) }} <span class="text-sm font-medium text-slate-500 dark:text-slate-400">GB</span></p>
                 </div>
-                <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="{{ usage_stats_card_class }}">
                     <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Download</p>
                     <p class="mt-1 text-xl font-bold text-slate-900 dark:text-white">{{ "{:.2f}".format(filtered_totals.download_gb) }} <span class="text-sm font-medium text-slate-500 dark:text-slate-400">GB</span></p>
                 </div>
-                <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="{{ usage_stats_card_class }}">
                     <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Upload</p>
                     <p class="mt-1 text-xl font-bold text-slate-900 dark:text-white">{{ "{:.2f}".format(filtered_totals.upload_gb) }} <span class="text-sm font-medium text-slate-500 dark:text-slate-400">GB</span></p>
                 </div>
-                <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="{{ usage_stats_card_class }}">
                     <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Daily average</p>
                     <p class="mt-1 text-xl font-bold text-slate-900 dark:text-white">{{ "{:.2f}".format(filtered_totals.daily_average_gb) }} <span class="text-sm font-medium text-slate-500 dark:text-slate-400">GB/day</span></p>
                 </div>
                 {% else %}
                 <p class="col-span-full text-sm text-slate-600 dark:text-slate-300">{% if has_subscription %}Usage summary is unavailable for this customer.{% else %}No subscription usage to summarize.{% endif %}</p>
                 {% endif %}
-                <div class="relative rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="relative {{ usage_stats_card_class }}">
                     <div class="flex items-start justify-between gap-2">
                         <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Uptime</p>
                         {% if usage_theme == 'admin' %}
@@ -411,7 +417,7 @@
                             <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-amber-400 text-xs font-bold text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-amber-300" aria-label="How uptime was calculated">!</button>
                             <div :style="open ? 'display: block' : ''" class="absolute right-0 top-7 z-50 hidden w-80 max-w-[80vw] rounded-xl border border-slate-300 bg-white p-4 text-xs font-normal text-slate-700 shadow-xl group-hover:block group-focus-within:block dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200">
                                 <p class="font-semibold">How uptime was calculated</p>
-                                {% if availability_stats %}<p class="mt-1">Availability period: {{ availability_stats.period_label }} (Africa/Lagos).</p>{% endif %}
+                                {% if availability_stats %}<p class="mt-1">Availability period: {{ availability_stats.period_label }} ({{ availability_stats.calendar_timezone }}).</p>{% endif %}
                                 <p class="mt-2">Only the selected service's proven active time within the displayed dates is measured.</p>
                                 <p class="mt-2">Lower estimate is the connections from RADIUS minus overlap from Dotmac_sub monitoring record.</p>
                                 <p class="mt-2">Upper estimate is the service’s total eligible time minus confirmed outage time (overlap included)</p>
@@ -444,7 +450,7 @@
                         {% endfor %}
                     {% else %}<p class="mt-1 text-xl font-bold text-slate-900 dark:text-white">—</p>{% endif %}
                 </div>
-                <div class="relative rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
+                <div class="relative {{ usage_stats_card_class }}">
                     <div class="flex items-start justify-between gap-2">
                         <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Downtime</p>
                         {% if usage_theme == 'admin' %}
@@ -452,7 +458,7 @@
                             <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-amber-400 text-xs font-bold text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-amber-300" aria-label="How downtime was calculated">!</button>
                             <div :style="open ? 'display: block' : ''" class="absolute right-0 top-7 z-50 hidden w-80 max-w-[80vw] rounded-xl border border-slate-300 bg-white p-4 text-xs font-normal text-slate-700 shadow-xl group-hover:block group-focus-within:block dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200">
                                 <p class="font-semibold">How downtime was calculated</p>
-                                {% if availability_stats %}<p class="mt-1">Availability period: {{ availability_stats.period_label }} (Africa/Lagos).</p>{% endif %}
+                                {% if availability_stats %}<p class="mt-1">Availability period: {{ availability_stats.period_label }} ({{ availability_stats.calendar_timezone }}).</p>{% endif %}
                                 <p class="mt-2">Only exact, confirmed provider outages linked to this service count, within active service time. Overlapping outages count once. An unconfirmed complaint, device power-off or unexplained disconnect does not add provider downtime.</p>
                                 {% for service in (availability_stats.services if availability_stats else []) %}
                                 <div class="mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">

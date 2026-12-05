@@ -20,8 +20,10 @@
                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">
                         <span class="h-1 w-1 rounded-full bg-emerald-500"></span>Up
                     </span>
-                    {% else %}
+                    {% elif status == 'Down' or status == 'down' %}
                     <span class="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-400">Down</span>
+                    {% else %}
+                    <span class="inline-flex items-center rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-700 dark:text-slate-400">Unknown</span>
                     {% endif %}
                 {% else %}
                 <span class="inline-flex items-center rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-700 dark:text-slate-400">Off</span>
