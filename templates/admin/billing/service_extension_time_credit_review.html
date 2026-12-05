@@ -1,0 +1,56 @@
+{% extends "layouts/admin.html" %}
+{% from "components/ui/macros.html" import page_header, card %}
+
+{% block title %}Review Reversed Extension Credit - Admin{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call(content) page_header(
+        title="Review reversed extension credit",
+        subtitle=review.customer_label,
+        breadcrumbs=[
+            {"label": "Billing", "href": "/admin/billing"},
+            {"label": "Service Extensions", "href": "/admin/billing/service-extensions"},
+            {"label": "Extension", "href": "/admin/billing/service-extensions/" ~ review.extension_id},
+            {"label": "Credit review"}
+        ]
+    ) %}{% endcall %}
+
+    {% call card("What happened", color="amber") %}
+    <dl class="grid gap-4 text-sm sm:grid-cols-2">
+        <div><dt class="text-slate-500 dark:text-slate-400">Customer</dt><dd class="font-medium text-slate-900 dark:text-white">{{ review.customer_label }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Outage period</dt><dd class="text-slate-900 dark:text-white">{{ review.outage_window_display }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Billing date at reversal</dt><dd class="text-slate-900 dark:text-white">{{ review.previous_billing_display }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Billing date after reversal</dt><dd class="text-slate-900 dark:text-white">{{ review.resulting_billing_display }}</dd></div>
+    </dl>
+    {% if review.anchor_restored %}
+    <p class="mt-4 text-sm text-emerald-700 dark:text-emerald-300">The reversal restored the earlier billing date. Confirm that the customer did not keep the extra service time before releasing this outage period.</p>
+    {% else %}
+    <p class="mt-4 text-sm text-amber-700 dark:text-amber-300">The reversal left the billing date in place. Release this outage period only if a separate adjustment removed the extra time; enter that adjustment's record reference below.</p>
+    {% endif %}
+    {% endcall %}
+
+    {% if review.released %}
+    {% call card("Review complete", color="green") %}
+    <p class="text-sm text-slate-700 dark:text-slate-300">Another authorized staff member confirmed that the earlier time credit was removed. A new extension can be considered for this outage period, subject to other compensation checks.</p>
+    {% endcall %}
+    {% else %}
+    {% call card("Confirm time was removed", color="amber") %}
+    <p class="mb-4 text-sm text-slate-700 dark:text-slate-300">You must be different from the staff member who reversed this extension. This decision is recorded and cannot be undone through this page.</p>
+    <form method="post" action="/admin/billing/service-extensions/{{ review.extension_id }}/time-credit-review/{{ review.extension_entry_id }}" class="space-y-4">
+        {% include "components/forms/csrf_input.html" %}
+        <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+        <div>
+            <label for="supporting-ref" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Supporting record reference</label>
+            <input id="supporting-ref" name="supporting_ref" required maxlength="200" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="Reversal or adjustment record ID">
+        </div>
+        <div>
+            <label for="review-reason" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Why the extra time was removed</label>
+            <textarea id="review-reason" name="reason" required minlength="10" maxlength="2000" rows="3" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></textarea>
+        </div>
+        <button type="submit" class="rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700" onclick="return confirm('Confirm that this customer no longer has the previous time credit?')">Confirm credit removed</button>
+    </form>
+    {% endcall %}
+    {% endif %}
+</div>
+{% endblock %}

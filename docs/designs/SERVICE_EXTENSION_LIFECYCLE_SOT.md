@@ -8,7 +8,7 @@ Status: active
 aggregate, immutable `ServiceExtensionEntry` evidence, linked immutable
 `ServiceExtensionReversal`/per-subscription outcome evidence, and the
 billing-anchor changes caused by an applied extension. Its public create,
-apply, cancel, and reverse
+apply, cancel, reverse, and reviewed time-credit release
 interfaces accept immutable typed commands with `CommandContext` and return
 typed outcomes with stable extension, command, correlation, status, count, and
 replay evidence.
@@ -78,6 +78,7 @@ The lifecycle audits are:
 - `billing.service_extension_applied`
 - `billing.service_extension_canceled`
 - `billing.service_extension_reversed`
+- `billing.service_extension_time_credit_released` after a separate staff review
 - `billing.service_extension_apply_rejected` for a failed Apply attempt after
   the original apply transaction has rolled back; `is_success=false` and the
   HTTP status distinguish it from a completed grant.
@@ -141,6 +142,30 @@ Reversal is a linked correction, never deletion or historical rewriting:
   disposition instead of guessing through later billing/service history; and
 - reversed entries cease to provide prepaid coverage or a billing-enforcement
   shield because all grant consumers require aggregate status `applied`.
+
+The original outage-clock compensation claim remains after reversal. Another
+extension for overlapping time is blocked until a staff member other than the
+reverser confirms, per affected subscription, that the former benefit was
+removed. The reviewer records a reason and a reversal or adjustment reference.
+The owner locks the old extension and subscription, records one immutable
+`ServiceExtensionTimeCreditRelease` per original entry, and stages an audit and
+event. Exact retries return the same decision. The history resolver excludes
+only a reviewed claim belonging to a still-reversed extension. Applied claims
+and unresolved or other compensation remain blocking. If reversal preserved a
+later billing date, staff first verifies the separate adjustment that removed
+the earlier benefit.
+
+The admin credit-review page at
+`/admin/billing/service-extensions/{extension_id}/time-credit-review/{entry_id}`
+supports a billing operator's per-customer release decision. Its read owner is
+`ui.service_extension_detail_projection`; its command owner is
+`financial.service_extensions`. It shows the customer, outage period, billing
+date observed at reversal, resulting date, and whether the reversal restored
+the earlier date. It accepts a supporting record reference and reason from a
+different staff reviewer with `billing:extension:reverse`. Missing reversal
+evidence or unclear benefit removal stays blocked. The page shows an already
+released result on replay, and the extension activity records the reviewer.
+Desktop and mobile use the same owner decisions.
 
 The reversal does not mechanically re-suspend customers restored by apply.
 Removing the grant returns each account to the normal funding, grace, dunning,

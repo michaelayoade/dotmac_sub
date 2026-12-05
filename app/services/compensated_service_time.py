@@ -15,6 +15,7 @@ from app.models.service_extension import (
     ServiceExtension,
     ServiceExtensionEntry,
     ServiceExtensionStatus,
+    ServiceExtensionTimeCreditRelease,
 )
 from app.models.service_period_purchase import (
     CompensatedServiceTime,
@@ -65,12 +66,38 @@ def _utc(value: datetime) -> datetime:
 def resolve_compensated_service_time(
     db: Session, query: TimeCreditQuery
 ) -> TimeCreditHistory:
+    released_extension_entries = set(
+        db.scalars(
+            select(ServiceExtensionTimeCreditRelease.extension_entry_id)
+            .join(
+                ServiceExtensionEntry,
+                ServiceExtensionEntry.id
+                == ServiceExtensionTimeCreditRelease.extension_entry_id,
+            )
+            .join(
+                ServiceExtension,
+                ServiceExtension.id == ServiceExtensionEntry.extension_id,
+            )
+            .where(
+                ServiceExtensionEntry.subscription_id == query.subscription_id,
+                ServiceExtension.status == ServiceExtensionStatus.reversed,
+            )
+        ).all()
+    )
     rows = tuple(
         db.scalars(
             select(CompensatedServiceTime).where(
                 CompensatedServiceTime.subscription_id == query.subscription_id
             )
         ).all()
+    )
+    rows = tuple(
+        row
+        for row in rows
+        if not (
+            row.source_kind == TimeCreditSource.extension.value
+            and row.source_id in released_extension_entries
+        )
     )
     known = {(row.source_kind, row.source_id) for row in rows}
     credited = [TimeInterval(row.starts_at, row.ends_at) for row in rows]

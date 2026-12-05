@@ -32,9 +32,9 @@ def test_service_extension_owner_contract_is_complete() -> None:
 def test_service_extension_public_writes_use_one_owner_boundary_each() -> None:
     source = OWNER.read_text(encoding="utf-8")
 
-    # Seven: create, apply, rejected-apply audit, cancel, reverse, anchor repair,
-    # and duplicate-entry reconciliation.
-    assert source.count("execute_owner_command(") == 7
+    # Eight: create, apply, rejected-apply audit, cancel, reverse, reviewed
+    # credit release, anchor repair, and duplicate-entry reconciliation.
+    assert source.count("execute_owner_command(") == 8
     assert "record_apply_rejection" in source
     assert "db.commit(" not in source
     assert "db.rollback(" not in source

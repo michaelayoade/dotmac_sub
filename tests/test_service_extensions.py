@@ -22,6 +22,7 @@ from app.models.service_extension import (
     ServiceExtensionReversalEntry,
     ServiceExtensionScope,
     ServiceExtensionStatus,
+    ServiceExtensionTimeCreditRelease,
 )
 from app.models.subscriber import Subscriber
 from app.models.subscription_engine import SettingValueType
@@ -29,6 +30,10 @@ from app.schemas.catalog import NasDeviceCreate, SubscriptionCreate
 from app.services import catalog as catalog_service
 from app.services import nas as nas_service
 from app.services import service_extensions as svc
+from app.services.compensated_service_time import (
+    TimeCreditQuery,
+    resolve_compensated_service_time,
+)
 from app.services.owner_commands import CommandContext
 from app.services.prepaid_service_coverage import (
     PrepaidCoverageSource,
@@ -593,6 +598,16 @@ def test_cancel_pending_extension(db_session, subscriber, catalog_offer):
     with pytest.raises(ServiceExtensionError):
         _apply(db_session, ext.id)
 
+    replacement = _create(
+        db_session,
+        reason="Corrected outage request",
+        window_start=_WIN_START,
+        window_end=_WIN_END,
+        days=1,
+        scope_type=ServiceExtensionScope.network,
+    )
+    assert _apply(db_session, replacement.id).affected_count == 1
+
 
 def test_reverse_applied_extension_preserves_history_and_only_restores_exact_anchor(
     db_session,
@@ -730,6 +745,89 @@ def test_reverse_applied_extension_preserves_history_and_only_restores_exact_anc
         .count()
         == 1
     )
+
+
+def test_reversed_time_credit_requires_independent_review_before_reuse(
+    db_session,
+    subscriber,
+    catalog_offer,
+):
+    subscription = _sub(
+        db_session,
+        subscriber,
+        catalog_offer,
+        next_billing_at=datetime(2026, 7, 2, tzinfo=UTC),
+    )
+    old = _create(
+        db_session,
+        reason="First outage grant",
+        window_start=_WIN_START,
+        window_end=_WIN_END,
+        days=2,
+        scope_type=ServiceExtensionScope.network,
+    )
+    _apply(db_session, old.id)
+    old_entry = db_session.scalar(
+        select(ServiceExtensionEntry).where(
+            ServiceExtensionEntry.extension_id == old.id
+        )
+    )
+    assert old_entry is not None
+    old_id = old.id
+    old_entry_id = old_entry.id
+    subscription_id = subscription.id
+    _reverse(db_session, old_id)
+    assert resolve_compensated_service_time(
+        db_session, TimeCreditQuery(subscription_id)
+    ).credited
+    replacement = _create(
+        db_session,
+        reason="Corrected outage grant",
+        window_start=_WIN_START,
+        window_end=_WIN_END,
+        days=2,
+        scope_type=ServiceExtensionScope.network,
+    )
+    replacement_id = replacement.id
+    with pytest.raises(ServiceExtensionError, match="previous or unresolved"):
+        _apply(db_session, replacement_id)
+
+    def release(actor_id: str, key: str):
+        if db_session.in_transaction():
+            db_session.commit()
+        return svc.release_reversed_extension_time_credit(
+            db_session,
+            svc.ReleaseReversedExtensionTimeCreditCommand(
+                context=_command_context(
+                    svc.REVERSE_SCOPE,
+                    actor_id=actor_id,
+                    idempotency_key=key,
+                    reason="Verified the first grant was removed",
+                ),
+                extension_id=old_id,
+                extension_entry_id=old_entry_id,
+                supporting_ref=f"reversal:{old_id}",
+            ),
+        )
+
+    key = str(uuid4())
+    with pytest.raises(ServiceExtensionError, match="Another authorized staff"):
+        release("reverser-1", key)
+    result = release("reviewer-2", key)
+    assert not result.replayed
+    assert release("reviewer-2", key).replayed
+    assert (
+        db_session.scalar(
+            select(ServiceExtensionTimeCreditRelease).where(
+                ServiceExtensionTimeCreditRelease.extension_entry_id == old_entry_id
+            )
+        )
+        is not None
+    )
+    assert not resolve_compensated_service_time(
+        db_session, TimeCreditQuery(subscription_id)
+    ).credited
+    assert _apply(db_session, replacement_id).affected_count == 1
 
 
 def test_reverse_is_idempotent_and_rejects_changed_confirmation(
