@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
 
 from app.config import settings
 from app.models.audit import AuditEvent
@@ -455,7 +456,7 @@ def test_reseller_detail_scopes_counts_and_ticket_links_in_database(db_session) 
             status=SubscriberStatus.active,
             reseller_id=reseller.id,
         )
-        for index in range(2)
+        for index in range(75)
     ]
     other = Subscriber(
         first_name="Other",
@@ -476,13 +477,32 @@ def test_reseller_detail_scopes_counts_and_ticket_links_in_database(db_session) 
     )
     db_session.commit()
 
-    context = web_admin_resellers.get_reseller_detail_context(
-        db_session, str(reseller.id), per_page=10
-    )
+    ticket_query_bind_counts: list[int] = []
+
+    def capture_ticket_query(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        parameters: tuple[object, ...] | dict[str, object],
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if "support_tickets" in statement:
+            ticket_query_bind_counts.append(len(parameters))
+
+    event.listen(db_session.bind, "before_cursor_execute", capture_ticket_query)
+    try:
+        context = web_admin_resellers.get_reseller_detail_context(
+            db_session, str(reseller.id), per_page=10
+        )
+    finally:
+        event.remove(db_session.bind, "before_cursor_execute", capture_ticket_query)
 
     assert context is not None
-    assert context["reseller_subscribers_total"] == 2
-    assert context["subscriber_status_counts"] == {"active": 2}
+    assert context["reseller_subscribers_total"] == 75
+    assert len(context["reseller_subscribers"]) == 10
+    assert context["subscriber_status_counts"] == {"active": 75}
+    assert ticket_query_bind_counts and max(ticket_query_bind_counts) <= 16
     assert context["open_tickets"] == 3
     assert {ticket.title for ticket in context["recent_tickets"]} == {
         "Linked by subscriber",
