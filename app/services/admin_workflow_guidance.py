@@ -1080,10 +1080,11 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Prepare the weekly NCC complaints CSV for Box submission.",
         ("/admin/reports/ncc-complaints", "/admin/reports/ncc-weekly-runs"),
         "Use the default completed Monday-Sunday reporting week unless NCC has explicitly named another date range.",
-        "Review Not yet filable before exporting; every row must be filing-ready before submission.",
+        "Review the customer ticket values shown in the table and the Not yet filable count; resolve every FAIL before exporting.",
         "Download the CSV and confirm the filename follows the required week format, such as 36_2026_COMPLAINTS_DOTMAC.csv.",
         "Upload exactly one CSV file to the provider folder in Box.",
         notes=(
+            "Only tickets linked to a customer appear; shared infrastructure and other customerless tickets are excluded.",
             "Do not submit the validation workbook or any file with multiple sheets.",
             "Scheduled NCC delivery preserves the same single CSV artifact for the completed reporting week.",
         ),
