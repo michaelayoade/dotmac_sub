@@ -15,7 +15,14 @@ from app.models.auth import Session as AuthSession
 from app.models.event_store import EventStore
 from app.models.notification import CommunicationIntentRecord, Notification
 from app.models.rbac import Role, SubscriberRole
-from app.models.subscriber import Reseller, ResellerUser, Subscriber, UserType
+from app.models.subscriber import (
+    Reseller,
+    ResellerUser,
+    Subscriber,
+    SubscriberStatus,
+    UserType,
+)
+from app.models.support import Ticket
 from app.schemas.subscriber import ResellerCreate
 from app.services import (
     auth_flow,
@@ -432,6 +439,56 @@ def test_reseller_detail_projects_first_class_portal_user(db_session) -> None:
             can_remove=True,
         ),
     )
+
+
+def test_reseller_detail_scopes_counts_and_ticket_links_in_database(db_session) -> None:
+    reseller = Reseller(name="Scoped Reseller", code="SCOPED-RESELLER")
+    other_reseller = Reseller(name="Other Reseller", code="OTHER-RESELLER")
+    db_session.add_all((reseller, other_reseller))
+    db_session.flush()
+    linked = [
+        Subscriber(
+            first_name="Linked",
+            last_name=str(index),
+            email=f"linked-{index}@example.com",
+            user_type=UserType.customer,
+            status=SubscriberStatus.active,
+            reseller_id=reseller.id,
+        )
+        for index in range(2)
+    ]
+    other = Subscriber(
+        first_name="Other",
+        last_name="Customer",
+        email="other@example.com",
+        user_type=UserType.customer,
+        reseller_id=other_reseller.id,
+    )
+    db_session.add_all((*linked, other))
+    db_session.flush()
+    db_session.add_all(
+        (
+            Ticket(title="Linked by subscriber", subscriber_id=linked[0].id),
+            Ticket(title="Linked by account", customer_account_id=linked[0].id),
+            Ticket(title="Linked by person", customer_person_id=linked[1].id),
+            Ticket(title="Other reseller ticket", subscriber_id=other.id),
+        )
+    )
+    db_session.commit()
+
+    context = web_admin_resellers.get_reseller_detail_context(
+        db_session, str(reseller.id), per_page=10
+    )
+
+    assert context is not None
+    assert context["reseller_subscribers_total"] == 2
+    assert context["subscriber_status_counts"] == {"active": 2}
+    assert context["open_tickets"] == 3
+    assert {ticket.title for ticket in context["recent_tickets"]} == {
+        "Linked by subscriber",
+        "Linked by account",
+        "Linked by person",
+    }
 
 
 def test_revoke_first_class_reseller_access_preserves_identity_and_ends_sessions(
