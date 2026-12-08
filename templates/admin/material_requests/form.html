@@ -79,8 +79,12 @@
                 <div class="border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
                     <div class="mb-3 flex items-center justify-between gap-3">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Requested items</p>
-                        <button type="button" id="add-material-line" class="rounded-xl border border-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-700 transition hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/20">Add line</button>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" id="sync-material-items" class="rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-600 disabled:opacity-50">Sync items</button>
+                            <button type="button" id="add-material-line" class="rounded-xl border border-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-700 transition hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/20">Add line</button>
+                        </div>
                     </div>
+                    <p id="material-sync-message" role="status" aria-live="polite" class="mb-3 text-sm text-slate-600 dark:text-slate-300"></p>
                     <div id="material-lines" class="space-y-3">
                         <div class="material-line grid gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700 md:grid-cols-[minmax(16rem,1fr)_7rem_minmax(12rem,1fr)_auto]">
                             <div class="relative"
@@ -101,12 +105,12 @@
                 </div>
 
                 {% if not options.has_eligible_inventory_items or not options.warehouses %}
-                <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/25 dark:text-amber-100">Synchronize ERP items and warehouses, then enable eligible field materials before submission.</div>
+                <div id="material-catalog-warning" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/25 dark:text-amber-100">{% if not options.warehouses %}Import ERP warehouses from the ERP material catalogue before submission.{% else %}Sync ERP items before submission.{% endif %}</div>
                 {% endif %}
 
                 <div class="flex items-center justify-end gap-2 border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
                     <a href="/admin/operations/material-requests" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Cancel</a>
-                    <button {% if not options.has_eligible_inventory_items or not options.warehouses %}disabled{% endif %} class="rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-amber-500/20 transition hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50">Submit material request</button>
+                    <button id="submit-material-request" data-has-warehouses="{{ 'true' if options.warehouses else 'false' }}" {% if not options.has_eligible_inventory_items or not options.warehouses %}disabled{% endif %} class="rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-amber-500/20 transition hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50">Submit material request</button>
                 </div>
             </form>
         </div>
@@ -117,6 +121,36 @@
 document.addEventListener('DOMContentLoaded', () => {
   const box = document.getElementById('material-lines');
   const first = box.querySelector('.material-line');
+  const sync = document.getElementById('sync-material-items');
+  const message = document.getElementById('material-sync-message');
+  sync.addEventListener('click', async () => {
+    if (sync.disabled) return;
+    sync.disabled = true;
+    sync.textContent = 'Syncing…';
+    message.textContent = 'Refreshing item list from ERP…';
+    try {
+      const response = await fetch('/admin/operations/material-requests/sync-items', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': sync.form.querySelector('[name="_csrf_token"]').value },
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Could not refresh ERP items. Please try again.');
+      message.textContent = result.message;
+      box.querySelectorAll('[data-typeahead-url]').forEach((field) => {
+        field.dispatchEvent(new Event('typeahead:refresh'));
+      });
+      const submit = document.getElementById('submit-material-request');
+      if (submit.dataset.hasWarehouses === 'true' && result.eligible_items > 0) {
+        submit.disabled = false;
+        document.getElementById('material-catalog-warning')?.remove();
+      }
+    } catch (error) {
+      message.textContent = error.message || 'Could not refresh ERP items. Please try again.';
+    } finally {
+      sync.disabled = false;
+      sync.textContent = 'Sync items';
+    }
+  });
   document.getElementById('add-material-line').addEventListener('click', () => {
     const row = first.cloneNode(true);
     const typeahead = row.querySelector('[data-typeahead-url]');

@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import asdict
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from app.csrf import require_browser_csrf_header
 from app.db import get_db
 from app.services import backoffice
 from app.services.auth_dependencies import can, require_permission
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.field import material_requests as material_service
+from app.services.field.material_catalog_sync import (
+    RefreshMaterialCatalog,
+    refresh_erp_material_catalog,
+)
 from app.services.owner_commands import CommandContext
 from app.web.request_parsing import parse_form_data_sync
 
@@ -27,6 +34,7 @@ router = APIRouter(
 
 READ_PERMISSION = "operations:material_request:read"
 WRITE_PERMISSION = "operations:material_request:write"
+logger = logging.getLogger(__name__)
 
 
 def _base_context(request: Request, db: Session) -> dict:
@@ -179,12 +187,13 @@ def material_request_list(
     notice: str | None = None,
     db: Session = Depends(get_db),
     _auth: dict = Depends(require_permission(READ_PERMISSION)),
+    search: str | None = Query(None, max_length=120),
 ):
     selected_status = _status(status)
     result = material_service.list_staff_material_requests(
         db,
         status=selected_status,
-        work_order_public_id=work_order,
+        search=search if search is not None else work_order,
         page=page,
         per_page=per_page,
     )
@@ -195,10 +204,53 @@ def material_request_list(
             **_base_context(request, db),
             "result": result,
             "status_filter": selected_status.value if selected_status else "",
-            "work_order_filter": str(work_order or "").strip(),
+            "search_filter": str(
+                search if search is not None else work_order or ""
+            ).strip(),
             "total_pages": total_pages,
+            "page_url": lambda target: (
+                "/admin/operations/material-requests?"
+                + urlencode(
+                    {
+                        "status": selected_status.value if selected_status else "",
+                        "search": search if search is not None else work_order or "",
+                        "per_page": result.per_page,
+                        "page": target,
+                    }
+                )
+            ),
             "notice": notice,
         },
+    )
+
+
+@router.post("/sync-items", response_class=JSONResponse)
+def sync_material_items(
+    request: Request,
+    auth: dict = Depends(require_permission(WRITE_PERMISSION)),
+    _csrf: None = Depends(require_browser_csrf_header),
+) -> JSONResponse:
+    context = _command_context(
+        auth,
+        request_id=uuid4(),
+        scope=WRITE_PERMISSION,
+        reason="Refresh ERP material item list",
+    )
+    try:
+        outcome = refresh_erp_material_catalog(
+            RefreshMaterialCatalog(context=context, items_only=True)
+        )
+    except Exception:
+        logger.warning("material_catalog_refresh_failed", exc_info=False)
+        return JSONResponse(
+            {"message": "Could not refresh ERP items. Please try again."},
+            status_code=502,
+        )
+    return JSONResponse(
+        {
+            "message": "Item list refreshed. New active ERP items are ready to select.",
+            **asdict(outcome),
+        }
     )
 
 

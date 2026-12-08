@@ -203,3 +203,35 @@ observations only when their existing dotmac_erp support reference matches the
 verified ERP ID or request number. This does not rewrite fulfillment-channel
 intent or enroll unlinked manual requests. Identity and complete quantity-snapshot
 validation still run in the same material owner.
+
+
+## Material request catalogue refresh and queue contract
+
+The staff creation form offers **Sync items** beside **Add line** to principals
+with `operations:material_request:write`. The CSRF-protected POST runs the
+existing ERP inventory capability adapter with a typed `RefreshMaterialCatalog`
+command and `items_only=True`. ERP observations enter the sole
+`operations.material_catalog` projection owner. The route returns completion
+only after the owner commits, with a typed projection outcome serialized at the
+web boundary. The browser disables repeated clicks while the request runs and
+refreshes unselected item searches without discarding entered request lines.
+Failures retain the previous catalogue and offer retry; capability credentials
+and ERP payloads never reach the browser. Staff principal attribution flows
+through `CommandContext` to the catalogue owner.
+
+New active ERP items are automatically eligible for requests on all catalogue
+imports. Existing explicit eligibility choices remain authoritative; inactive
+ERP items cannot be selected. Item-only refresh never imports warehouse facts
+or stock quantities and never changes requested quantities or fulfillment.
+Full scheduled imports still refresh items and warehouses every 24 hours.
+
+The request queue searches case-insensitive literal project numbers/codes,
+ticket numbers, and work order references, including direct and linked task or
+work order context. Search and status apply before counting and pagination.
+The old `work_order` URL parameter is accepted as a search alias. Results sort
+by creation time then UUID descending. Page sizes are 10, 25 (default), 50 and
+100; unsupported sizes fall back to 25 and out-of-range pages clamp to the last
+page. Previous/Next preserve search, status and page size. Filter submissions
+start at page 1. Both queue and detail use the material read model's badge
+variant: issued/fulfilled are success, canceled/rejected/sync failures are error,
+and partial issue/pending stock/cancellation pending are warning.

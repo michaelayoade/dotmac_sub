@@ -770,7 +770,7 @@ SERVICES: tuple[SOTService, ...] = (
             "ERP material catalogue and warehouse projection",
             "field material request eligibility",
         ),
-        notes="ERP owns catalogue facts; Sub owns only field-request eligibility.",
+        notes="ERP owns catalogue facts. Sub automatically enables new active ERP items and preserves explicit eligibility overrides.",
         contract=ServiceContract(
             concerns=(
                 ConcernContract(
@@ -831,7 +831,7 @@ SERVICES: tuple[SOTService, ...] = (
                     name="ERP field-material catalogue projection",
                     input_names=("ERP inventory catalogue observation",),
                     writer="operations.material_catalog",
-                    freshness="Refreshed every 24 hours or by an explicit operator import.",
+                    freshness="Full refresh every 24 hours or operator import; staff may synchronously refresh item facts only from the material request form.",
                     stale_behavior="Retain the last good catalogue and display its observation time.",
                     drift_signal="The catalogue observation is stale or a complete scan reports suspicious shrinkage.",
                     rebuild_operation="Run a complete ERP item and warehouse catalogue import.",
@@ -848,7 +848,10 @@ SERVICES: tuple[SOTService, ...] = (
             ),
             steward="field operations",
             design_refs=("docs/designs/MATERIALS_VENDOR_ERP_CHAIN.md",),
-            test_refs=("tests/test_admin_material_requests.py",),
+            test_refs=(
+                "tests/test_admin_material_requests.py",
+                "tests/architecture/test_material_catalog_refresh_boundary.py",
+            ),
         ),
     ),
     SOTService(
