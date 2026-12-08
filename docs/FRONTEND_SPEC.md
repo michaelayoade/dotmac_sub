@@ -862,6 +862,12 @@ their existing customer, access, and identity owners.
   first in source and mobile order. Desktop uses a large map; missing coordinates
   retain the same location footprint and show `Location not set` with the existing
   geocoding or add-address action.
+- Contact details shows the assigned reseller immediately below Connection Type.
+  The typed customer-detail projection displays `Direct / House` for a House or
+  unassigned customer and links an external reseller's name to its detail page
+  only for staff with `reseller:read`. An unresolved reseller reference displays
+  `Reseller unavailable` without a link. The billing-account Linked Resellers
+  section is a separate relationship.
 - `Account & Access` groups Subscriber Accounts (including the existing Convert
   action) and Portal Access. Desktop Portal Access keeps login and PPPoE facts
   on the left and places login actions plus the separately highlighted
@@ -1922,6 +1928,11 @@ full cohort count.
 
 #### `GET /admin/resellers/{id}`
 **Template:** `admin/resellers/detail.html`
+
+Staff with `reseller:read` may view the reseller list and detail page. Create
+and edit pages require `reseller:write`; write controls are omitted for read-only
+staff. Impersonation and portal-user invitation retain their separate permission
+checks.
 
 ```python
 {

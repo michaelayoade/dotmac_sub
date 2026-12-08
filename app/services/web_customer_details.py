@@ -134,6 +134,33 @@ from app.services.topology.customer_path import resolve_customer_path
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class CustomerResellerAttributionQuery:
+    reseller_id: UUID | None
+
+
+@dataclass(frozen=True)
+class CustomerResellerAttribution:
+    label: str
+    reseller_id: UUID | None
+
+
+def resolve_customer_reseller_attribution(
+    db: Session, *, query: CustomerResellerAttributionQuery
+) -> CustomerResellerAttribution:
+    """Project the customer's assigned reseller; House is a direct account."""
+    if query.reseller_id is None:
+        return CustomerResellerAttribution(label="Direct / House", reseller_id=None)
+    reseller = db.get(Reseller, query.reseller_id)
+    if reseller is None:
+        return CustomerResellerAttribution(
+            label="Reseller unavailable", reseller_id=None
+        )
+    if reseller.is_house:
+        return CustomerResellerAttribution(label="Direct / House", reseller_id=None)
+    return CustomerResellerAttribution(label=reseller.name, reseller_id=reseller.id)
+
+
 def _test_connection_summaries(
     db: Session, subscriptions: Sequence[Subscription]
 ) -> dict[str, object]:
@@ -2081,6 +2108,9 @@ def build_customer_detail_snapshot(
 
     return {
         "customer": customer,
+        "reseller_attribution": resolve_customer_reseller_attribution(
+            db, query=CustomerResellerAttributionQuery(reseller_id=customer.reseller_id)
+        ),
         "can_view_conversations": include_conversations,
         "customer_conversations": customer_conversations,
         "customer_status_presentation": account_status_presentation(

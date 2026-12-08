@@ -40,7 +40,7 @@
     'onu-types': 'network', 'speed-profiles': 'network',
     'vendor-capabilities': 'network', 'firmware-images': 'network',
     'uisp-control': 'network',
-    'vpn': 'vpn', 'wireguard': 'vpn', 'wireguard-peers': 'vpn',
+    'vpn': 'network', 'wireguard': 'network', 'wireguard-peers': 'network',
     'reports': 'reports', 'reports-revenue': 'reports', 'reports-customers': 'reports', 'reports-subscribers': 'reports', 'reports-regional-performance': 'reports',
     'reports-network': 'reports', 'reports-billing': 'reports',
     'dispatch-work-orders': 'dispatch-work-orders',
@@ -181,9 +181,6 @@
 {% set icon_network %}
 <svg class="h-5 w-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/></svg>
 {% endset %}
-{% set icon_vpn %}
-<svg class="h-5 w-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-{% endset %}
 {% set icon_reports %}
 <svg class="h-5 w-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
 {% endset %}
@@ -210,7 +207,7 @@
 {# Permission-aware group visibility. Routes remain the enforcement authority. #}
 {% set show_dashboard = can(request, 'billing:invoice:read') or can(request, 'monitoring:read') or can(request, 'customer:read') %}
 {% set show_core = can(request, 'customer:read') or can(request, 'support:ticket:read') or can(request, 'crm:lead:read') or can(request, 'provisioning:read') %}
-{% set show_operations = can(request, 'project:read') or can(request, 'billing_account:read') or can(request, 'catalog:read') or can(request, 'network:hub:read') or can(request, 'network:vpn:read') or can(request, 'operations:dispatch:read') or can(request, 'operations:material_request:read') or can(request, 'inventory:read') or can(request, 'network:fiber:read') %}
+{% set show_operations = can(request, 'project:read') or can(request, 'billing_account:read') or can(request, 'catalog:read') or can(request, 'network:hub:read') or can(request, 'operations:dispatch:read') or can(request, 'operations:material_request:read') or can(request, 'inventory:read') or can(request, 'network:fiber:read') %}
 {% set show_reports = can(request, 'reports:billing:read') or can(request, 'reports:network:read') or can(request, 'reports:support:read') or can(request, 'customer:read') or can(request, 'reports:ncc:read') %}
 {# Help Center is available to every staff principal, so this group is never empty. #}
 {% set show_admin = true %}
@@ -244,9 +241,6 @@
     {% endif %}
     {% if module_states.get('network', True) %}
     {{ nav_link("Network", "/admin/network", icon_network, "network", tour_id="nav-network", permission="network:hub:read") }}
-    {% endif %}
-    {% if module_states.get('vpn', True) %}
-    {{ nav_link("VPN", "/admin/network/vpn", icon_vpn, "vpn", permission="network:vpn:read") }}
     {% endif %}
     {{ nav_link("Work Orders", "/admin/dispatch/work-orders", icon_projects, "dispatch-work-orders", permission="operations:dispatch:read") }}
     {{ nav_link("Material Requests", "/admin/operations/material-requests", icon_projects, "material-requests", permission="operations:material_request:read") }}
