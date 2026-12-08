@@ -86,7 +86,6 @@ def _material_outcome(outcome: MaterialRequestView) -> FieldMaterialRequestRead:
                 quantity=item.quantity,
                 issued_quantity=item.issued_quantity,
                 outstanding_quantity=item.outstanding_quantity,
-                removed_quantity=item.removed_quantity,
                 out_of_stock=item.out_of_stock,
                 notes=item.notes,
                 serial_numbers=list(item.serial_numbers),

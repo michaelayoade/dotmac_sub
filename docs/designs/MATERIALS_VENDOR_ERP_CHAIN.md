@@ -193,8 +193,9 @@ Only issued quantities are allocated. Cancellation is disabled once any stock is
 ERP partial issue takes precedence over a cancellation request. Status-only
 legacy delivery acknowledgements cannot overwrite a quantity-bearing snapshot.
 
-The staff detail page and field API/mobile show requested, issued, removed and
-outstanding quantities and out-of-stock state. They never post stock. Deploy this accepting
+The staff detail page shows requested, issued, removed and outstanding quantities.
+The field API/mobile show requested, issued and outstanding quantities and
+out-of-stock state. They never post stock. Deploy this accepting
 consumer before the companion ERP producer because the legacy webhook rejects
 unknown fields. Existing already-terminal requests with inconsistent stock
 history require separate authorized reconciliation; do not reopen or recreate them.
@@ -216,4 +217,7 @@ quantities, and derives outstanding quantity from the original request less
 both cumulative outcomes. ERP `ISSUED` is valid only when some stock was issued
 and every line is either issued or explicitly removed. Work-order material
 allocation uses issued quantities; removed quantities are never allocated.
+The field API keeps its existing response shape: it exposes the resulting
+outstanding quantity but no separate removed-quantity field. The admin detail
+uses the owner's internal view to show the removed amount explicitly.
 Deploy the Sub consumer before enabling the ERP producer's removal action.
