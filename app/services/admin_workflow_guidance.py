@@ -352,6 +352,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Use one page to review customer, service, network, billing, ticket, and timeline context.",
         (),
         "Use Account for profile and portal access, Service for subscriptions, Network for access, Billing for financial evidence, Tickets for support, and Timeline for history.",
+        "In Account > Contact details, Managed by shows the assigned reseller below Connection Type. Direct / House means no external reseller manages this customer; staff with reseller read access can open a named reseller from that row.",
         "In Service > Statistics, availability uses the same UTC calculation period as usage: Current runs from service activation to now, Last covers the rolling window from 60 to 30 days ago, and Custom includes the selected end date. If usage has no resolved period, availability is unavailable. Hover or click the icon on an availability card to see active service time, connected time, confirmed provider outages, and unexplained time. Uptime is provisional when connection evidence is incomplete; unconfirmed complaints and customer device power-off do not add provider downtime.",
         "In Billing, use Extensions to review pending, applied, canceled, and reversed service-extension requests; billing-date impact appears when an extension has been applied.",
         "In Payment intents, Cancel stale intent appears only for an expired bank-transfer intent whose exact submitted proof is still unreviewed and has not created a payment.",
