@@ -30,7 +30,7 @@ by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
 The Customer detail guide points staff to the Managed by row under Contact
-details. It distinguishes direct/House accounts from external reseller-managed
+details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read
 access.
 

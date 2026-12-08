@@ -863,7 +863,7 @@ their existing customer, access, and identity owners.
   retain the same location footprint and show `Location not set` with the existing
   geocoding or add-address action.
 - Contact details shows the assigned reseller immediately below Connection Type.
-  The typed customer-detail projection displays `Direct / House` for a House or
+  The typed customer-detail projection displays `Main` for a House or
   unassigned customer and links an external reseller's name to its detail page
   only for staff with `reseller:read`. An unresolved reseller reference displays
   `Reseller unavailable` without a link. The billing-account Linked Resellers

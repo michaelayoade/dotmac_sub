@@ -150,14 +150,14 @@ def resolve_customer_reseller_attribution(
 ) -> CustomerResellerAttribution:
     """Project the customer's assigned reseller; House is a direct account."""
     if query.reseller_id is None:
-        return CustomerResellerAttribution(label="Direct / House", reseller_id=None)
+        return CustomerResellerAttribution(label="Main", reseller_id=None)
     reseller = db.get(Reseller, query.reseller_id)
     if reseller is None:
         return CustomerResellerAttribution(
             label="Reseller unavailable", reseller_id=None
         )
     if reseller.is_house:
-        return CustomerResellerAttribution(label="Direct / House", reseller_id=None)
+        return CustomerResellerAttribution(label="Main", reseller_id=None)
     return CustomerResellerAttribution(label=reseller.name, reseller_id=reseller.id)
 
 

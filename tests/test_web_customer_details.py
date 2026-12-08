@@ -110,7 +110,7 @@ def test_customer_reseller_attribution_uses_assigned_reseller_identity() -> None
     direct = resolve_customer_reseller_attribution(
         db, query=CustomerResellerAttributionQuery(reseller_id=reseller_id)
     )
-    assert direct.label == "Direct / House"
+    assert direct.label == "Main"
     assert direct.reseller_id is None
 
     db.get.return_value = None
@@ -124,7 +124,7 @@ def test_customer_reseller_attribution_uses_assigned_reseller_identity() -> None
     unassigned = resolve_customer_reseller_attribution(
         db, query=CustomerResellerAttributionQuery(reseller_id=None)
     )
-    assert unassigned.label == "Direct / House"
+    assert unassigned.label == "Main"
     db.get.assert_not_called()
 
 
