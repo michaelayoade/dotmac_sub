@@ -45,3 +45,20 @@ def test_reseller_read_only_surface_hides_write_controls():
         in reseller_detail
     )
     assert "{% if can(request, 'reseller:impersonate') %}" in reseller_detail
+
+
+def test_customer_edit_form_links_the_saved_reseller_for_readers():
+    form = _source("templates/admin/customers/form.html")
+    reseller_field = form.split('id="customer-reseller-field"', maxsplit=1)[1].split(
+        'id="connection-type"', maxsplit=1
+    )[0]
+
+    assert (
+        "customer and reseller_attribution.reseller_id and can(request, 'reseller:read')"
+        in reseller_field
+    )
+    assert (
+        'href="/admin/resellers/{{ reseller_attribution.reseller_id }}"'
+        in reseller_field
+    )
+    assert "{{ reseller_attribution.label }}" in reseller_field

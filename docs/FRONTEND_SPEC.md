@@ -868,6 +868,10 @@ their existing customer, access, and identity owners.
   only for staff with `reseller:read`. An unresolved reseller reference displays
   `Reseller unavailable` without a link. The billing-account Linked Resellers
   section is a separate relationship.
+- The customer edit form shows the persisted external reseller name as a compact
+  link beside the Reseller field label for staff with `reseller:read`. The search
+  input remains editable and may hold an unsaved selection; the link identifies
+  the current saved reseller.
 - `Account & Access` groups Subscriber Accounts (including the existing Convert
   action) and Portal Access. Desktop Portal Access keeps login and PPPoE facts
   on the left and places login actions plus the separately highlighted

@@ -143,6 +143,7 @@ class CustomerResellerAttributionQuery:
 class CustomerResellerAttribution:
     label: str
     reseller_id: UUID | None
+    search_label: str
 
 
 def resolve_customer_reseller_attribution(
@@ -150,15 +151,26 @@ def resolve_customer_reseller_attribution(
 ) -> CustomerResellerAttribution:
     """Project the customer's assigned reseller; House is a direct account."""
     if query.reseller_id is None:
-        return CustomerResellerAttribution(label="Main", reseller_id=None)
+        return CustomerResellerAttribution(
+            label="Main", reseller_id=None, search_label=""
+        )
     reseller = db.get(Reseller, query.reseller_id)
     if reseller is None:
         return CustomerResellerAttribution(
-            label="Reseller unavailable", reseller_id=None
+            label="Reseller unavailable", reseller_id=None, search_label=""
         )
     if reseller.is_house:
-        return CustomerResellerAttribution(label="Main", reseller_id=None)
-    return CustomerResellerAttribution(label=reseller.name, reseller_id=reseller.id)
+        return CustomerResellerAttribution(
+            label="Main", reseller_id=None, search_label=""
+        )
+    search_label = (
+        f"{reseller.name} ({reseller.contact_email})"
+        if reseller.contact_email
+        else reseller.name
+    )
+    return CustomerResellerAttribution(
+        label=reseller.name, reseller_id=reseller.id, search_label=search_label
+    )
 
 
 def _test_connection_summaries(

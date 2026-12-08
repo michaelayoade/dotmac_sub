@@ -95,7 +95,12 @@ from app.web.admin import customers as customer_routes
 
 def test_customer_reseller_attribution_uses_assigned_reseller_identity() -> None:
     reseller_id = uuid.uuid4()
-    reseller = Reseller(id=reseller_id, name="North Partner", is_house=False)
+    reseller = Reseller(
+        id=reseller_id,
+        name="North Partner",
+        contact_email="partner@example.com",
+        is_house=False,
+    )
     db = Mock(spec=Session)
     db.get.return_value = reseller
 
@@ -104,6 +109,7 @@ def test_customer_reseller_attribution_uses_assigned_reseller_identity() -> None
     )
     assert managed.label == "North Partner"
     assert managed.reseller_id == reseller_id
+    assert managed.search_label == "North Partner (partner@example.com)"
     db.get.assert_called_once_with(Reseller, reseller_id)
 
     reseller.is_house = True

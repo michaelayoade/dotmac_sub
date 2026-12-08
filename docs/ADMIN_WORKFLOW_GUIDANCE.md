@@ -32,7 +32,11 @@ by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 The Customer detail guide points staff to the Managed by row under Contact
 details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read
-access.
+access. The edit form also links the current saved reseller beside its Reseller
+field label.
+
+The Help Center groups VPN guidance under Network, matching the Network landing
+page after the duplicate VPN sidebar item was removed.
 
 ## Fiber evidence lists
 
