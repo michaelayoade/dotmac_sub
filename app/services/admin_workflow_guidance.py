@@ -741,11 +741,13 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Track a field material request and request cancellation without overriding ERP stock authority.",
         ("/admin/operations/material-requests",),
         "Open the request and confirm its work context, requested items, priority, source warehouse, and current status.",
+        "Search the queue by project, ticket, or work-order reference; keep filters while changing pages or page size. On a new request, use Sync items beside Add line when a newly active ERP item is missing, then continue the entered lines.",
         "Compare the local request state with ERP delivery, reference, and observed status before taking action; follow the separate material approval and fulfillment workflow.",
         "When cancellation is available, enter a clear reason and submit it once.",
         "For a request already accepted by ERP, treat Cancellation pending as an acknowledgement wait; refresh later for ERP's final outcome.",
         notes=(
             "ERP owns stock availability, serial allocation, issuance, and whether an accepted request can still be canceled. A submitted request, preparation recommendation, or completed visit is not proof of issued stock.",
+            "Sync items refreshes the ERP item list only; it preserves entered request lines and does not refresh warehouse or stock quantities.",
             "Do not retry a pending cancellation or treat it as canceled until ERP confirms that no stock was issued.",
         ),
     ),

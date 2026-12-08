@@ -485,6 +485,7 @@ def test_item_refresh_enables_new_active_items_and_preserves_warehouses(db_sessi
     from app.models.field_material import FieldInventoryWarehouse
 
     warehouse = FieldInventoryWarehouse(
+        source_system=material_catalog.SOURCE_SYSTEM,
         source_warehouse_id="keep",
         code="KEEP",
         name="Keep",

@@ -1,11 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, status_badge %}
-{% block title %}Material Requests<script nonce="{{ request.state.csp_nonce }}">
-document.getElementById('material-page-size').addEventListener('change', () => {
-  document.getElementById('material-request-filters').requestSubmit();
-});
-</script>
-{% endblock %}
+{% block title %}Material Requests{% endblock %}
 {% block content %}
 {{ ambient_background('amber', 'cyan') }}
 <div class="relative z-10 space-y-6">

@@ -40,7 +40,7 @@ def test_item_only_refresh_uses_owner_without_stock_or_warehouse_writes(monkeypa
         material_catalog_sync,
         "db_session_adapter",
         SimpleNamespace(
-            session=lambda: nullcontext(object()),
+            read_session=lambda: nullcontext(object()),
             owner_command_session=lambda: nullcontext(object()),
         ),
     )
@@ -84,7 +84,7 @@ def test_failed_erp_refresh_never_projects_partial_catalogue(monkeypatch):
     monkeypatch.setattr(
         material_catalog_sync,
         "db_session_adapter",
-        SimpleNamespace(session=lambda: nullcontext(object())),
+        SimpleNamespace(read_session=lambda: nullcontext(object())),
     )
     monkeypatch.setattr(
         material_catalog_sync,

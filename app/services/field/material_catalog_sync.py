@@ -85,7 +85,7 @@ def refresh_erp_material_catalog(
     observed_at = datetime.now(UTC)
     item_rows: list[dict[str, Any]] = []
     warehouses: list[dict[str, Any]] = []
-    with db_session_adapter.session() as read_db:
+    with db_session_adapter.read_session() as read_db:
         with capability_client(read_db) as client:
             offset = 0
             while True:
