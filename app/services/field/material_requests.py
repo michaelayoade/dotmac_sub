@@ -360,7 +360,11 @@ def _removed_quantity(line: FieldMaterialRequestItem) -> Decimal | None:
     try:
         removed = Decimal(str(progress.get("removed_qty", "0")))
         issued = _issued_quantity(line)
-        if not removed.is_finite() or not 0 <= removed <= line.quantity - issued:
+        if (
+            issued is None
+            or not removed.is_finite()
+            or not 0 <= removed <= line.quantity - issued
+        ):
             raise ValueError("Invalid removed quantity")
         return removed
     except (TypeError, ValueError, InvalidOperation) as exc:
