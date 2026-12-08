@@ -25,10 +25,11 @@ we could not honestly source:
    come from what we actually hold, canonicalised against
    :mod:`app.services.ncc_location`'s reference tables; unresolvable stays
    blank.
-5. **Internal operations are not customer complaints.** Tickets carrying an
-   approved internal operational source are excluded. Other tickets remain
-   visible even when customer identity, classification, SLA, or location facts
-   are incomplete, and the workbook reports those gaps as ``[FAIL]``.
+5. **Only customer-linked tickets are complaints.** Tickets without a native
+   subscriber, customer-account, or customer-person link are excluded, as are
+   tickets carrying an approved internal operational source or an explicit
+   infrastructure selection. A linked ticket with incomplete filing facts
+   remains visible and the workbook reports those gaps as ``[FAIL]``.
 
 Known gaps, reported blank rather than fabricated: sub has no ``Person``
 model, so **alt phone** has no source at all (subscribers carry one phone),
@@ -102,6 +103,7 @@ class NccComplaintAudience(str, Enum):
 
     customer_complaint = "customer_complaint"
     internal_operational = "internal_operational"
+    non_customer_ticket = "non_customer_ticket"
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,20 +282,25 @@ def _status_value(ticket: Ticket) -> str:
 def _complaint_audience(ticket: Ticket) -> NccComplaintAudience:
     metadata = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
     opened_by = clean_text(metadata.get("opened_by"))
-    if not opened_by:
-        return NccComplaintAudience.customer_complaint
-    try:
-        InternalOperationalTicketSource(opened_by)
-    except ValueError:
-        return NccComplaintAudience.customer_complaint
-    return NccComplaintAudience.internal_operational
+    if opened_by:
+        try:
+            InternalOperationalTicketSource(opened_by)
+        except ValueError:
+            pass
+        else:
+            return NccComplaintAudience.internal_operational
+    if isinstance(metadata.get("infrastructure_selection"), dict) or not any(
+        (ticket.subscriber_id, ticket.customer_account_id, ticket.customer_person_id)
+    ):
+        return NccComplaintAudience.non_customer_ticket
+    return NccComplaintAudience.customer_complaint
 
 
 def _is_excluded(ticket: Ticket) -> bool:
     status = str(getattr(ticket.status, "value", ticket.status) or "").strip().lower()
     return (
         status in _EXCLUDED_STATUSES
-        or _complaint_audience(ticket) is NccComplaintAudience.internal_operational
+        or _complaint_audience(ticket) is not NccComplaintAudience.customer_complaint
     )
 
 
