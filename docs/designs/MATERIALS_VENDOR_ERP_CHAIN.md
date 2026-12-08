@@ -188,12 +188,13 @@ regress quantities; inconsistent, incomplete or mismatched snapshots fail closed
 For backward compatibility, the local lifecycle remains `pending_stock` during
 partial fulfillment and the owner exposes `fulfillment_status=partially_issued`.
 No work-order allocation or fulfilled event is emitted until every original line
-is fully issued. Cancellation is disabled once any stock is issued; a racing
+is fully issued or explicitly removed by the ERP under the version 2 contract.
+Only issued quantities are allocated. Cancellation is disabled once any stock is issued; a racing
 ERP partial issue takes precedence over a cancellation request. Status-only
 legacy delivery acknowledgements cannot overwrite a quantity-bearing snapshot.
 
-The staff detail page and field API/mobile show requested, issued and outstanding
-quantities and out-of-stock state. They never post stock. Deploy this accepting
+The staff detail page and field API/mobile show requested, issued, removed and
+outstanding quantities and out-of-stock state. They never post stock. Deploy this accepting
 consumer before the companion ERP producer because the legacy webhook rejects
 unknown fields. Existing already-terminal requests with inconsistent stock
 history require separate authorized reconciliation; do not reopen or recreate them.
@@ -203,3 +204,16 @@ observations only when their existing dotmac_erp support reference matches the
 verified ERP ID or request number. This does not rewrite fulfillment-channel
 intent or enroll unlinked manual requests. Identity and complete quantity-snapshot
 validation still run in the same material owner.
+
+## Out-of-stock line removal (8 December 2026)
+
+ERP may close an out-of-stock line's unissued remainder without deleting the
+original request or posting stock. `fulfillment_version=2` extends the complete
+ERP observation with cumulative `removed_qty` on every line. Version 1 remains
+accepted with zero removed quantity. The material owner requires
+`issued_qty + removed_qty <= requested_qty`, refuses decreasing removed or issued
+quantities, and derives outstanding quantity from the original request less
+both cumulative outcomes. ERP `ISSUED` is valid only when some stock was issued
+and every line is either issued or explicitly removed. Work-order material
+allocation uses issued quantities; removed quantities are never allocated.
+Deploy the Sub consumer before enabling the ERP producer's removal action.

@@ -478,6 +478,7 @@ class FieldMaterialRequestItemRead(BaseModel):
 
     issued_quantity: Decimal | None = Field(default=None, ge=0)
     outstanding_quantity: Decimal | None = Field(default=None, ge=0)
+    removed_quantity: Decimal | None = Field(default=None, ge=0)
     out_of_stock: bool = False
 
 
