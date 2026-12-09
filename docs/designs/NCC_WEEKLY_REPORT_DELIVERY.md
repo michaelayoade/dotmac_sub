@@ -28,8 +28,9 @@ reporting-week CSV, stores its bytes and SHA-256 digest, and queues a required
 CSV attachment in one owner transaction.
 For a first occurrence, the unique `(schedule_key, scheduled_local_date)`
 constraint arbitrates concurrent attempts and prevents duplicate Tuesday runs.
-The report window is anchored to the configured Tuesday time, not the poll's
-arrival time, so a delayed poll or retry rebuilds the same bounded window.
+The report window is anchored to the configured occurrence instant and uses the
+completed Monday–Sunday week in Africa/Lagos. The schedule timezone controls when
+an occurrence is due. A delayed poll or retry rebuilds the same reporting window.
 
 ## Configuration and provenance
 
@@ -68,6 +69,14 @@ Configuration writes use a typed owner command, emit an event, and stage an
 audit record. The CRM migration utility is dry-run by default and accepts an
 operator-exported JSON document; it does not establish a new runtime CRM
 dependency.
+
+## Versioned filing
+
+The [NCC filing profile](NCC_FILING_PROFILES.md) takes precedence for a week covered
+by a published version. The page, manual filing CSV and weekly artifact use the
+same profile and row validator. Archived queued artifacts keep their original
+bytes, digest and profile reference. Weeks before the first effective date retain
+their historical projection.
 
 ## Failure, retry and repair
 

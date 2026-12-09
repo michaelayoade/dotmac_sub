@@ -95,6 +95,9 @@ def test_ncc_guidance_explains_customer_scope_and_filing_review() -> None:
     assert "open details" in content
     assert "show all" in content
     assert "reset to default" in content
+    assert guidance_for_path("/admin/reports/ncc-complaints/mappings") == guide
+    assert "ncc data dictionary and validated template" in content
+    assert "resolve all errors before publishing" in content
     assert {action.id for action in help_actions_for(guide)} == {
         "select-report-week",
         "validate-complaints",
