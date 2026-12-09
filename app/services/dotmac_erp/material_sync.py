@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -413,7 +414,8 @@ def material_line_progress(
     """Adapt the versioned ERP snapshot; legacy status-only replies remain valid."""
     if response.get("fulfillment_version") is None:
         return None
-    if response.get("fulfillment_version") != 1:
+    version = response.get("fulfillment_version")
+    if version not in {1, 2}:
         raise MaterialStatusResponseError(
             code="integration.dotmac_erp_material_support_adapter.invalid_outcome",
             message="Unsupported ERP fulfillment version.",
@@ -438,6 +440,7 @@ def material_line_progress(
                 "requested_qty": raw.get("requested_qty"),
                 "issued_qty": raw.get("issued_qty", raw.get("ordered_qty")),
                 "out_of_stock": raw.get("out_of_stock", False),
+                "removed_qty": raw.get("removed_qty") if version == 2 else None,
                 "serial_numbers": raw.get("serial_numbers") or [],
             }
         )
@@ -450,6 +453,11 @@ def material_line_progress(
                 code="integration.dotmac_erp_material_support_adapter.invalid_outcome",
                 message="Incomplete ERP fulfillment quantities.",
             )
+        if version == 2 and line.removed_qty is None:
+            raise MaterialStatusResponseError(
+                code="integration.dotmac_erp_material_support_adapter.invalid_outcome",
+                message="ERP removed quantity is missing.",
+            )
         result.append(
             material_requests.MaterialLineFulfillment(
                 sequence=line.sequence,
@@ -457,6 +465,7 @@ def material_line_progress(
                 requested_qty=line.requested_qty,
                 issued_qty=line.issued_qty,
                 out_of_stock=line.out_of_stock,
+                removed_qty=line.removed_qty or Decimal("0"),
                 serial_numbers=line.serial_numbers,
             )
         )

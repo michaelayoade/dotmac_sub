@@ -17,6 +17,7 @@ class ErpMaterialStatusLine(BaseModel):
     requested_qty: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     issued_qty: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
     out_of_stock: bool = False
+    removed_qty: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_progress(self) -> Self:
@@ -45,7 +46,7 @@ class ErpMaterialStatusWebhook(BaseModel):
     new_status: str = Field(min_length=1, max_length=40)
     updated_at: datetime | None = None
     items: tuple[ErpMaterialStatusLine, ...] = ()
-    fulfillment_version: Literal[1] | None = None
+    fulfillment_version: Literal[1, 2] | None = None
 
     @model_validator(mode="after")
     def validate_snapshot(self) -> Self:
@@ -56,6 +57,14 @@ class ErpMaterialStatusWebhook(BaseModel):
                 raise ValueError(
                     "Versioned fulfillment requires an aware source timestamp"
                 )
+            if self.fulfillment_version == 2 and any(
+                line.removed_qty is None for line in self.items
+            ):
+                raise ValueError("Version 2 requires removed quantity for every line")
+            if self.fulfillment_version == 1 and any(
+                line.removed_qty is not None for line in self.items
+            ):
+                raise ValueError("Version 1 cannot carry removed quantities")
         return self
 
 
