@@ -1,6 +1,7 @@
 """Admin billing bank-transfer payment-proof routes."""
 
-from urllib.parse import quote
+from datetime import date
+from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.payment_proof_errors import payment_proof_http_status
 from app.db import get_db
+from app.models.payment_proof import PaymentProofStatus
 from app.services import web_billing_payment_proofs as web_payment_proofs_service
 from app.services.action_forms import ActionFormSubmission
 from app.services.auth_dependencies import has_permission, require_permission
@@ -51,15 +53,37 @@ def _command_context(
 def payment_proofs_list(
     request: Request,
     status: str | None = None,
+    subscriber: str | None = None,
+    submitted_from: date | None = None,
+    submitted_to: date | None = None,
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    state = web_payment_proofs_service.list_data(
-        db,
-        status=status,
-        page=page,
-        per_page=per_page,
+    try:
+        selected_status = PaymentProofStatus(status) if status else None
+    except ValueError:
+        selected_status = None
+    try:
+        filters = web_payment_proofs_service.PaymentProofListQuery(
+            status=selected_status,
+            subscriber_search=(subscriber or "").strip() or None,
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
+            page=page,
+            per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    state = web_payment_proofs_service.list_data(db, query=filters)
+    filter_params = {
+        "status": selected_status.value if selected_status else None,
+        "subscriber": filters.subscriber_search,
+        "submitted_from": submitted_from.isoformat() if submitted_from else None,
+        "submitted_to": submitted_to.isoformat() if submitted_to else None,
+    }
+    pagination_filters = urlencode(
+        {key: value for key, value in filter_params.items() if value is not None}
     )
     from app.web.admin import get_current_user, get_sidebar_stats
 
@@ -67,7 +91,10 @@ def payment_proofs_list(
         "admin/billing/payment_proofs.html",
         {
             "request": request,
-            **state,
+            **state.template_context(),
+            "pagination_filters": f"&{pagination_filters}"
+            if pagination_filters
+            else "",
             "active_page": "payment_proofs",
             "active_menu": "billing",
             "current_user": get_current_user(request),

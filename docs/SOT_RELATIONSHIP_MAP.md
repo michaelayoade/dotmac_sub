@@ -4099,7 +4099,10 @@ separate.
    `financial.payment_proofs` owns submitted/verified/rejected eligibility,
    duplicate-reference policy, payment creation/allocation, WHT consequences,
    and typed command errors. The web projection adapts those facts into the
-   shared verify/reject forms.
+   shared verify/reject forms. It also owns the typed admin list projection:
+   status, subscriber identity, and Africa/Lagos submitted-date filters over
+   canonical proof and subscriber records, with filtered pagination. The route
+   only parses query values and renders that result.
 5. Failed payment-proof submissions render the same detail page with declared
    values preserved and typed field or general errors. Successful mutations
    keep POST-Redirect-GET. Templates do not map domain error strings back to

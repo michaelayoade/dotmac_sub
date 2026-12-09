@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
+
 from app.models.payment_proof import PaymentProof, PaymentProofStatus
+from app.models.subscriber import Subscriber
 from app.models.system_user import SystemUser
 from app.services import payment_proofs as payment_proofs_service
 from app.services.action_forms import (
@@ -31,6 +35,7 @@ from app.services.domain_errors import DomainError
 from app.services.owner_commands import CommandContext
 from app.services.payment_proofs import PaymentProofReviewEligibility
 from app.services.web_action_readiness import ReadinessPanel, readiness_panel
+from app.timezone import APP_TIMEZONE
 
 #: The registered SOT owner of every payment-proof review decision. The
 #: readiness verdict below only changes the TRANSPORT SHAPE of that owner's
@@ -46,6 +51,50 @@ _IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 VERIFY_ACTION_KEY = "payment_proof.verify"
 REJECT_ACTION_KEY = "payment_proof.reject"
 CORRECT_DUPLICATE_ACTION_KEY = "payment_proof.correct_duplicate"
+
+
+@dataclass(frozen=True)
+class PaymentProofListQuery:
+    status: PaymentProofStatus | None = None
+    subscriber_search: str | None = None
+    submitted_from: date | None = None
+    submitted_to: date | None = None
+    page: int = 1
+    per_page: int = 25
+
+    def __post_init__(self) -> None:
+        if self.page < 1 or not 10 <= self.per_page <= 100:
+            raise ValueError("Invalid payment proof page size or number")
+        if (
+            self.submitted_from is not None
+            and self.submitted_to is not None
+            and self.submitted_from > self.submitted_to
+        ):
+            raise ValueError("Submitted from must be on or before submitted to")
+
+
+@dataclass(frozen=True)
+class PaymentProofListData:
+    proofs: tuple[PaymentProof, ...]
+    filters: PaymentProofListQuery
+    submitted_count: int
+    total: int
+    total_pages: int
+
+    def template_context(self) -> dict[str, object]:
+        return {
+            "proofs": self.proofs,
+            "statuses": tuple(status.value for status in PaymentProofStatus),
+            "status_filter": self.filters.status.value if self.filters.status else None,
+            "subscriber_search": self.filters.subscriber_search or "",
+            "submitted_from": self.filters.submitted_from,
+            "submitted_to": self.filters.submitted_to,
+            "submitted_count": self.submitted_count,
+            "page": self.filters.page,
+            "per_page": self.filters.per_page,
+            "total": self.total,
+            "total_pages": self.total_pages,
+        }
 
 
 @dataclass(frozen=True)
@@ -413,22 +462,48 @@ def review_error_submission(
 def list_data(
     db: Session,
     *,
-    status: str | None,
-    page: int,
-    per_page: int,
-) -> dict[str, object]:
+    query: PaymentProofListQuery,
+) -> PaymentProofListData:
     """Build template context for the payment proofs list page (newest first)."""
-    query = db.query(PaymentProof)
-    if status:
-        try:
-            query = query.filter(PaymentProof.status == PaymentProofStatus(status))
-        except ValueError:
-            status = None
-    total = query.count()
+    proofs_query = db.query(PaymentProof)
+    if query.status is not None:
+        proofs_query = proofs_query.filter(PaymentProof.status == query.status)
+    if query.subscriber_search:
+        term = query.subscriber_search.strip()
+        if term:
+            # Escape LIKE wildcards so a customer search remains literal.
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            proofs_query = proofs_query.filter(
+                PaymentProof.account.has(
+                    or_(
+                        Subscriber.first_name.ilike(pattern, escape="\\"),
+                        Subscriber.last_name.ilike(pattern, escape="\\"),
+                        (Subscriber.first_name + " " + Subscriber.last_name).ilike(
+                            pattern, escape="\\"
+                        ),
+                        Subscriber.email.ilike(pattern, escape="\\"),
+                        Subscriber.account_number.ilike(pattern, escape="\\"),
+                        Subscriber.subscriber_number.ilike(pattern, escape="\\"),
+                    )
+                )
+            )
+    if query.submitted_from is not None:
+        lower = datetime.combine(
+            query.submitted_from, time.min, tzinfo=APP_TIMEZONE
+        ).astimezone(UTC)
+        proofs_query = proofs_query.filter(PaymentProof.created_at >= lower)
+    if query.submitted_to is not None:
+        upper = datetime.combine(
+            query.submitted_to, time.max, tzinfo=APP_TIMEZONE
+        ).astimezone(UTC)
+        proofs_query = proofs_query.filter(PaymentProof.created_at <= upper)
+    total = proofs_query.count()
     proofs = (
-        query.order_by(PaymentProof.created_at.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        proofs_query.options(selectinload(PaymentProof.account))
+        .order_by(PaymentProof.created_at.desc(), PaymentProof.id.desc())
+        .offset((query.page - 1) * query.per_page)
+        .limit(query.per_page)
         .all()
     )
     submitted_count = (
@@ -436,18 +511,15 @@ def list_data(
         .filter(PaymentProof.status == PaymentProofStatus.submitted)
         .count()
     )
-    total_pages = (total + per_page - 1) // per_page if total else 1
+    total_pages = (total + query.per_page - 1) // query.per_page if total else 1
 
-    return {
-        "proofs": proofs,
-        "statuses": [s.value for s in PaymentProofStatus],
-        "status_filter": status,
-        "submitted_count": submitted_count,
-        "page": page,
-        "per_page": per_page,
-        "total": total,
-        "total_pages": total_pages,
-    }
+    return PaymentProofListData(
+        proofs=tuple(proofs),
+        filters=query,
+        submitted_count=submitted_count,
+        total=total,
+        total_pages=total_pages,
+    )
 
 
 def detail_data(
