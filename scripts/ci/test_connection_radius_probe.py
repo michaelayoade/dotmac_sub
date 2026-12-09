@@ -46,6 +46,18 @@ def authenticate() -> str:
     return result.stdout + result.stderr
 
 
+def authenticate_after_transition(expected: str) -> str:
+    """Allow a delayed RADIUS reply without accepting the wrong access decision."""
+    deadline = time.monotonic() + 20
+    while True:
+        reply = authenticate()
+        if f"Received {expected}" in reply:
+            return reply
+        if "Received Access-" in reply or time.monotonic() >= deadline:
+            raise AssertionError(f"Expected {expected}: {reply}")
+        time.sleep(0.5)
+
+
 def main() -> int:
     sql("""
         INSERT INTO radcheck (username,attribute,op,value) VALUES
@@ -74,8 +86,7 @@ def main() -> int:
     # Make the absolute interval expire, retaining every override row. There
     # is no application timer or dispatcher to clean up this projection.
     sql("UPDATE radcheck SET value='1' WHERE attribute='Dotmac-Test-Until'")
-    rejected = authenticate()
-    assert "Received Access-Reject" in rejected, rejected
+    authenticate_after_transition("Access-Reject")
     # The current paid state must now apply; never restore the original reject.
     sql("""
         DELETE FROM radcheck WHERE attribute='Auth-Type';
@@ -84,8 +95,7 @@ def main() -> int:
         INSERT INTO radreply (username,attribute,op,value) VALUES
           ('test-login','Mikrotik-Rate-Limit',':=','100M/100M');
     """)
-    paid = authenticate()
-    assert "Received Access-Accept" in paid, paid
+    paid = authenticate_after_transition("Access-Accept")
     assert "Session-Timeout" not in paid, paid
     print(
         "Real RADIUS accepts full test access, caps group timeout, rejects expired debt, and accepts current paid access."
