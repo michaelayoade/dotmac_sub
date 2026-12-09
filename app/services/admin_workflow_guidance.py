@@ -2623,6 +2623,8 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         ),
         _action("review-network-report", "Review network report scope", 5),
         _action("review-customer-report", "Review customer report details", 6),
+        _action("review-online-activity", "Review subscriber activity", 7),
+        _action("choose-agent-performance-period", "Choose a performance period", 8),
     ),
     "churn-report": (
         _action("choose-churn-window", "Choose the churn date range", 0),
