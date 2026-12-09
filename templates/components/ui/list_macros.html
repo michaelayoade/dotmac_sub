@@ -38,7 +38,7 @@
 
 {# Controls for already-loaded, read-only tables embedded in report cards. #}
 {% macro client_table_pagination(table_id, label) %}
-<div id="{{ table_id }}-pagination" class="hidden items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700" data-table-pagination>
+<div id="{{ table_id }}-pagination" class="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700" data-table-pagination>
     <p data-page-status class="text-slate-600 dark:text-slate-300" role="status" aria-live="polite"></p>
     <nav class="flex items-center gap-2" aria-label="{{ label }} pagination">
         <button type="button" data-page-previous class="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-700 enabled:hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:enabled:hover:bg-slate-700">Previous</button>
