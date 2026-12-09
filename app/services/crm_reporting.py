@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import TypeVar
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -1353,12 +1354,15 @@ def subscription_churn_reason_counts(
     )
 
 
+_CrmRow = TypeVar("_CrmRow")
+
+
 def _all_crm_rows(
     db: Session,
-    fetcher: Callable[..., tuple[list[dict[str, object]], int]],
-) -> tuple[list[dict[str, object]], int]:
+    fetcher: Callable[..., tuple[list[_CrmRow], int]],
+) -> tuple[list[_CrmRow], int]:
     """Read every page from an existing CRM API query without a silent cap."""
-    rows: list[dict[str, object]] = []
+    rows: list[_CrmRow] = []
     page = 1
     total = 0
     while True:

@@ -1365,6 +1365,8 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "For Upcoming Charges, choose the postpaid or prepaid view, narrow the cohort with the available filters, and use the optional month/year or summary view when you need a focused planning period.",
         "For Network Usage, select both dates to limit ONT records by their last update. The infrastructure totals remain a current snapshot; clear the dates to see the latest available records.",
         "For Customers, apply the date and status filters before comparing KPIs; reveal the detailed cohort to inspect usage, growth, and regional breakdown, then export the same scope if authorized.",
+        "For Online Activity, review the subscriber name beside its number and read Last activity in WAT; the relative hint updates while the page is open, and CSV retains the UTC timestamp.",
+        "For Agent Performance and My Performance, choose a preset period or Custom. From and To appear only for Custom and both dates are required before applying it; preset dates are calculated from the selected period.",
         route_templates=("/admin/reports",),
     ),
     _guide(
