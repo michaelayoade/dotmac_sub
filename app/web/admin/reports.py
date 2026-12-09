@@ -3073,7 +3073,6 @@ def reports_ncc_complaints(
         db=db,
         query=ncc_complaints_service.NccComplaintsReportQuery(start=start, end=end),
     )
-    report = snapshot.as_legacy_dict()
     requested_list_query = ncc_complaints_service.NCC_COMPLAINTS_LIST_DEFINITION.build_query(
         search=None,
         filters={"date_from": effective_date_from, "date_to": effective_date_to},
@@ -3091,24 +3090,10 @@ def reports_ncc_complaints(
     )
     # Surface, per row, whether it is filable — the workbook's own validator
     # is the authority, so the officer sees exactly what CRM's export would.
-    rows = []
-    for item in table_page.records:
-        display_record = item.as_mapping()
-        filing_record = ncc_workbook.template_export_rows([display_record])[0]
-        status = ncc_workbook.validation_status(filing_record)
-        display_record["VALIDATION STATUS"] = status
-        rows.append(
-            {
-                "record": display_record,
-                "validation": status,
-                "ok": status.startswith("[OK]"),
-            }
-        )
-    not_filable = sum(
-        1
-        for record in ncc_workbook.template_export_rows(report["records"])
-        if not ncc_workbook.validation_status(record).startswith("[OK]")
+    table_view = ncc_complaints_service.project_complaints_table_page(
+        table_page=table_page
     )
+    not_filable = snapshot.not_filable_count
     weekly_configuration = ncc_weekly_delivery_service.get_configuration(db=db)
     weekly_runs = ncc_weekly_delivery_service.list_recent_runs(
         db=db,
@@ -3120,9 +3105,8 @@ def reports_ncc_complaints(
         "active_menu": "reports",
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
-        "report": report,
-        "columns": report["columns"],
-        "rows": rows,
+        "report": snapshot,
+        "table_view": table_view,
         "not_filable": not_filable,
         "date_from": effective_date_from,
         "date_to": effective_date_to,

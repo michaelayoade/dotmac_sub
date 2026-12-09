@@ -528,6 +528,27 @@ def test_screen_pagination_defaults_to_twenty_without_truncating_snapshot(
     assert first_page.page_meta.total_pages == 2
     assert len(second_page.records) == 1
 
+    table_view = report.project_complaints_table_page(table_page=first_page)
+    assert [
+        column.label for column in table_view.columns if column.default_visible
+    ] == [
+        "Filing status",
+        "Ticket ID",
+        "Customer",
+        "Subject",
+        "Category",
+        "Date opened",
+        "Complaint status",
+        "SLA result",
+    ]
+    assert len(table_view.columns) == len(ncc_workbook.COLUMNS) + 2
+    assert [
+        field.label
+        for group in table_view.rows[0].detail_groups
+        for field in group.fields
+    ] == ncc_workbook.COLUMNS
+    assert len(table_view.rows) == 20
+
 
 # ── LGA: captured, validated against its state, never derived ───────────────
 
