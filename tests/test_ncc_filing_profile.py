@@ -1,6 +1,8 @@
 from datetime import UTC, date, datetime
+from io import BytesIO
 from unittest.mock import Mock
 from uuid import uuid4
+from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -16,8 +18,10 @@ from app.services.ncc_filing_profile import (
     Issue,
     Mapping,
     Profile,
+    ProfileError,
     ReportFacts,
     VerifiedFacts,
+    import_profile,
     project_filing,
 )
 from app.services.ncc_workbook import COLUMNS
@@ -297,3 +301,11 @@ def test_column_chooser_and_details_render_the_published_filing_values():
         ).default_visible
         is False
     )
+
+
+def test_malformed_workbook_xml_returns_a_filing_import_error():
+    archive = BytesIO()
+    with ZipFile(archive, "w") as workbook:
+        workbook.writestr("xl/workbook.xml", "<invalid")
+    with pytest.raises(ProfileError, match="standard worksheets"):
+        import_profile(dictionary=archive.getvalue(), template=b"")

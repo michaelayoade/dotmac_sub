@@ -10,7 +10,6 @@ import re
 from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID
-from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
 
@@ -232,7 +231,7 @@ def _read_workbook(
             return result
     except (
         BadZipFile,
-        ParseError,
+        ElementTree.ParseError,
         DefusedXmlException,
         KeyError,
         ValueError,
