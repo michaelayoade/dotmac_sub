@@ -2220,6 +2220,11 @@ The route retains the existing `billing:proof:read` permission gate, and review
 actions still use the payment-proof command owner. On narrow screens, filters
 wrap above the horizontally scrollable table.
 
+Michael approved this bounded UI projection's 79-line increase to the
+Sub billing surface on 2026-12-09 (98,285 to 98,364 lines). The billing
+thin-client baseline records that reviewed exception; this page adds no money
+writer or second payment-proof decision owner.
+
 Payment-arrangement review and dunning-case staff actions use the same
 server-owned form contract. Dunning bulk actions always preview an explicit set
 of case identifiers, disclose every eligible and skipped case, bind that exact
