@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.rbac import Permission, Role, SystemUserRole
+from app.services import rbac_catalog
 from app.services.list_query import (
     ListDefinition,
     ListFieldDefinition,
@@ -128,9 +129,7 @@ def get_permissions_page_data(
         .scalars()
         .all()
     )
-    domains = tuple(
-        sorted({key.split(":", 1)[0] for key in db.scalars(select(Permission.key))})
-    )
+    domains = rbac_catalog.list_permission_domains(db=db)
     return PermissionsPageData(
         permissions=permissions,
         domains=domains,

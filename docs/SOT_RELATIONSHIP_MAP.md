@@ -5923,7 +5923,9 @@ Authorization:
    `roles.name` remains authoritative; unprojected, mismatched, or colliding
    rows block later kernel reader and lineage cutover. The service-level
    `shadowing` marker applies to this new projection; the established role and
-   permission command ownership remains complete.
+   permission command ownership remains complete. The same catalog owner reads
+   every permission key to supply domain filter choices for the admin
+   permissions list; the web presenter only composes that typed read result.
 2. `auth.subscriber_assignments`: is the only application and seed writer for
    `subscriber_roles` and `subscriber_permissions`. Public commands own the
    grant, audit, event, and cache-invalidation boundary; reseller onboarding

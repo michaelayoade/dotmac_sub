@@ -1,22 +1,9 @@
 """Permission catalog filters and pagination operate on the complete catalog."""
 
-from collections.abc import Iterator
-
-import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models.rbac import Permission
 from app.services import web_system_roles
-
-
-@pytest.fixture
-def db_session() -> Iterator[Session]:
-    engine = create_engine("sqlite+pysqlite:///:memory:")
-    Permission.__table__.create(engine)
-    with Session(engine) as session:
-        yield session
-    engine.dispose()
 
 
 def test_permission_search_filters_before_paging_and_counts_inactive(
@@ -43,7 +30,7 @@ def test_permission_search_filters_before_paging_and_counts_inactive(
     assert first.page_meta.total_pages == 2
     assert first.permissions[0].key == "pagingtest:item00"
     assert first.permissions[-1].key == "pagingtest:item14"
-    assert "pagingtest" in first.domains
+    assert first.domains == ("other", "pagingtest")
 
     second = web_system_roles.get_permissions_page_data(
         db_session, query=first_query.with_page(2)

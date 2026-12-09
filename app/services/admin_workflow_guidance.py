@@ -1520,6 +1520,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "For API keys, choose a clear purpose, narrow scopes and an expiry. System-owned keys are shared with permissioned administrators; subscriber-owned keys appear alongside those shared keys for their owner.",
             "Create and Rotate show the secret once in the submitted page. Copy it securely before leaving; it is never included in a redirect URL. Rotation replaces the old secret immediately; revocation disables the key.",
             "A failed save does not present a new secret or a successful change. Review current state and audit evidence before retrying an uncertain request. Creation limits guide web requests and can be exceeded by concurrent or other administration requests.",
+            "On Roles and Permissions, use the page controls to move through the complete list. Permission search and domain filters apply before paging; page links keep the selected scope.",
         ),
         excluded_route_prefixes=("/admin/system/email",),
     ),
