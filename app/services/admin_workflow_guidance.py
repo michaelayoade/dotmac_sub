@@ -1082,7 +1082,11 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Export NCC complaints",
         "Customer experience managers, compliance staff",
         "Prepare the weekly NCC complaints CSV for Box submission.",
-        ("/admin/reports/ncc-complaints", "/admin/reports/ncc-weekly-runs"),
+        (
+            "/admin/reports/ncc-complaints",
+            "/admin/reports/ncc-complaints/mappings",
+            "/admin/reports/ncc-weekly-runs",
+        ),
         "Use the default completed Monday-Sunday reporting week unless NCC has explicitly named another date range.",
         "Review the customer ticket values shown in the table and the Not yet filable count; resolve every FAIL before exporting.",
         "Scan the compact table for filing status, ticket, customer, subject, category, opening date, complaint status, and SLA result. Open Details on a row to review its remaining NCC fields.",
@@ -1093,6 +1097,8 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "Only tickets linked to a customer appear; shared infrastructure and other customerless tickets are excluded.",
             "Do not submit the validation workbook or any file with multiple sheets.",
             "Scheduled NCC delivery preserves the same single CSV artifact for the completed reporting week.",
+            "With NCC mapping write access, open Filing mappings and import both the NCC data dictionary and validated template as a draft.",
+            "Map Selfcare ticket values, then preview a completed Monday-Sunday week with complaints. Resolve all errors before publishing the mapping for its effective week.",
         ),
     ),
     _guide(

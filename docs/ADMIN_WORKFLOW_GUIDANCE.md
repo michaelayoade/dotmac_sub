@@ -39,6 +39,11 @@ Choose columns or Show all to change the table, and Reset to default to restore
 the compact view. The chosen columns persist in that browser across pages and
 reporting weeks; the CSV still contains all required NCC fields.
 
+Staff with NCC mapping write access can open Filing mappings, import the NCC
+data dictionary and validated template, and map Selfcare ticket values in the
+draft. Preview a completed Monday–Sunday week with complaints and resolve all
+validation errors before publishing the mapping for its effective week.
+
 The Reports guide explains that Online Activity shows a subscriber name and a
 WAT Last activity time, while its CSV retains UTC timestamps. On Agent
 Performance and My Performance, preset periods calculate their dates; From and
