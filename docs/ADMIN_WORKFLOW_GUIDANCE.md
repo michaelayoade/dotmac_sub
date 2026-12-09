@@ -29,6 +29,10 @@ the same pull request. `scripts/architecture/workflow_guidance_gate.py` is run
 by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
+The System Overview guide explains Roles and Permissions pagination. Permission
+search and domain filters scope the complete catalog before paging, and page
+links preserve the selected scope.
+
 The NCC complaints report starts with a compact set of filing and ticket
 columns. Staff can open Details to review all NCC fields for a complaint, use
 Choose columns or Show all to change the table, and Reset to default to restore
