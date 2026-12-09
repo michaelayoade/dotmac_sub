@@ -50,13 +50,16 @@ The filing artifact is the single provider CSV required for Box upload, named
 `<ISO_WEEK>_<ISO_YEAR>_COMPLAINTS_DOTMAC.csv` such as
 `36_2026_COMPLAINTS_DOTMAC.csv`. It uses the NCC validated template's Data
 Entry headers and contains no extra workbook sheets. The screen keeps the
-internal readable column labels, then projects rows to the template headers for
-on-demand export and weekly email attachment generation.
+internal readable column labels and values. Filing validation uses the
+template-header projection, as do on-demand export and weekly email attachment
+generation.
 
-The complaints resolver excludes tickets carrying a source approved by the
-support owner as internal operational work. It does not use missing customer or
-classification data as an exclusion shortcut: incomplete customer complaints
-remain visible and fail workbook validation. Nigerian customer phones in local,
+The complaints resolver requires a native subscriber, customer-account, or
+customer-person link. It excludes customerless infrastructure tickets, tickets
+with explicit infrastructure selections, and tickets carrying a source approved
+by the support owner as internal operational work. Missing filing data on a
+customer-linked complaint remains visible and fails workbook validation.
+Nigerian customer phones in local,
 `+234`, or `234` form are projected into the NCC-only `234XXXXXXXXXX` format;
 the stored customer phone is not changed, and malformed values remain visible
 as filing failures.

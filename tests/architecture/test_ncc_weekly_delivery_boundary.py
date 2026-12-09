@@ -25,6 +25,11 @@ def test_ncc_report_scope_uses_typed_support_provenance_and_identity_projection(
 
     assert "InternalOperationalTicketSource" in report
     assert "NccComplaintAudience" in report
+    assert "NccComplaintAudience.non_customer_ticket" in report
+    assert "ticket.subscriber_id" in report
+    assert "ticket.customer_account_id" in report
+    assert "ticket.customer_person_id" in report
+    assert 'metadata.get("infrastructure_selection")' in report
     assert '"unmatched_radio_queue"' not in report
     assert '"opened_by": internal_source.value' in internal_source
     assert "source=internal_source" in internal_source
@@ -46,6 +51,20 @@ def test_ncc_adapters_delegate_transaction_and_schedule_decisions():
     assert "db.commit(" not in route_adapter
     assert "run_scheduled_ncc_report_email(db=session)" in task
     assert "send_day=send_day" in route
+
+
+def test_ncc_page_renders_internal_columns_and_validates_filing_columns():
+    route = _source("app/web/admin/reports.py")
+    template = _source("templates/admin/reports/ncc_complaints.html")
+
+    assert "display_record = item.as_mapping()" in route
+    assert (
+        "filing_record = ncc_workbook.template_export_rows([display_record])[0]"
+        in route
+    )
+    assert 'display_record["VALIDATION STATUS"] = status' in route
+    assert '"record": display_record' in route
+    assert 'row.record.get(col, "")' in template
 
 
 def test_scheduler_only_polls_and_owner_holds_tuesday_default():

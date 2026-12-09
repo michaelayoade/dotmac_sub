@@ -27,9 +27,10 @@ DOMAIN = DomainSOT(
             depends_on=("customer.accounts", "support.ticket_lifecycle"),
             notes=(
                 "Projects native support and subscriber facts into the NCC filing "
-                "vocabulary. Approved internal operational tickets are excluded; "
-                "unknown customer identity, classification, SLA, or location stays "
-                "explicit."
+                "vocabulary. Only tickets linked to a native customer are in "
+                "scope; approved internal operational tickets and explicit "
+                "infrastructure selections are excluded. Missing filing facts "
+                "stay explicit."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -38,7 +39,7 @@ DOMAIN = DomainSOT(
                         role=OwnerRole.RESOLVER,
                         input_names=(
                             "typed NCC report query",
-                            "native support ticket facts and operational provenance",
+                            "native customer-linked ticket facts and operational provenance",
                             "native subscriber facts",
                             "NCC filing vocabulary",
                         ),
@@ -52,12 +53,13 @@ DOMAIN = DomainSOT(
                         source="inclusive UTC complaint-created window",
                     ),
                     AuthorityInput(
-                        name="native support ticket facts and operational provenance",
+                        name="native customer-linked ticket facts and operational provenance",
                         owner="support.ticket_lifecycle",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source=(
-                            "tickets, comments, stored NCC classification, and "
-                            "SLA timestamps, including approved internal-source evidence"
+                            "customer-linked tickets, comments, stored NCC "
+                            "classification, SLA timestamps, and operational-source "
+                            "evidence"
                         ),
                     ),
                     AuthorityInput(

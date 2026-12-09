@@ -301,6 +301,13 @@ Download the exact bytes that were attached:
 `artifact_integrity_failed` on mismatch, so a successful download is itself an
 integrity check. Record the digest alongside the run id in the cutover record.
 
+Queued artifacts are immutable evidence. If an older run contains an
+infrastructure ticket, record its run id, scheduled date, row count, and digest;
+compare it with a fresh customer-only export for the same window. Do not edit
+the stored artifact or treat the current export as the bytes previously sent.
+Record a compliance decision for any filing that included infrastructure work,
+including whether a corrected filing and regulator notification are required.
+
 ### The operator view
 
 `/admin/reports/ncc-complaints`, section **"Recent scheduled delivery

@@ -347,6 +347,19 @@
                                 {% endif %}
                             </div>
                         </div>
+                        <div class="flex items-start gap-3">
+                            <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400">
+                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 20v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m14-13a4 4 0 010 8m6 5v-2a4 4 0 00-3-3.87M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Managed by</p>
+                                {% if reseller_attribution.reseller_id and can(request, 'reseller:read') %}
+                                <a href="/admin/resellers/{{ reseller_attribution.reseller_id }}" class="text-sm font-medium text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-400">{{ reseller_attribution.label }}</a>
+                                {% else %}
+                                <p class="text-sm font-medium text-slate-900 dark:text-white">{{ reseller_attribution.label }}</p>
+                                {% endif %}
+                            </div>
+                        </div>
                             </div>
 
                             <div class="border-t border-slate-200 pt-5 dark:border-slate-700">

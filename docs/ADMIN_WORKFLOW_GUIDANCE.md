@@ -29,6 +29,15 @@ the same pull request. `scripts/architecture/workflow_guidance_gate.py` is run
 by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
+The Customer detail guide points staff to the Managed by row under Contact
+details. It distinguishes Main accounts from external reseller-managed
+customers and explains that opening the reseller detail requires reseller read
+access. The edit form also links the current saved reseller beside its Reseller
+field label.
+
+The Help Center groups VPN guidance under Network, matching the Network landing
+page after the duplicate VPN sidebar item was removed.
+
 ## Fiber evidence lists
 
 The five fiber evidence routes share a bounded browsing workflow. Connectivity

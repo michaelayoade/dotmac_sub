@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -64,6 +65,7 @@ from app.models.service_extension import (
 )
 from app.models.subscriber import (
     Address,
+    Reseller,
     Subscriber,
     SubscriberCategory,
     SubscriberStatus,
@@ -81,12 +83,55 @@ from app.services.customer_timeline import (
 from app.services.web_billing_ledger import CustomerLedgerQuery
 from app.services.web_customer_details import (
     CustomerDetailNetworkQuery,
+    CustomerResellerAttributionQuery,
     build_business_detail_snapshot,
     build_customer_detail_snapshot,
     build_person_detail_snapshot,
+    resolve_customer_reseller_attribution,
     reveal_customer_pppoe_password,
 )
 from app.web.admin import customers as customer_routes
+
+
+def test_customer_reseller_attribution_uses_assigned_reseller_identity() -> None:
+    reseller_id = uuid.uuid4()
+    reseller = Reseller(
+        id=reseller_id,
+        name="North Partner",
+        contact_email="partner@example.com",
+        is_house=False,
+    )
+    db = Mock(spec=Session)
+    db.get.return_value = reseller
+
+    managed = resolve_customer_reseller_attribution(
+        db, query=CustomerResellerAttributionQuery(reseller_id=reseller_id)
+    )
+    assert managed.label == "North Partner"
+    assert managed.reseller_id == reseller_id
+    assert managed.search_label == "North Partner (partner@example.com)"
+    db.get.assert_called_once_with(Reseller, reseller_id)
+
+    reseller.is_house = True
+    direct = resolve_customer_reseller_attribution(
+        db, query=CustomerResellerAttributionQuery(reseller_id=reseller_id)
+    )
+    assert direct.label == "Main"
+    assert direct.reseller_id is None
+
+    db.get.return_value = None
+    missing = resolve_customer_reseller_attribution(
+        db, query=CustomerResellerAttributionQuery(reseller_id=reseller_id)
+    )
+    assert missing.label == "Reseller unavailable"
+    assert missing.reseller_id is None
+
+    db.reset_mock()
+    unassigned = resolve_customer_reseller_attribution(
+        db, query=CustomerResellerAttributionQuery(reseller_id=None)
+    )
+    assert unassigned.label == "Main"
+    db.get.assert_not_called()
 
 
 def _billing_setting(key: str, value: str) -> DomainSetting:

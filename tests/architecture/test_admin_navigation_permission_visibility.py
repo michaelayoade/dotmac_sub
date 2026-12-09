@@ -14,7 +14,7 @@ def _can(request: object, permission: str) -> bool:
     return "*" in held or permission in held
 
 
-def _render_sidebar(*permission_keys: str) -> str:
+def _render_sidebar(*permission_keys: str, active_page: str = "dashboard") -> str:
     environment = Environment(loader=FileSystemLoader("templates"), autoescape=True)
     environment.globals.update(can=_can)
     request = SimpleNamespace(
@@ -27,7 +27,7 @@ def _render_sidebar(*permission_keys: str) -> str:
         overdue_invoices=0,
     )
     return environment.get_template("components/navigation/admin_sidebar.html").render(
-        request=request, active_page="dashboard", sidebar_stats=sidebar_stats
+        request=request, active_page=active_page, sidebar_stats=sidebar_stats
     )
 
 
@@ -59,6 +59,18 @@ def test_sidebar_hides_empty_permission_groups() -> None:
     assert 'href="/admin/help"' in sidebar
 
 
+def test_vpn_navigation_stays_under_network() -> None:
+    sidebar = _render_sidebar("network:hub:read", active_page="vpn")
+
+    assert 'href="/admin/network/vpn"' not in sidebar
+    assert 'href="/admin/network"' in sidebar
+    network_link = sidebar.split('<a href="/admin/network"', maxsplit=1)[1].split(
+        "</a>", maxsplit=1
+    )[0]
+    assert 'aria-current="page"' in network_link
+    assert ">Operations<" not in _render_sidebar("network:vpn:read")
+
+
 def test_primary_admin_navigation_declares_route_permission_gates() -> None:
     source = SIDEBAR.read_text(encoding="utf-8")
     expected = {
@@ -72,7 +84,6 @@ def test_primary_admin_navigation_declares_route_permission_gates() -> None:
         "Billing": "billing_account:read",
         "Catalog": "catalog:read",
         "Network": "network:hub:read",
-        "VPN": "network:vpn:read",
         "Work Orders": "operations:dispatch:read",
         "Material Requests": "operations:material_request:read",
         "GIS / Map": "gis:map:view",
