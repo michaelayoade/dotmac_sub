@@ -1998,6 +1998,25 @@ policy to `auth.rbac_catalog` in one atomic command. Saving permissions preserve
 an unchanged legacy role name; only a genuine rename must satisfy the canonical
 lowercase identifier syntax.
 
+The permissions catalog defaults to 15 rows. Its server-owned query searches
+keys and descriptions, filters by domain across the complete catalog, counts
+active and inactive permissions, and sorts by key with a stable ID tie-breaker.
+The URL retains search, domain, page, and page size; changing filters starts at
+page one. Domain choices come from the complete catalog, not only the current
+page.
+
+The Bandwidth & Usage report paginates each already-loaded table independently
+at 15 rows. The existing top-consumer projection remains bounded to its top 20
+consumers; changing the visible table page does not alter report totals, the
+chart, or CSV export. The Walled Garden router-readiness card likewise shows
+10 rows at a time while status counts continue to cover the full router fleet.
+These read-only embedded tables show all rows if JavaScript is unavailable.
+
+The Ticket Settings ticket-type editor shows 15 matching types at a time.
+Search resets to the first page, and opening an editor moves to the page
+containing that type. Other pages remain mounted in the form so saving still
+submits the full ticket-type policy, including types outside the visible page.
+
 ---
 
 ## Model Field Reference
