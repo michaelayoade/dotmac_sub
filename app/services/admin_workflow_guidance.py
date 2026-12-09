@@ -1085,6 +1085,8 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ("/admin/reports/ncc-complaints", "/admin/reports/ncc-weekly-runs"),
         "Use the default completed Monday-Sunday reporting week unless NCC has explicitly named another date range.",
         "Review the customer ticket values shown in the table and the Not yet filable count; resolve every FAIL before exporting.",
+        "Scan the compact table for filing status, ticket, customer, subject, category, opening date, complaint status, and SLA result. Open Details on a row to review its remaining NCC fields.",
+        "Use Choose columns to show the fields needed for this review. Show all reveals every table field, and Reset to default restores the compact view; these choices stay in this browser across pages and reporting weeks.",
         "Download the CSV and confirm the filename follows the required week format, such as 36_2026_COMPLAINTS_DOTMAC.csv.",
         "Upload exactly one CSV file to the provider folder in Box.",
         notes=(
@@ -2366,14 +2368,15 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
     ),
     "ncc-complaints-report": (
         _action("select-report-week", "Select the reporting week", 0),
-        _action("validate-complaints", "Validate complaint rows", 1),
+        _action("validate-complaints", "Validate complaint rows", 1, 2),
+        _action("choose-complaint-columns", "Choose table columns", 3),
         _action(
-            "export-ncc-csv", "Export the NCC CSV", 2, permission="reports:ncc:export"
+            "export-ncc-csv", "Export the NCC CSV", 4, permission="reports:ncc:export"
         ),
         _action(
             "submit-ncc-csv",
             "Submit the CSV to Box",
-            3,
+            5,
             permission="reports:ncc:export",
         ),
     ),
