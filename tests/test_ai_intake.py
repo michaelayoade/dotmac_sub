@@ -678,6 +678,60 @@ def test_response_validator_accepts_every_advertised_purpose(action):
 
 
 @pytest.mark.parametrize(
+    ("action", "provider_purpose", "expected_purpose"),
+    [
+        ("ask_question", " ASK QUESTION ", "acknowledgement_question"),
+        ("provide_guidance", "PROVIDE-GUIDANCE", "guidance"),
+        ("wait_for_customer", "Wait for Customer", "status_update"),
+        ("resolve", "RESOLVE", "resolution"),
+        ("handoff", "HANDOFF", "handoff"),
+        ("ask_question", "Acknowledgement Question", "acknowledgement_question"),
+        ("ask_question", "CLARIFICATION", "clarification"),
+        ("provide_guidance", "STATUS-UPDATE", "status_update"),
+    ],
+)
+def test_composition_normalizes_selected_action_and_purpose_spelling(
+    db_session, monkeypatch, action, provider_purpose, expected_purpose
+):
+    selected_action = AiIntakeNextAction(action)
+    question = selected_action is AiIntakeNextAction.ask_question
+    step = AiIntakePlaybookStepContext(
+        key="connection_medium" if question else None,
+        action=selected_action,
+        approved_instruction="Follow the selected action.",
+    )
+    request = _composition_request().model_copy(update={"playbook_step": step})
+    monkeypatch.setattr(
+        ai_intake,
+        "_gateway",
+        lambda: _Gateway(
+            json.dumps(
+                {
+                    "response_text": (
+                        "Is it the same over Wi-Fi and Ethernet?"
+                        if question
+                        else "We will follow the approved next step."
+                    ),
+                    "purpose": provider_purpose,
+                    "follow_up_fact_key": step.key,
+                }
+            )
+        ),
+    )
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=request,
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "model"
+    assert outcome.purpose is AiIntakeResponsePurpose(expected_purpose)
+    assert outcome.safety_reason is None
+
+
+@pytest.mark.parametrize(
     ("preamble", "suffix"),
     [
         ("Here's the reply: ", ""),
@@ -722,7 +776,7 @@ def test_prefixed_provider_json_still_runs_response_safety_validation(
     payload = json.dumps(
         {
             "response_text": "Is it slow on Wi-Fi? Is it slow over Ethernet?",
-            "purpose": "clarification",
+            "purpose": "Ask Question",
             "follow_up_fact_key": "connection_medium",
             "acknowledges_issue": False,
             "acknowledges_frustration": False,
@@ -775,8 +829,16 @@ def test_prefixed_provider_json_rejects_extra_content(db_session, monkeypatch, s
             "composition_parse_failure",
         ),
         (
-            'Here\'s the reply: {"response_text": "Is it slow?", "purpose": "ask_question"}',
+            'Here\'s the reply: {"response_text": "Is it slow?", "purpose": "provide_guidance"}',
             "invalid_response_purpose",
+        ),
+        (
+            '{"response_text": "Is it slow?", "purpose": "unknown purpose"}',
+            "invalid_response_purpose",
+        ),
+        (
+            '{"response_text": "Is it slow?", "purpose": "RESOLUTION"}',
+            "response_purpose_mismatch",
         ),
         (
             '{"response_text": "Is it slow?", "purpose": "clarification"},',

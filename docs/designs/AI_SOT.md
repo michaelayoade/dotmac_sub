@@ -147,7 +147,11 @@ provides proportionate examples accepted by the validator. The composer accepts
 a narrowly recognized provider introduction before one complete JSON object,
 including a single terminal comma after that object, then applies the same
 typed schema and safety validation; arbitrary prose or multiple objects still
-fail closed. Safe response reasons distinguish provider unavailability, parse
+fail closed. Before schema validation, purpose spelling is normalized for case,
+spaces, and hyphens; an echoed backend-selected action is mapped to its
+canonical response purpose. An unrelated action or unknown purpose still fails
+validation, and accepted responses still pass the full safety validator. Safe
+response reasons distinguish provider unavailability, parse
 failure, schema failure, and invalid purpose without retaining raw model output.
 The response-composition template version is `ai-intake-response/2`.
 Internal notes are excluded. Customer content and obvious credentials are

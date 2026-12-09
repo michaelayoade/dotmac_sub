@@ -1342,6 +1342,21 @@ def _parse_composition_json(content: str) -> dict[str, object]:
     return parse_json_object(payload)
 
 
+def _normalize_composition_purpose(
+    payload: dict[str, object],
+    request: AiCustomerResponseCompositionRequest,
+) -> dict[str, object]:
+    """Repair only purpose spelling or an echo of the selected backend action."""
+
+    raw_purpose = payload.get("purpose")
+    if not isinstance(raw_purpose, str):
+        return payload
+    purpose = re.sub(r"[\s-]+", "_", raw_purpose.strip().lower())
+    if purpose == request.playbook_step.action.value:
+        purpose = _fallback_response_purpose(request).value
+    return {**payload, "purpose": purpose}
+
+
 def _response_safety_reason(
     candidate: AiProviderCustomerResponse,
     request: AiCustomerResponseCompositionRequest,
@@ -1554,8 +1569,9 @@ def compose_customer_response(
         tokens_in = response.tokens_in
         tokens_out = response.tokens_out
         try:
+            payload = _parse_composition_json(response.content)
             parsed = AiProviderCustomerResponse.model_validate(
-                _parse_composition_json(response.content)
+                _normalize_composition_purpose(payload, request)
             )
         except AIClientError:
             safety_reason = "composition_parse_failure"
