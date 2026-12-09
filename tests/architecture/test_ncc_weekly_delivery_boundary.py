@@ -63,7 +63,11 @@ def test_ncc_page_renders_internal_columns_and_validates_filing_columns():
         "filing_record = template_export_rows([record.as_mapping()])[0]" in projection
     )
     assert 'values[COLUMNS.index("VALIDATION STATUS")] = status' in projection
-    assert 'rows = ncc_workbook.template_export_rows(report["records"])' in route
+    filing_owner = _source("app/services/ncc_filing.py")
+    assert route.count("ncc_filing.filing_for_report(") == 2
+    assert (
+        "ncc_workbook.template_export_rows(snapshot.record_mappings())" in filing_owner
+    )
     assert "row.value_for(column)" in template
     assert "row.detail_groups" in template
 

@@ -1,0 +1,182 @@
+{% extends "layouts/admin.html" %}
+{% from "components/ui/macros.html" import page_header %}
+{% block title %}NCC Filing Mappings{% endblock %}
+{% set input = "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" %}
+{% set panel = "space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800" %}
+{% set button = "rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50" %}
+{% macro edit_fields(action) %}
+  {% include "components/forms/csrf_input.html" %}
+  <input type="hidden" name="revision" value="{{ version.revision }}">
+  <input type="hidden" name="week" value="{{ week }}">
+  <input type="hidden" name="page" value="{{ page }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% block content %}
+<div class="space-y-6 text-slate-900 dark:text-slate-100">
+  <a class="text-sm font-semibold text-amber-700 dark:text-amber-300" href="/admin/reports/ncc-complaints">← NCC complaints</a>
+  {% call page_header(title="NCC filing mappings", subtitle="Import the NCC standard, map Selfcare ticket values, and review a completed week.", color="amber", color2="orange") %}{% endcall %}
+  {% if error %}<p role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-900 dark:bg-rose-950 dark:text-rose-100">{{ error }}</p>{% endif %}
+  <div class="grid gap-4 lg:grid-cols-[1fr_2fr]">
+    <section class="{{ panel }}">
+      <h2 class="font-semibold">Versions</h2>
+      <ul class="space-y-2 text-sm">
+        {% for item in versions %}
+        <li><a class="underline underline-offset-4" href="{{ base }}/{{ item.id }}">
+          {{ ("Effective " ~ item.effective_week) if item.effective_week else "Draft" }}
+          · {{ (item.profile.dictionary_sha256[:8]) }} · revision {{ item.revision }}
+          {% if version and item.id == version.id %}<span class="font-semibold"> · Selected</span>{% endif %}
+        </a></li>
+        {% else %}<li>No workbooks have been imported.</li>{% endfor %}
+      </ul>
+    </section>
+    <section class="{{ panel }}">
+      <h2 class="font-semibold">Import NCC workbooks</h2>
+      <form action="{{ base }}/upload" method="post" enctype="multipart/form-data" class="space-y-3">
+        {% include "components/forms/csrf_input.html" %}
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-sm">Data dictionary <input class="{{ input }}" name="dictionary" type="file" accept=".xlsx" required></label>
+          <label class="text-sm">Validated template <input class="{{ input }}" name="template" type="file" accept=".xlsx" required></label>
+        </div>
+        <button class="{{ button }}">Import as draft</button>
+      </form>
+    </section>
+  </div>
+  {% if version %}
+  <section class="{{ panel }}">
+    <h2 class="font-semibold">{{ "Published mapping" if version.effective_week else "Draft mapping" }}</h2>
+    <p class="text-sm">{{ version.profile.fields|length }} fields · {{ version.profile.issues|length }} issue codes · {{ version.profile.geography|length }} state and territory lookups</p>
+    {% if version.effective_week %}<p class="text-sm">Effective {{ version.effective_week }} · Reviewed week {{ version.preview_week }}</p>{% endif %}
+    <details class="text-sm">
+      <summary class="cursor-pointer font-medium">Workbook provenance and filing rules</summary>
+      <dl class="mt-2 space-y-1"><dt>Dictionary SHA-256</dt><dd class="break-all font-mono">{{ version.profile.dictionary_sha256 }}</dd><dt>Template SHA-256</dt><dd class="break-all font-mono">{{ version.profile.template_sha256 }}</dd></dl>
+      <ul class="my-3 list-disc space-y-1 pl-5">{% for difference in version.profile.differences %}<li>{{ difference }}</li>{% endfor %}</ul>
+      <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+        <thead><tr><th scope="col">Field</th><th scope="col">Requirement</th><th scope="col">Dictionary guidance</th></tr></thead>
+        <tbody>{% for field in version.profile.fields %}<tr class="border-t border-slate-200 dark:border-slate-700"><td class="py-2 pr-2">{{ field.header }}</td><td class="pr-2">{{ field.requirement }}</td><td class="whitespace-pre-line">{{ field.guidance }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% if not version.effective_week %}
+    <form action="{{ base }}/{{ version.id }}/edit" method="post" class="grid items-end gap-3 sm:grid-cols-3">
+      {{ edit_fields("settings") }}
+      <label class="text-sm">Issue mapping input
+        <select name="source_type" class="{{ input }}">
+          {% for source in source_types %}<option value="{{ source.value }}" {% if version.mapping.issue_source == source %}selected{% endif %}>{{ "Selfcare ticket type" if source.value == "ticket_type" else "Agent-confirmed NCC code on ticket" }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">CAB date format
+        <select name="dates" class="{{ input }}" required>
+          <option value="">Choose the confirmed format</option>
+          {% for style in date_styles %}<option value="{{ style.value }}" {% if version.mapping.dates == style %}selected{% endif %}>{{ "DD/MM/YYYY HH:MM:SS · Template" if style.name == "template" else "DD-MM-YYYY HH:MM:SS · Dictionary" }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="{{ button }} w-fit">Save filing settings</button>
+    </form>
+    <p class="text-sm">Changing the issue input clears the issue mapping rules for this draft.</p>
+    {% endif %}
+  </section>
+  {% if not version.effective_week %}
+  <section class="{{ panel }}">
+    <h2 class="font-semibold">Map issue codes and original intake</h2>
+    <div class="grid gap-6 lg:grid-cols-2">
+      <form action="{{ base }}/{{ version.id }}/edit" method="post" class="space-y-2">
+        {{ edit_fields("issue") }}
+        <label class="block text-sm">Selfcare issue value
+          <input name="source_value" class="{{ input }}" maxlength="120" list="ncc-issue-inputs" required>
+        </label>
+        <datalist id="ncc-issue-inputs">{% if preview %}{% for value in preview.filing.rows|map(attribute="issue_input")|unique|list if value %}<option value="{{ value }}">{% endfor %}{% endif %}</datalist>
+        <label class="block text-sm">NCC issue code
+          <select name="target" class="{{ input }}" required>
+            <option value="">Choose an issue</option>
+            {% for issue in version.profile.issues %}<option value="{{ issue.code }}">{{ issue.category }} · {{ issue.label }}</option>{% endfor %}
+          </select>
+        </label>
+        <button class="{{ button }}">Save issue rule</button>
+        {% if version.mapping.issues %}
+        <ul class="space-y-1 text-sm">{% for source, target in version.mapping.issues|dictsort %}<li>{{ source }} → {{ target }}</li>{% endfor %}</ul>
+        {% endif %}
+      </form>
+      <form action="{{ base }}/{{ version.id }}/edit" method="post" class="space-y-2">
+        {{ edit_fields("intake") }}
+        <label class="block text-sm">Original Selfcare channel
+          <input name="source_value" class="{{ input }}" maxlength="80" list="ncc-intake-inputs" required>
+        </label>
+        <datalist id="ncc-intake-inputs">{% if preview %}{% for value in preview.filing.rows|map(attribute="intake_channel")|unique|list if value %}<option value="{{ value }}">{% endfor %}{% endif %}</datalist>
+        <label class="block text-sm">NCC ticket source
+          <select name="target" class="{{ input }}" required><option value="">Choose a ticket source</option>{% for value in version.profile.dropdowns.ticket_source %}<option>{{ value }}</option>{% endfor %}</select>
+        </label>
+        <button class="{{ button }}">Save intake rule</button>
+        {% if version.mapping.channels %}
+        <ul class="space-y-1 text-sm">{% for source, target in version.mapping.channels|dictsort %}<li>{{ source }} → {{ target }}</li>{% endfor %}</ul>
+        {% endif %}
+      </form>
+    </div>
+  </section>
+  {% endif %}
+  <section class="{{ panel }}">
+    <h2 class="font-semibold">Weekly preview</h2>
+    <form action="{{ base }}/{{ version.id }}" method="get" class="flex flex-wrap items-end gap-3">
+      <label class="text-sm">Week starting Monday <input type="date" name="week" value="{{ week }}" class="{{ input }}" required></label>
+      <button class="{{ button }}">Preview week</button>
+    </form>
+    {% if preview %}
+      {% set count = preview.filing.rows|length %}
+      {% set start = (page - 1) * 20 %}
+      <p class="text-sm" role="status">{{ count }} complaints · {{ preview.filing.blocked }} with filing errors</p>
+      {% if not count %}<p class="text-sm">No complaints in this week. Select a week with complaints to validate the draft.</p>{% endif %}
+      {% for row in preview.filing.rows[start:start+20] %}
+      <details class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+        <summary class="cursor-pointer"><strong>{{ row.ticket_id }}</strong> · {{ row.issue_input or "No issue input" }} · {{ row.intake_channel or "Unknown intake" }} · <span class="{{ 'text-rose-700 dark:text-rose-300' if row.errors else 'text-emerald-700 dark:text-emerald-300' }}">{{ "Needs review" if row.errors else "Valid" }}</span></summary>
+        {% if row.errors %}<ul class="my-2 list-disc pl-6 text-rose-700 dark:text-rose-300">{% for item in row.errors %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+        <dl class="my-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {% for header in preview.filing.headers %}
+          <div class="min-w-0 break-words"><dt class="font-medium">{{ header }}</dt><dd>{{ row.values[loop.index0] or "—" }}</dd></div>
+          {% endfor %}
+        </dl>
+        {% if not version.effective_week or week >= version.effective_week %}
+        {% set verified = preview.reviews.get(row.source_ticket_id) %}
+        <form action="{{ base }}/{{ version.id }}/edit" method="post" class="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+          {{ edit_fields("verify") }}
+          <input type="hidden" name="ticket_id" value="{{ row.source_ticket_id }}">
+          <p class="text-sm">Verify these details against the ticket and any NCC escalation evidence.</p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label>Language used by consumer <select name="language" class="{{ input }}" required><option value="">Choose language</option>{% for option in version.profile.dropdowns.language %}<option {% if verified and verified.language == option %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label>
+            <label>NCC complaint level <select name="complaint_type" class="{{ input }}" required><option value="">Choose level</option>{% for option in version.profile.dropdowns.complaint_type %}<option {% if verified and verified.complaint_type == option %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label>
+          </div>
+          <label class="block">NCC escalation reference for Second Level <input name="escalation_reference" maxlength="100" class="{{ input }}" value="{{ verified.escalation_reference if verified else '' }}"></label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label>Verified issue (optional) <select name="issue_code" class="{{ input }}"><option value="">Use mapping</option>{% for issue in version.profile.issues %}<option value="{{ issue.code }}" {% if verified and verified.issue_code == issue.code %}selected{% endif %}>{{ issue.label }}</option>{% endfor %}</select></label>
+            <label>Verified intake (optional) <select name="intake_source" class="{{ input }}"><option value="">Use mapping</option>{% for option in version.profile.dropdowns.ticket_source %}<option {% if verified and verified.intake_source == option %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label>
+          </div>
+          <label class="block">Verified ISP device ID (optional) <input name="device_id" maxlength="15" class="{{ input }}" value="{{ verified.device_id if verified else '' }}"></label>
+          <label class="block">Verified resolution note (optional) <textarea name="note" class="{{ input }}" rows="2" maxlength="500">{{ verified.note if verified else "" }}</textarea></label>
+          <button class="{{ button }}">Save verified facts</button>
+        </form>
+        {% endif %}
+      </details>
+      {% endfor %}
+      {% if count > 20 %}
+      <nav class="flex gap-4 text-sm" aria-label="Preview pages">
+        {% if page > 1 %}<a class="underline" href="?week={{ week }}&amp;page={{ page-1 }}">Previous</a>{% endif %}
+        <span>Page {{ page }}</span>
+        {% if start + 20 < count %}<a class="underline" href="?week={{ week }}&amp;page={{ page+1 }}">Next</a>{% endif %}
+      </nav>
+      {% endif %}
+    {% endif %}
+  </section>
+  {% if preview and not version.effective_week %}
+  <section class="{{ panel }}">
+    <h2 class="font-semibold">Publish mapping</h2>
+    {% if not preview.can_publish %}<p class="text-sm">Select the filing date format and resolve all errors in a non-empty preview before publishing. No CAB-approved N/A exceptions are configured.</p>{% endif %}
+    <form action="{{ base }}/{{ version.id }}/publish" method="post" class="flex flex-wrap items-end gap-3">
+      {% include "components/forms/csrf_input.html" %}
+      <input type="hidden" name="revision" value="{{ version.revision }}">
+      <input type="hidden" name="week" value="{{ week }}">
+      <input type="hidden" name="preview_digest" value="{{ preview.filing.fingerprint() }}">
+      <label class="text-sm">Effective Monday <input type="date" name="effective_week" value="{{ week }}" min="{{ week }}" class="{{ input }}" required></label>
+      <button class="{{ button }}" {% if not preview.can_publish %}disabled{% endif %}>Publish validated mapping</button>
+    </form>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -62,6 +62,7 @@ from app.services.list_query import (
     ListQuery,
     PageMeta,
 )
+from app.services.ncc_filing_profile import Filing, FilingInput, ReportFacts, field_key
 from app.services.ncc_subscriber_report import _UNKNOWN, infer_state, normalize_state
 from app.services.ncc_workbook import (
     COLUMNS,
@@ -78,6 +79,10 @@ from app.services.ncc_workbook import (
     SUBCATEGORY_BY_CODE as _SUBCATEGORY_BY_CODE,
 )
 from app.services.support_ticket_contracts import InternalOperationalTicketSource
+from app.services.team_inbox_receive import (
+    ConversationIntakeQuery,
+    query_conversation_intake,
+)
 
 OPERATOR_PREFIX = "DOTMAC"
 
@@ -128,12 +133,26 @@ class NccComplaintRecord:
 
     values: tuple[str, ...]
     status_variant: str
+    filing_input: FilingInput | None = None
 
     @classmethod
-    def from_mapping(cls, record: dict[str, str]) -> NccComplaintRecord:
+    def from_mapping(
+        cls,
+        record: dict[str, str],
+        *,
+        ticket_id: uuid.UUID | None = None,
+        filing_facts: ReportFacts | None = None,
+    ) -> NccComplaintRecord:
+        values = tuple(str(record.get(column, "")) for column in COLUMNS)
+        filing_input = (
+            FilingInput(ticket_id=ticket_id, values=values, facts=filing_facts)
+            if ticket_id is not None and filing_facts is not None
+            else None
+        )
         return cls(
-            values=tuple(str(record.get(column, "")) for column in COLUMNS),
+            values=values,
             status_variant=str(record.get("_status_variant", "")),
+            filing_input=filing_input,
         )
 
     def as_mapping(self) -> dict[str, str]:
@@ -258,7 +277,10 @@ _DETAIL_GROUPS = (
 
 
 def project_complaints_table_page(
-    *, table_page: NccComplaintsTablePage
+    *,
+    table_page: NccComplaintsTablePage,
+    filing: Filing | None = None,
+    filing_error: str = "",
 ) -> NccComplaintsTableView:
     """Present a short table while retaining each exact NCC field for review."""
     ordered_keys = (
@@ -276,10 +298,34 @@ def project_complaints_table_page(
         for key in ordered_keys
     )
     rows = []
+    filing_by_id = (
+        {item.source_ticket_id: item for item in filing.rows} if filing else {}
+    )
+    filing_keys = (
+        tuple(field_key(header) for header in filing.headers) if filing else ()
+    )
     for record in table_page.records:
         values = list(record.values)
-        filing_record = template_export_rows([record.as_mapping()])[0]
-        status = validation_status(filing_record)
+        if filing_error:
+            status = "[FAIL] " + filing_error
+        elif filing is not None:
+            filed = (
+                filing_by_id.get(record.filing_input.ticket_id)
+                if record.filing_input
+                else None
+            )
+            if filed is None:
+                status = "[FAIL] No validated filing row for this complaint."
+            else:
+                filing_values = dict(zip(filing_keys, filed.values, strict=True))
+                values = [
+                    filing_values.get(field_key(column), original)
+                    for column, original in zip(COLUMNS, record.values, strict=True)
+                ]
+                status = filed.validation_message
+        else:
+            filing_record = template_export_rows([record.as_mapping()])[0]
+            status = validation_status(filing_record)
         values[COLUMNS.index("VALIDATION STATUS")] = status
         customer = (
             " ".join(
@@ -753,9 +799,9 @@ def _is_test_record(record: dict[str, str]) -> bool:
     return clean_text(record["Subject"]).lower() in {"test", "this is a test"}
 
 
-def build_records(
+def _project_records(
     db: Session, *, start: datetime, end: datetime
-) -> list[dict[str, str]]:
+) -> tuple[NccComplaintRecord, ...]:
     """The complaint rows for the window, in ``ncc_workbook.COLUMNS`` order.
 
     Windowed on ``created_at`` (when the complaint reached us), matching CRM.
@@ -793,15 +839,61 @@ def build_records(
             .all()
         }
 
-    records: list[dict[str, str]] = []
+    origin_ids = frozenset(
+        ticket.origin_conversation_id
+        for ticket in tickets
+        if ticket.origin_conversation_id is not None
+    )
+    original_channels = {
+        item.conversation_id: item.channel
+        for item in query_conversation_intake(
+            db=db, query=ConversationIntakeQuery(origin_ids)
+        )
+    }
+    records: list[NccComplaintRecord] = []
     for ticket in tickets:
         if _is_excluded(ticket):
             continue
         record = _record_for(ticket, _subscriber_for(ticket, by_id))
         if _is_test_record(record):
             continue
-        records.append(record)
-    return records
+        metadata = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
+        explicit_resolution = next(
+            (
+                note
+                for key in _RESOLUTION_NOTE_METADATA_KEYS
+                if (note := _meaningful_note(metadata.get(key)))
+            ),
+            "",
+        )
+        original_channel = (
+            original_channels.get(ticket.origin_conversation_id, "")
+            if ticket.origin_conversation_id
+            else clean_text(getattr(ticket.channel, "value", ticket.channel))
+        )
+        records.append(
+            NccComplaintRecord.from_mapping(
+                record,
+                ticket_id=ticket.id,
+                filing_facts=ReportFacts(
+                    ticket_type=clean_text(ticket.ticket_type),
+                    recorded_code=clean_text(ticket.ncc_subcategory).partition(" - ")[0]
+                    if ticket.ncc_subcategory_source == "agent"
+                    else "",
+                    intake_channel=original_channel,
+                    resolution_note=explicit_resolution,
+                ),
+            )
+        )
+    return tuple(records)
+
+
+def build_records(
+    db: Session, *, start: datetime, end: datetime
+) -> list[dict[str, str]]:
+    return [
+        record.as_mapping() for record in _project_records(db=db, start=start, end=end)
+    ]
 
 
 def query_report(
@@ -818,11 +910,12 @@ def query_report(
             details={"field": "reporting_window"},
         )
     normalized_query = NccComplaintsReportQuery(start=start, end=end)
-    records = build_records(db, start=start, end=end)
+    records = _project_records(db=db, start=start, end=end)
     by_category: Counter[str] = Counter()
     by_status: Counter[str] = Counter()
     unclassified = 0
-    for record in records:
+    for item in records:
+        record = item.as_mapping()
         category = record["Category"]
         by_status[record["Status"]] += 1
         if category:
@@ -832,7 +925,7 @@ def query_report(
 
     return NccComplaintsReportSnapshot(
         query=normalized_query,
-        records=tuple(NccComplaintRecord.from_mapping(row) for row in records),
+        records=records,
         by_category=tuple(sorted(by_category.items())),
         by_status=tuple(sorted(by_status.items())),
         # Non-zero means tickets reached the filing with no captured

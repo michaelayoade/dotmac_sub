@@ -19,7 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -86,6 +86,10 @@ class NccWeeklyReportRun(Base):
         ForeignKey("notifications.id", ondelete="SET NULL"),
         nullable=True,
     )
+    filing_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ncc_filing_profile_versions.id", name="fk_ncc_run_filing_profile"),
+    )
     failure_code: Mapped[str | None] = mapped_column(String(120))
     failure_detail: Mapped[str | None] = mapped_column(Text)
     command_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -103,3 +107,67 @@ class NccWeeklyReportRun(Base):
     )
 
     notification = relationship("Notification")
+
+
+class NccFilingProfileVersion(Base):
+    """Uploaded evidence and versioned decisions for one NCC filing profile."""
+
+    __tablename__ = "ncc_filing_profile_versions"
+    __table_args__ = (
+        CheckConstraint("revision > 0", name="ck_ncc_filing_profile_revision"),
+        CheckConstraint(
+            "(effective_week IS NULL AND published_at IS NULL AND published_by IS NULL "
+            "AND preview_week IS NULL AND preview_sha256 IS NULL) OR "
+            "(effective_week IS NOT NULL AND published_at IS NOT NULL AND published_by IS NOT NULL "
+            "AND preview_week IS NOT NULL AND preview_sha256 IS NOT NULL)",
+            name="ck_ncc_filing_profile_publication",
+        ),
+        UniqueConstraint(
+            "tenant_id", "effective_week", name="uq_ncc_filing_profile_week"
+        ),
+        UniqueConstraint(
+            "tenant_id", "command_id", name="uq_ncc_filing_profile_command"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    profile: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    mapping: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    dictionary_workbook: Mapped[bytes] = mapped_column(
+        LargeBinary, nullable=False, deferred=True
+    )
+    validated_template: Mapped[bytes] = mapped_column(
+        LargeBinary, nullable=False, deferred=True
+    )
+    created_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    command_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    effective_week: Mapped[date | None] = mapped_column(Date)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_by: Mapped[str | None] = mapped_column(String(320))
+    preview_week: Mapped[date | None] = mapped_column(Date)
+    preview_sha256: Mapped[str | None] = mapped_column(String(64))
+
+
+class NccFilingTicketReview(Base):
+    """Current reviewed filing facts for one already identified complaint."""
+
+    __tablename__ = "ncc_filing_ticket_reviews"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("support_tickets.id", name="fk_ncc_review_ticket"),
+        primary_key=True,
+    )
+    facts: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    verified_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
