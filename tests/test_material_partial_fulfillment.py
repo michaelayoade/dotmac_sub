@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -81,6 +82,7 @@ def test_unknown_historical_quantity_is_not_zero():
         "changed_request",
         "false_completed",
         "no_issue",
+        "removed_over",
     ],
 )
 def test_inconsistent_snapshot_is_rejected_before_any_projection_write(defect):
@@ -105,6 +107,8 @@ def test_inconsistent_snapshot_is_rejected_before_any_projection_write(defect):
         status = "issued"
     elif defect == "no_issue":
         rows[0] = replace(rows[0], issued_qty=Decimal("0"))
+    elif defect == "removed_over":
+        rows[0] = replace(rows[0], removed_qty=Decimal("3"))
     with pytest.raises(owner.MaterialRequestError):
         owner._fulfillment_plan(request, status, tuple(rows), NOW)
     assert all(line.metadata_ is None for line in request.items)
@@ -191,7 +195,7 @@ def test_wire_snapshot_fails_closed(defect):
     elif defect == "missing_issued":
         payload["items"][0].pop("issued_qty")
     elif defect == "unknown_version":
-        payload["fulfillment_version"] = 2
+        payload["fulfillment_version"] = 3
     elif defect == "over":
         payload["items"][0]["issued_qty"] = "6"
     with pytest.raises(ValidationError):
@@ -210,6 +214,77 @@ def test_legacy_webhook_remains_accepted():
         )
         is None
     )
+
+
+def test_removed_quantity_closes_unavailable_line_without_claiming_stock_issue():
+    payload = _wire()
+    payload["new_status"] = "ISSUED"
+    payload["fulfillment_version"] = 2
+    payload["items"][0]["issued_qty"] = "5"
+    payload["items"][0]["removed_qty"] = "0"
+    payload["items"][1]["removed_qty"] = "5"
+    typed = ErpMaterialStatusWebhook.model_validate(payload)
+    progress = material_sync.material_line_progress(
+        typed.model_dump(mode="json", exclude_none=True)
+    )
+    request = _request()
+    plan = owner._fulfillment_plan(request, "issued", progress, NOW)
+    assert plan is not None
+    assert [row.removed_qty for _, row in plan] == [Decimal("0"), Decimal("5")]
+
+
+def test_removal_before_first_issue_stays_submitted_with_other_lines_outstanding():
+    request = _request()
+    rows = (
+        owner.MaterialLineFulfillment(
+            1, "A", Decimal("5"), Decimal("0"), True, removed_qty=Decimal("5")
+        ),
+        owner.MaterialLineFulfillment(2, "B", Decimal("5"), Decimal("0")),
+    )
+    plan = owner._fulfillment_plan(request, "submitted", rows, NOW)
+    assert plan is not None
+    request.items[1].metadata_ = {
+        "erp_fulfillment": {"issued_qty": "0", "removed_qty": "5"}
+    }
+    assert owner._removed_quantity(request.items[1]) == Decimal("5")
+    assert owner._outstanding_quantity(request.items[1]) == Decimal("0")
+
+
+def test_work_order_allocation_uses_only_stock_actually_issued():
+    request = _request()
+    request.id = uuid4()
+    request.work_order_mirror_id = uuid4()
+    for line in request.items:
+        line.notes = None
+    request.items[0].metadata_ = {
+        "erp_fulfillment": {"issued_qty": "0", "removed_qty": "5"}
+    }
+    request.items[1].metadata_ = {
+        "erp_fulfillment": {"issued_qty": "3", "removed_qty": "2"}
+    }
+    db = MagicMock()
+    db.query.return_value.filter.return_value.filter.return_value.all.return_value = []
+    owner._sync_work_order_materials(db, request, status="reserved")
+    db.add.assert_called_once()
+    assert db.add.call_args.args[0].allocated_quantity == 3
+
+
+def test_removed_quantity_cannot_be_replayed_as_unissued():
+    request = _request()
+    request.items[0].metadata_ = {
+        "erp_fulfillment": {"issued_qty": "0", "removed_qty": "5"}
+    }
+    with pytest.raises(
+        owner.MaterialRequestError, match="removed quantities regressed"
+    ):
+        owner._fulfillment_plan(request, "partially_issued", _progress(), NOW)
+
+
+def test_version_two_requires_removed_quantity_on_every_line():
+    payload = _wire()
+    payload["fulfillment_version"] = 2
+    with pytest.raises(ValidationError, match="removed quantity"):
+        ErpMaterialStatusWebhook.model_validate(payload)
 
 
 def test_owner_keeps_partial_pending_and_emits_fulfillment_only_once(db_session):
