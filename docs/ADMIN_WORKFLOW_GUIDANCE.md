@@ -29,6 +29,9 @@ the same pull request. `scripts/architecture/workflow_guidance_gate.py` is run
 by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
+The Payment Proofs guide explains the status, subscriber, and local submitted
+date filters and that pagination preserves the selected scope.
+
 The Customer detail guide points staff to the Managed by row under Contact
 details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read

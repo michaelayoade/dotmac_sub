@@ -53,6 +53,13 @@ REJECT_ACTION_KEY = "payment_proof.reject"
 CORRECT_DUPLICATE_ACTION_KEY = "payment_proof.correct_duplicate"
 
 
+def parse_list_status(value: str | None) -> PaymentProofStatus | None:
+    try:
+        return PaymentProofStatus(value) if value else None
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class PaymentProofListQuery:
     status: PaymentProofStatus | None = None

@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.api.payment_proof_errors import payment_proof_http_status
 from app.db import get_db
-from app.models.payment_proof import PaymentProofStatus
 from app.services import web_billing_payment_proofs as web_payment_proofs_service
 from app.services.action_forms import ActionFormSubmission
 from app.services.auth_dependencies import has_permission, require_permission
@@ -60,10 +59,7 @@ def payment_proofs_list(
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    try:
-        selected_status = PaymentProofStatus(status) if status else None
-    except ValueError:
-        selected_status = None
+    selected_status = web_payment_proofs_service.parse_list_status(status)
     try:
         filters = web_payment_proofs_service.PaymentProofListQuery(
             status=selected_status,

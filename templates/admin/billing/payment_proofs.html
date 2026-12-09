@@ -192,11 +192,11 @@
                 </p>
                 <nav class="flex items-center gap-1">
                     {% if page > 1 %}
-                    <a href="/admin/billing/payment-proofs?page={{ page - 1 }}&per_page={{ per_page }}{{ pagination_filters }}"
+                    <a href="/admin/billing/payment-proofs?page={{ page - 1 }}&amp;per_page={{ per_page }}{{ pagination_filters }}"
                        class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700">Previous</a>
                     {% endif %}
                     {% if page < total_pages %}
-                    <a href="/admin/billing/payment-proofs?page={{ page + 1 }}&per_page={{ per_page }}{{ pagination_filters }}"
+                    <a href="/admin/billing/payment-proofs?page={{ page + 1 }}&amp;per_page={{ per_page }}{{ pagination_filters }}"
                        class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700">Next</a>
                     {% endif %}
                 </nav>
