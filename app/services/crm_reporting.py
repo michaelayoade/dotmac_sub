@@ -80,6 +80,17 @@ class CrmReportSlug(StrEnum):
     PROJECT_TASK_PERFORMANCE = "project-task-performance"
 
 
+ONLINE_ACTIVITY_DEFAULT_PER_PAGE = 30
+
+
+def operational_report_default_per_page(slug: CrmReportSlug) -> int:
+    return (
+        ONLINE_ACTIVITY_DEFAULT_PER_PAGE
+        if slug is CrmReportSlug.ONLINE_ACTIVITY
+        else 50
+    )
+
+
 class AgentPerformancePeriodPreset(StrEnum):
     TODAY = "today"
     WEEK = "week"
@@ -1366,13 +1377,11 @@ def _online_activity(db: Session, query: CrmReportQuery) -> CrmReportPage:
             db, page=query.page, per_page=query.per_page
         )
     rows = tuple(
-        tuple(
-            _text(item.get(key))
-            for key in (
-                "subscriber_number",
-                "status",
-                "last_seen",
-            )
+        (
+            _text(item["subscriber_number"]),
+            item["subscriber_name"],
+            _text(item["status"]),
+            item["last_seen"] or "-",
         )
         for item in raw
     )
@@ -1381,6 +1390,7 @@ def _online_activity(db: Session, query: CrmReportQuery) -> CrmReportPage:
         (CrmReportMetric("Online customers", str(total), "Fresh RADIUS sessions"),),
         (
             "Subscriber number",
+            "Subscriber name",
             "Status",
             "Last activity",
         ),

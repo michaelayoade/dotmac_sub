@@ -109,12 +109,12 @@ Plain-English flow: The provisioning owner calculates field-work statistics and 
 ## Online activity
 
 REPORT: Online Activity
-Data source: Subscriber, active Subscription, and RadiusAccountingSession.
+Data source: Subscriber identity, active Subscription, and RadiusAccountingSession.
 Backend query/service: Internal `crm_api.online_subscribers`, mapped by `crm_reporting`.
 Transformation/calculation: Uses the newest non-stopped, non-ended session per subscriber where coalesced last-update/session-start/creation time is within 24 hours.
 Route/API: `/admin/reports/operational/online-activity`; CSV under `/export`.
 UI component/template: `templates/admin/reports/operational.html`.
-Displayed as: Online Customers card and subscriber-number/status/last-activity table.
+Displayed as: Online Customers card and a 30-row default table with subscriber number, canonical subscriber name, status, and last activity. The page shows last activity in WAT with a relative hint; CSV retains the UTC timestamp.
 Permission: `customer:read`.
 Ownership: RADIUS observations are external facts projected into Self-Care.
 Data freshness/synchronization: Live query with a 24-hour freshness threshold; effective freshness follows interim accounting updates.

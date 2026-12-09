@@ -451,6 +451,7 @@ def test_online_activity_maps_the_internal_api_contract(monkeypatch, db_session)
                 {
                     "id": "subscriber-id",
                     "subscriber_number": "SUB-1001",
+                    "subscriber_name": "Ada Lovelace",
                     "status": "active",
                     "last_seen": "2026-08-12T09:30:00+00:00",
                 }
@@ -465,8 +466,77 @@ def test_online_activity_maps_the_internal_api_contract(monkeypatch, db_session)
         query=crm_reporting.CrmReportQuery(),
     )
 
-    assert report.columns == ("Subscriber number", "Status", "Last activity")
-    assert report.rows == (("Sub-1001", "Active", "2026-08-12T09:30:00+00:00"),)
+    assert report.columns == (
+        "Subscriber number",
+        "Subscriber name",
+        "Status",
+        "Last activity",
+    )
+    assert report.rows == (
+        ("Sub-1001", "Ada Lovelace", "Active", "2026-08-12T09:30:00+00:00"),
+    )
+    csv_text = crm_reporting.build_csv(report)
+    assert "Subscriber name" in csv_text
+    assert "2026-08-12T09:30:00+00:00" in csv_text
+
+
+def test_online_activity_uses_30_rows_by_default_without_changing_other_reports():
+    assert (
+        crm_reporting.operational_report_default_per_page(
+            crm_reporting.CrmReportSlug.ONLINE_ACTIVITY
+        )
+        == 30
+    )
+    assert (
+        crm_reporting.operational_report_default_per_page(
+            crm_reporting.CrmReportSlug.BILLING_RISK
+        )
+        == 50
+    )
+
+
+def test_online_activity_page_passes_30_row_default_to_report_owner(
+    db_session, monkeypatch
+):
+    definition = crm_reporting.REPORT_DEFINITIONS[
+        crm_reporting.CrmReportSlug.ONLINE_ACTIVITY
+    ]
+    observed = {}
+    monkeypatch.setattr(
+        report_routes, "_operational_definition", lambda *_args: definition
+    )
+    monkeypatch.setattr(report_routes, "_base_context", lambda *_args: {})
+
+    def capture_report(_db, *, slug, query):
+        observed["slug"] = slug
+        observed["per_page"] = query.per_page
+        return object()
+
+    monkeypatch.setattr(crm_reporting, "get_report", capture_report)
+    monkeypatch.setattr(
+        report_routes.templates,
+        "TemplateResponse",
+        lambda _template, context: context,
+    )
+
+    context = report_routes.reports_operational_page(
+        request=SimpleNamespace(),
+        report_slug="online-activity",
+        range_value="month",
+        date_from=None,
+        date_to=None,
+        search=None,
+        service_team_id=None,
+        page=1,
+        per_page=None,
+        db=db_session,
+    )
+
+    assert observed == {
+        "slug": crm_reporting.CrmReportSlug.ONLINE_ACTIVITY,
+        "per_page": 30,
+    }
+    assert context["per_page"] == 30
 
 
 def test_subscriber_overview_projects_plan_region_and_ticket_counts(

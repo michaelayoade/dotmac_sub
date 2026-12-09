@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from time import monotonic
-from typing import Any
+from typing import Any, TypedDict
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -1050,9 +1050,17 @@ def billing_risk_rows_for_subscribers(
     return rows
 
 
+class OnlineSubscriberRow(TypedDict):
+    id: str
+    subscriber_number: str | None
+    subscriber_name: str
+    status: str | None
+    last_seen: str | None
+
+
 def online_subscribers(
     db: Session, *, page: int, per_page: int
-) -> tuple[list[dict[str, Any]], int]:
+) -> tuple[list[OnlineSubscriberRow], int]:
     cutoff = cutoff_ago(ONLINE_FRESH_SECONDS)
     last_seen = func.coalesce(
         RadiusAccountingSession.last_update_at,
@@ -1062,9 +1070,6 @@ def online_subscribers(
     ranked = (
         select(
             Subscriber.id.label("subscriber_id"),
-            Subscriber.subscriber_number,
-            Subscriber.account_number,
-            Subscriber.status,
             last_seen.label("last_seen"),
             func.row_number()
             .over(partition_by=Subscriber.id, order_by=last_seen.desc())
@@ -1085,7 +1090,13 @@ def online_subscribers(
     )
     latest = select(ranked).where(ranked.c.session_rank == 1).subquery()
     rows = db.execute(
-        select(latest, func.count().over().label("total"))
+        select(
+            Subscriber,
+            latest.c.last_seen,
+            func.count().over().label("total"),
+        )
+        .select_from(Subscriber)
+        .join(latest, latest.c.subscriber_id == Subscriber.id)
         .order_by(latest.c.subscriber_id)
         .offset((page - 1) * per_page)
         .limit(per_page)
@@ -1098,9 +1109,12 @@ def online_subscribers(
     return (
         [
             {
-                "id": str(row.subscriber_id),
-                "subscriber_number": row.subscriber_number or row.account_number,
-                "status": enum_value(row.status),
+                "id": str(row.Subscriber.id),
+                "subscriber_number": (
+                    row.Subscriber.subscriber_number or row.Subscriber.account_number
+                ),
+                "subscriber_name": subscriber_name(row.Subscriber),
+                "status": enum_value(row.Subscriber.status),
                 "last_seen": utc_iso(row.last_seen),
             }
             for row in rows
