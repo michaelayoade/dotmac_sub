@@ -3844,6 +3844,9 @@ remain validation errors rather than silently widening the requested scope.
     granularly gated by `reseller:read` (list) and `reseller:write` (create/edit),
     split off the shared `customer:read`/`customer:write`; migration preserves access
     by granting the reseller permissions to current customer-permission holders.
+    The reseller detail read scopes summary counts, balances, and support tickets
+    with a database subscriber-ID query; only the visible subscriber page is
+    materialized. The subscriber assignment remains the authoritative input.
 15. `ui.work_order_list_projection` (`app.services.web_dispatch_work_orders`)
     declares the admin work-order list capabilities with `ui.list_contracts` and
     delegates the read to `work_order_views.query_work_orders`

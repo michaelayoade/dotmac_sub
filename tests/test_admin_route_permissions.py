@@ -509,6 +509,15 @@ def test_reseller_routes_require_customer_permissions():
         admin_resellers.router, "/resellers", "GET", "reseller:read"
     )
     assert _route_has_permission(
+        admin_resellers.router, "/resellers/{reseller_id}", "GET", "reseller:read"
+    )
+    assert _route_has_permission(
+        admin_resellers.router, "/resellers/new", "GET", "reseller:write"
+    )
+    assert _route_has_permission(
+        admin_resellers.router, "/resellers/{reseller_id}/edit", "GET", "reseller:write"
+    )
+    assert _route_has_permission(
         admin_resellers.router, "/resellers", "POST", "reseller:write"
     )
     assert _route_has_permission(
