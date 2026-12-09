@@ -26,8 +26,10 @@ from app.schemas.ai_intake import (
     AiIntakePlaybookStepContext,
     AiIntakeReason,
     AiIntakeRequest,
+    AiIntakeResponsePurpose,
     AiIntakeSafeCustomerIdentity,
     AiIntakeStatus,
+    AiProviderCustomerResponse,
 )
 from app.schemas.ai_operations import AiIntakeConfigUpsert
 from app.services import ai_intake
@@ -581,6 +583,245 @@ def _composition_request() -> AiCustomerResponseCompositionRequest:
     )
 
 
+@pytest.mark.parametrize(
+    ("action", "allowed_purposes", "fallback_purpose"),
+    [
+        (
+            AiIntakeNextAction.ask_question,
+            ("acknowledgement_question", "clarification"),
+            AiIntakeResponsePurpose.acknowledgement_question,
+        ),
+        (
+            AiIntakeNextAction.provide_guidance,
+            ("guidance", "status_update"),
+            AiIntakeResponsePurpose.guidance,
+        ),
+        (
+            AiIntakeNextAction.wait_for_customer,
+            ("status_update",),
+            AiIntakeResponsePurpose.status_update,
+        ),
+        (
+            AiIntakeNextAction.resolve,
+            ("resolution",),
+            AiIntakeResponsePurpose.resolution,
+        ),
+        (
+            AiIntakeNextAction.handoff,
+            ("handoff",),
+            AiIntakeResponsePurpose.handoff,
+        ),
+    ],
+)
+def test_composition_prompt_and_fallback_share_action_purpose_contract(
+    action, allowed_purposes, fallback_purpose
+):
+    step = AiIntakePlaybookStepContext(
+        key="connection_medium" if action is AiIntakeNextAction.ask_question else None,
+        action=action,
+        approved_instruction="Follow the selected action.",
+    )
+    request = _composition_request().model_copy(update={"playbook_step": step})
+
+    projection = json.loads(ai_intake._composition_prompt(request))
+    contract = projection["response_contract"]
+
+    assert contract["allowed_purposes"] == list(allowed_purposes)
+    assert contract["follow_up_fact_key"] == step.key
+    assert contract["question_mark_count"] == (
+        1 if action is AiIntakeNextAction.ask_question else 0
+    )
+    assert ai_intake._fallback_response_purpose(request) is fallback_purpose
+    assert set(allowed_purposes) <= {
+        purpose.value for purpose in AiIntakeResponsePurpose
+    }
+    assert (
+        "response_contract.allowed_purposes" in ai_intake._composition_system_prompt()
+    )
+    assert (
+        "response_contract.question_mark_count"
+        in ai_intake._composition_system_prompt()
+    )
+    assert "acknowledges_frustration true" in ai_intake._composition_system_prompt()
+    assert (
+        "response_contract.frustration_acknowledgement_examples"
+        in ai_intake._composition_system_prompt()
+    )
+
+
+def test_composition_purpose_contract_covers_every_action():
+    assert set(ai_intake._RESPONSE_PURPOSES_BY_ACTION) == set(AiIntakeNextAction)
+
+
+@pytest.mark.parametrize("action", list(AiIntakeNextAction))
+def test_response_validator_accepts_every_advertised_purpose(action):
+    question = action is AiIntakeNextAction.ask_question
+    step = AiIntakePlaybookStepContext(
+        key="connection_medium" if question else None,
+        action=action,
+        approved_instruction="Follow the selected action.",
+    )
+    request = _composition_request().model_copy(update={"playbook_step": step})
+    contract = json.loads(ai_intake._composition_prompt(request))["response_contract"]
+
+    for purpose in contract["allowed_purposes"]:
+        candidate = AiProviderCustomerResponse(
+            response_text=(
+                "Is it the same over Wi-Fi and Ethernet?"
+                if question
+                else "We will follow the approved next step."
+            ),
+            purpose=purpose,
+            follow_up_fact_key=step.key,
+        )
+        assert ai_intake._response_safety_reason(candidate, request) is None
+
+
+@pytest.mark.parametrize(
+    ("preamble", "suffix"),
+    [
+        ("Here's the reply: ", ""),
+        ("Here is the response:\n", ""),
+        ("Here's the reply: ", ","),
+    ],
+)
+def test_response_composition_accepts_prefixed_provider_json(
+    db_session, monkeypatch, preamble, suffix
+):
+    payload = json.dumps(
+        {
+            "response_text": (
+                "I'm sorry the connection has been slow. "
+                "Is it the same over Wi-Fi and Ethernet?"
+            ),
+            "purpose": "acknowledgement_question",
+            "follow_up_fact_key": "connection_medium",
+            "acknowledges_issue": True,
+            "acknowledges_frustration": False,
+        }
+    )
+    monkeypatch.setattr(
+        ai_intake, "_gateway", lambda: _Gateway(preamble + payload + suffix)
+    )
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=_composition_request(),
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "model"
+    assert outcome.purpose is AiIntakeResponsePurpose.acknowledgement_question
+    assert outcome.safety_reason is None
+
+
+def test_prefixed_provider_json_still_runs_response_safety_validation(
+    db_session, monkeypatch
+):
+    payload = json.dumps(
+        {
+            "response_text": "Is it slow on Wi-Fi? Is it slow over Ethernet?",
+            "purpose": "clarification",
+            "follow_up_fact_key": "connection_medium",
+            "acknowledges_issue": False,
+            "acknowledges_frustration": False,
+        }
+    )
+    monkeypatch.setattr(
+        ai_intake, "_gateway", lambda: _Gateway("Here's the reply: " + payload)
+    )
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=_composition_request(),
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "template"
+    assert outcome.safety_reason == "question_count_mismatch"
+
+
+@pytest.mark.parametrize("suffix", [" trailing prose", ' {"another": "object"}'])
+def test_prefixed_provider_json_rejects_extra_content(db_session, monkeypatch, suffix):
+    payload = json.dumps(
+        {
+            "response_text": "Is it the same over Wi-Fi and Ethernet?",
+            "purpose": "clarification",
+            "follow_up_fact_key": "connection_medium",
+        }
+    )
+    monkeypatch.setattr(
+        ai_intake, "_gateway", lambda: _Gateway("Here's the reply: " + payload + suffix)
+    )
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=_composition_request(),
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "template"
+    assert outcome.safety_reason == "composition_parse_failure"
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_reason"),
+    [
+        (
+            'Summary: {"response_text": "Is it slow?", "purpose": "clarification"}',
+            "composition_parse_failure",
+        ),
+        (
+            'Here\'s the reply: {"response_text": "Is it slow?", "purpose": "ask_question"}',
+            "invalid_response_purpose",
+        ),
+        (
+            '{"response_text": "Is it slow?", "purpose": "clarification"},',
+            "composition_parse_failure",
+        ),
+    ],
+)
+def test_composition_recovery_keeps_prefix_and_schema_limits(
+    db_session, monkeypatch, content, expected_reason
+):
+    monkeypatch.setattr(ai_intake, "_gateway", lambda: _Gateway(content))
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=_composition_request(),
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "template"
+    assert outcome.safety_reason == expected_reason
+
+
+def test_composition_schema_failure_has_distinct_safe_reason(db_session, monkeypatch):
+    payload = json.dumps(
+        {
+            "response_text": "Is it the same over Wi-Fi and Ethernet?",
+            "purpose": "clarification",
+            "follow_up_fact_key": "connection_medium",
+            "acknowledges_issue": "true",
+        }
+    )
+    monkeypatch.setattr(ai_intake, "_gateway", lambda: _Gateway(payload))
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=_composition_request(),
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "template"
+    assert outcome.safety_reason == "composition_schema_validation_failure"
+
+
 def test_response_composition_uses_existing_gateway_and_returns_empathy(
     db_session, monkeypatch
 ):
@@ -929,6 +1170,40 @@ def test_validator_accepts_natural_acknowledgement_and_neutral_question(
     assert outcome.response_source == "model"
     assert outcome.response_text == response
     assert outcome.acknowledges_frustration is True
+
+
+def test_frustration_example_in_prompt_passes_validator(db_session, monkeypatch):
+    response = "That sounds exhausting. Is it the same over Wi-Fi and Ethernet?"
+    gateway = _Gateway(
+        json.dumps(
+            {
+                "response_text": response,
+                "purpose": "clarification",
+                "follow_up_fact_key": "connection_medium",
+                "acknowledges_frustration": True,
+            }
+        )
+    )
+    monkeypatch.setattr(ai_intake, "_gateway", lambda: gateway)
+    request = _composition_request().model_copy(
+        update={"acknowledgement_required": True}
+    )
+
+    outcome = ai_intake.compose_customer_response(
+        db_session,
+        request=request,
+        fallback_text="Is it the same over Wi-Fi and Ethernet?",
+        fallback_source="template",
+    )
+
+    assert outcome.response_source == "model"
+    assert outcome.response_text == response
+    assert outcome.acknowledges_issue is False
+    projection = json.loads(str(gateway.calls[0]["prompt"]))
+    assert (
+        "That sounds exhausting"
+        in projection["response_contract"]["frustration_acknowledgement_examples"]
+    )
 
 
 def test_validator_rejects_device_scope_wording_that_assumes_multiple_devices(
