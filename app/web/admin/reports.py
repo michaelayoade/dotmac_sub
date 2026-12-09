@@ -3092,12 +3092,17 @@ def reports_ncc_complaints(
     # Surface, per row, whether it is filable — the workbook's own validator
     # is the authority, so the officer sees exactly what CRM's export would.
     rows = []
-    for record in ncc_workbook.template_export_rows(
-        [item.as_mapping() for item in table_page.records]
-    ):
-        status = ncc_workbook.validation_status(record)
+    for item in table_page.records:
+        display_record = item.as_mapping()
+        filing_record = ncc_workbook.template_export_rows([display_record])[0]
+        status = ncc_workbook.validation_status(filing_record)
+        display_record["VALIDATION STATUS"] = status
         rows.append(
-            {"record": record, "validation": status, "ok": status.startswith("[OK]")}
+            {
+                "record": display_record,
+                "validation": status,
+                "ok": status.startswith("[OK]"),
+            }
         )
     not_filable = sum(
         1

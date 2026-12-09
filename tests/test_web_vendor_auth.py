@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from http.cookies import SimpleCookie
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlparse
@@ -249,6 +250,17 @@ def test_unknown_user_response_matches_vendor_bad_password(
 
 
 def test_vendor_mfa_success_and_invalid_code(db_session, monkeypatch) -> None:
+    # Keep both submissions in one TOTP interval even on a slow CI worker.
+    fixed_time = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    verify = pyotp.TOTP.verify
+    monkeypatch.setattr(pyotp.TOTP, "now", lambda self: self.at(fixed_time))
+    monkeypatch.setattr(
+        pyotp.TOTP,
+        "verify",
+        lambda self, code, valid_window=0: verify(
+            self, code, for_time=fixed_time, valid_window=valid_window
+        ),
+    )
     username = f"vendor-mfa-{uuid4().hex[:8]}@example.com"
     system_user, _credential = _vendor_identity(db_session, username=username)
     totp = _enable_mfa(db_session, system_user, monkeypatch)
