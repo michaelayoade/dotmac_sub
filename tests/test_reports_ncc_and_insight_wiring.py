@@ -230,7 +230,7 @@ def test_ncc_page_and_csv_show_only_customer_rows_with_matching_values(
         date_from="2026-08-01", date_to="2026-08-31", db=db_session
     ).body.decode()
 
-    assert ">Ada</td>" in body
+    assert "Ada Obi" in body
     assert "2348030000000" in body
     assert "NCC-CUSTOMER-1" in body
     assert "Shared cabinet outage" not in body
