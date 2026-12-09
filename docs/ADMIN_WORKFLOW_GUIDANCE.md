@@ -33,6 +33,11 @@ The System Overview guide explains Roles and Permissions pagination. Permission
 search and domain filters scope the complete catalog before paging, and page
 links preserve the selected scope.
 
+The Reports guide explains that Online Activity shows a subscriber name and a
+WAT Last activity time, while its CSV retains UTC timestamps. On Agent
+Performance and My Performance, preset periods calculate their dates; From and
+To appear only for Custom and are required there.
+
 The Customer detail guide points staff to the Managed by row under Contact
 details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read
