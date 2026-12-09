@@ -198,6 +198,20 @@ class MaterialRequestView:
             return "partially_issued"
         return self.status.value
 
+    @property
+    def status_variant(self) -> str:
+        return {
+            "issued": "success",
+            "fulfilled": "success",
+            "canceled": "error",
+            "rejected": "error",
+            "sync_failed": "error",
+            "partially_issued": "warning",
+            "pending_stock": "warning",
+            "cancellation_pending": "warning",
+            "draft": "neutral",
+        }.get(self.fulfillment_status, "info")
+
 
 @dataclass(frozen=True, slots=True)
 class MaterialRequestPage:
@@ -483,6 +497,7 @@ def list_staff_material_requests(
     scope: MaterialRequestScope | None = None,
     page: int = 1,
     per_page: int = 25,
+    search: str | None = None,
 ) -> MaterialRequestPage:
     query = _staff_request_query(db)
     if status is not None:
@@ -490,6 +505,43 @@ def list_staff_material_requests(
     if work_order_public_id:
         query = query.join(FieldMaterialRequest.work_order_mirror).filter(
             WorkOrder.public_id == work_order_public_id.strip()
+        )
+    term = (search or "").strip()
+    if term:
+        ticket_term = (
+            term[7:].strip() if term.casefold().startswith("ticket ") else term
+        )
+
+        # Escape SQL wildcards so references are searched as literal text.
+        def pattern(value: str) -> str:
+            return (
+                "%"
+                + value.replace("/", "//").replace("%", "/%").replace("_", "/_")
+                + "%"
+            )
+
+        project_match = or_(
+            Project.number.ilike(pattern(term), escape="/"),
+            Project.code.ilike(pattern(term), escape="/"),
+        )
+        ticket_match = Ticket.number.ilike(pattern(ticket_term), escape="/")
+        task_match = or_(
+            ProjectTask.project.has(project_match), ProjectTask.ticket.has(ticket_match)
+        )
+        query = query.filter(
+            or_(
+                FieldMaterialRequest.project.has(project_match),
+                FieldMaterialRequest.ticket.has(ticket_match),
+                FieldMaterialRequest.project_task.has(task_match),
+                FieldMaterialRequest.work_order_mirror.has(
+                    or_(
+                        WorkOrder.public_id.ilike(pattern(term), escape="/"),
+                        WorkOrder.project.has(project_match),
+                        WorkOrder.origin_ticket.has(ticket_match),
+                        WorkOrder.project_task.has(task_match),
+                    )
+                ),
+            )
         )
     if scope is not None and any(
         (scope.ticket_id, scope.project_id, scope.project_task_id)
@@ -527,10 +579,12 @@ def list_staff_material_requests(
                 )
             )
     total = int(query.with_entities(func.count(FieldMaterialRequest.id)).scalar() or 0)
-    safe_page = max(1, page)
-    safe_per_page = min(100, max(10, per_page))
+    safe_per_page = per_page if per_page in (10, 25, 50, 100) else 25
+    safe_page = min(max(1, page), max(1, (total + safe_per_page - 1) // safe_per_page))
     rows = (
-        query.order_by(FieldMaterialRequest.created_at.desc())
+        query.order_by(
+            FieldMaterialRequest.created_at.desc(), FieldMaterialRequest.id.desc()
+        )
         .offset((safe_page - 1) * safe_per_page)
         .limit(safe_per_page)
         .all()

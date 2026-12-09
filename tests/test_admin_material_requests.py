@@ -476,3 +476,188 @@ def test_material_item_typeahead_endpoint_requires_material_write_permission():
         for dependency in dependencies
         for cell in (getattr(dependency.call, "__closure__", None) or ())
     )
+
+
+def test_item_refresh_enables_new_active_items_and_preserves_warehouses(db_session):
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from app.models.field_material import FieldInventoryWarehouse
+
+    warehouse = FieldInventoryWarehouse(
+        source_system=material_catalog.SOURCE_SYSTEM,
+        source_warehouse_id="keep",
+        code="KEEP",
+        name="Keep",
+        last_synced_at=datetime.now(UTC),
+    )
+    disabled = FieldInventoryItem(
+        source_item_id="disabled",
+        sku="DISABLED",
+        name="Disabled item",
+        field_request_eligible=False,
+    )
+    db_session.add(disabled)
+    db_session.add(warehouse)
+    db_session.commit()
+    observation = material_catalog.ErpMaterialItemObservation(
+        source_item_id="new-item",
+        sku="NEW",
+        name="New item",
+        description=None,
+        unit="pcs",
+        category_code=None,
+        category_name=None,
+        source_is_active=True,
+        track_serial_numbers=False,
+        source_updated_at=None,
+    )
+    outcome = material_catalog.apply_material_catalog_projection(
+        db_session,
+        material_catalog.ApplyMaterialCatalogProjection(
+            context=CommandContext.system(
+                actor="test:catalog",
+                scope="operations:material_request:write",
+                reason="Refresh item list",
+            ),
+            observed_at=datetime.now(UTC),
+            items=(
+                observation,
+                replace(
+                    observation,
+                    source_item_id="inactive",
+                    sku="INACTIVE",
+                    name="Inactive item",
+                    source_is_active=False,
+                ),
+                replace(
+                    observation,
+                    source_item_id="disabled",
+                    sku="DISABLED",
+                    name="Disabled item",
+                ),
+            ),
+            warehouses=(),
+            complete_scan=True,
+            refresh_warehouses=False,
+        ),
+    )
+    assert outcome.items_created == 2
+    assert not disabled.field_request_eligible
+    assert outcome.eligible_items == 1
+    assert warehouse.is_active and warehouse.source_is_active
+    matches = material_catalog.search_eligible_material_items(
+        db_session, material_catalog.SearchEligibleMaterialItems(query="New")
+    )
+    assert len(matches) == 1
+    assert matches[0].sku == "NEW"
+
+
+def test_material_search_and_pagination(db_session):
+    user, _, work_order, item = _assigned_work_order(db_session)
+    project = Project(name="Search project", number="PROJ-SEARCH-98")
+    ticket = Ticket(title="Search ticket", number="987654")
+    db_session.add_all([project, ticket])
+    db_session.flush()
+    work_order.project_id = project.id
+    work_order.origin_ticket_id = ticket.id
+    db_session.commit()
+    created = []
+    for _ in range(11):
+        command_id = uuid4()
+        created.append(
+            material_requests.create_staff_material_request(
+                db_session,
+                material_requests.CreateStaffMaterialRequest(
+                    context=_context(user.id, command_id, "Search test"),
+                    work_order_id=work_order.id,
+                    request_id=command_id,
+                    priority=material_requests.MaterialRequestPriority.MEDIUM,
+                    source_warehouse_code="KEEP",
+                    notes=None,
+                    items=(
+                        material_requests.MaterialRequestLineInput(
+                            item_id=item.id, quantity=1
+                        ),
+                    ),
+                ),
+            )
+        )
+    for term in ("proj-search-98", "987654", "Ticket 987654", work_order.public_id):
+        page = material_requests.list_staff_material_requests(
+            db_session, search=term, per_page=10
+        )
+        assert page.total == 11
+        assert len(page.items) == 10
+        last = material_requests.list_staff_material_requests(
+            db_session, search=term, page=2, per_page=10
+        )
+        assert len(last.items) == 1
+        assert not set(row.id for row in page.items).intersection(
+            row.id for row in last.items
+        )
+    assert (
+        material_requests.list_staff_material_requests(
+            db_session, search="no-such-reference"
+        ).total
+        == 0
+    )
+    assert (
+        material_requests.list_staff_material_requests(
+            db_session, page=999, per_page=10
+        ).page
+        == 2
+    )
+    assert (
+        material_requests.list_staff_material_requests(db_session, per_page=11).per_page
+        == 25
+    )
+    assert (
+        material_requests.list_staff_material_requests(db_session, search="%_").total
+        == 0
+    )
+    assert (
+        material_requests.list_staff_material_requests(
+            db_session,
+            status=material_requests.MaterialRequestStatus.CANCELED,
+            search=work_order.public_id,
+        ).total
+        == 0
+    )
+
+
+@pytest.mark.parametrize(
+    "status,erp_status,variant",
+    [
+        ("issued", None, "success"),
+        ("canceled", None, "error"),
+        ("pending_stock", "partially_issued", "warning"),
+    ],
+)
+def test_material_status_badge_uses_fulfillment_status(
+    db_session, status, erp_status, variant
+):
+    from dataclasses import replace
+
+    user, _, work_order, item = _assigned_work_order(db_session)
+    command_id = uuid4()
+    view = material_requests.create_staff_material_request(
+        db_session,
+        material_requests.CreateStaffMaterialRequest(
+            context=_context(user.id, command_id, "Badge test"),
+            work_order_id=work_order.id,
+            request_id=command_id,
+            priority=material_requests.MaterialRequestPriority.MEDIUM,
+            source_warehouse_code="KEEP",
+            notes=None,
+            items=(
+                material_requests.MaterialRequestLineInput(item_id=item.id, quantity=1),
+            ),
+        ),
+    )
+    view = replace(
+        view,
+        status=material_requests.MaterialRequestStatus(status),
+        support_status=erp_status,
+    )
+    assert view.status_variant == variant

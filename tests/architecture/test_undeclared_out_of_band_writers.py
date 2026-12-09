@@ -333,9 +333,6 @@ BASELINE: dict[str, str] = {
     "app/services/credential_rotation_schedule.py::run_scheduled_credential_rotation": (
         "adapter-owned session lifecycle (task/runner)"
     ),
-    "app/services/field/material_catalog_sync.py::run_erp_material_catalog_sync": (
-        "adapter-owned session lifecycle (task/runner)"
-    ),
     "app/syslog/handlers.py::_handle_autofind_event": (
         "adapter-owned session lifecycle (task/runner): syslog listener handling one ONTAUTOFIND event synchronously; own session per event, no caller transaction to join"
     ),
