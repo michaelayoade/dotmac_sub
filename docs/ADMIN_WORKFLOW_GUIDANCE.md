@@ -29,6 +29,12 @@ the same pull request. `scripts/architecture/workflow_guidance_gate.py` is run
 by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
+The NCC complaints report starts with a compact set of filing and ticket
+columns. Staff can open Details to review all NCC fields for a complaint, use
+Choose columns or Show all to change the table, and Reset to default to restore
+the compact view. The chosen columns persist in that browser across pages and
+reporting weeks; the CSV still contains all required NCC fields.
+
 The Reports guide explains that Online Activity shows a subscriber name and a
 WAT Last activity time, while its CSV retains UTC timestamps. On Agent
 Performance and My Performance, preset periods calculate their dates; From and
