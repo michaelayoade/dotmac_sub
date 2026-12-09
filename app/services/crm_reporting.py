@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import TypeVar
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -78,6 +79,17 @@ class CrmReportSlug(StrEnum):
     SERVICE_QUALITY = "service-quality"
     REVENUE_SERVICE = "revenue-service"
     PROJECT_TASK_PERFORMANCE = "project-task-performance"
+
+
+ONLINE_ACTIVITY_DEFAULT_PER_PAGE = 30
+
+
+def operational_report_default_per_page(slug: CrmReportSlug) -> int:
+    return (
+        ONLINE_ACTIVITY_DEFAULT_PER_PAGE
+        if slug is CrmReportSlug.ONLINE_ACTIVITY
+        else 50
+    )
 
 
 class AgentPerformancePeriodPreset(StrEnum):
@@ -1342,12 +1354,15 @@ def subscription_churn_reason_counts(
     )
 
 
+_CrmRow = TypeVar("_CrmRow")
+
+
 def _all_crm_rows(
     db: Session,
-    fetcher: Callable[..., tuple[list[dict[str, object]], int]],
-) -> tuple[list[dict[str, object]], int]:
+    fetcher: Callable[..., tuple[list[_CrmRow], int]],
+) -> tuple[list[_CrmRow], int]:
     """Read every page from an existing CRM API query without a silent cap."""
-    rows: list[dict[str, object]] = []
+    rows: list[_CrmRow] = []
     page = 1
     total = 0
     while True:
@@ -1366,13 +1381,11 @@ def _online_activity(db: Session, query: CrmReportQuery) -> CrmReportPage:
             db, page=query.page, per_page=query.per_page
         )
     rows = tuple(
-        tuple(
-            _text(item.get(key))
-            for key in (
-                "subscriber_number",
-                "status",
-                "last_seen",
-            )
+        (
+            _text(item["subscriber_number"]),
+            item["subscriber_name"],
+            _text(item["status"]),
+            item["last_seen"] or "-",
         )
         for item in raw
     )
@@ -1381,6 +1394,7 @@ def _online_activity(db: Session, query: CrmReportQuery) -> CrmReportPage:
         (CrmReportMetric("Online customers", str(total), "Fresh RADIUS sessions"),),
         (
             "Subscriber number",
+            "Subscriber name",
             "Status",
             "Last activity",
         ),

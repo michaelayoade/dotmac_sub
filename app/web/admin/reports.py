@@ -3706,10 +3706,13 @@ def reports_operational_page(
     search: str | None = Query(default=None, max_length=120),
     service_team_id: str | None = None,
     page: int = Query(default=1, ge=1),
-    per_page: int = Query(default=50, ge=10, le=200),
+    per_page: int | None = Query(default=None, ge=10, le=200),
     db: Session = Depends(get_db),
 ):
     definition = _operational_definition(request, report_slug)
+    per_page = per_page or crm_reporting_service.operational_report_default_per_page(
+        definition.slug
+    )
     period = None
     if definition.slug in _LAZY_AGENT_REPORTS:
         period = _agent_performance_period(

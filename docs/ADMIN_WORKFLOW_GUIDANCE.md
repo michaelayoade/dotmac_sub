@@ -35,6 +35,11 @@ Choose columns or Show all to change the table, and Reset to default to restore
 the compact view. The chosen columns persist in that browser across pages and
 reporting weeks; the CSV still contains all required NCC fields.
 
+The Reports guide explains that Online Activity shows a subscriber name and a
+WAT Last activity time, while its CSV retains UTC timestamps. On Agent
+Performance and My Performance, preset periods calculate their dates; From and
+To appear only for Custom and are required there.
+
 The Customer detail guide points staff to the Managed by row under Contact
 details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read

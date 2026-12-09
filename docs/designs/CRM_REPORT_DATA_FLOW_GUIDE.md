@@ -110,12 +110,12 @@ Plain-English flow: The provisioning owner calculates field-work statistics and 
 ## Online activity
 
 REPORT: Online Activity
-Data source: Subscriber, active Subscription, and RadiusAccountingSession.
+Data source: Subscriber identity, active Subscription, and RadiusAccountingSession.
 Backend query/service: Internal `crm_api.online_subscribers`, mapped by `crm_reporting`.
 Transformation/calculation: Uses the newest non-stopped, non-ended session per subscriber where coalesced last-update/session-start/creation time is within 24 hours.
 Route/API: `/admin/reports/operational/online-activity`; CSV under `/export`.
 UI component/template: `templates/admin/reports/operational.html`.
-Displayed as: Online Customers card and subscriber-number/status/last-activity table.
+Displayed as: Online Customers card and a 30-row default table with subscriber number, canonical subscriber name, status, and last activity. The page shows last activity in WAT with a relative hint; CSV retains the UTC timestamp.
 Permission: `customer:read`.
 Ownership: RADIUS observations are external facts projected into Self-Care.
 Data freshness/synchronization: Live query with a 24-hour freshness threshold; effective freshness follows interim accounting updates.
@@ -196,7 +196,7 @@ Ownership: Self-Care-owned team-inbox projection.
 Data freshness/synchronization: Live on-demand query; no cached value is treated as authority. Read failure renders unavailable and never estimates values.
 Plain-English flow: The page shell returns before analytics run. HTMX then fetches one bounded page whose totals and rows are grouped in the database from authoritative Inbox evidence.
 
-Page contract: The audience is CX/support leadership comparing agent workload and response outcomes. The default view is the current Africa/Lagos calendar month; Today, Current week, and an inclusive custom interval resolve to UTC half-open instants. The first viewport contains the period/search controls, loading state, and six KPI placeholders. The work surface contains Agent, Team, Assigned, Resolved, Active now, Avg resolution, and Avg first response. Search, period, page size, pagination, and export preserve the same cohort. Loading, authoritative empty, timing unavailable (`â€”`), read error with retry, unauthorized, and personal-scope failure are distinct. Desktop uses a seven-column table; mobile retains horizontal access without suppressing identity or metric semantics.
+Page contract: The audience is CX/support leadership comparing agent workload and response outcomes. The default view is the current Africa/Lagos calendar month; Today, Current week, and an inclusive custom interval resolve to UTC half-open instants. The shared administrative and personal report form shows From and To only for Custom and requires them there; preset dates come from the report owner. The first viewport contains the period/search controls, loading state, and six KPI placeholders. The work surface contains Agent, Team, Assigned, Resolved, Active now, Avg resolution, and Avg first response. Search, period, page size, pagination, and export preserve the same cohort. Loading, authoritative empty, timing unavailable (`â€”`), read error with retry, unauthorized, and personal-scope failure are distinct. Desktop uses a seven-column table; mobile retains horizontal access without suppressing identity or metric semantics.
 
 Performance/index contract: The query pages active team-member identities before returning rows and performs assignment, resolution, and first-response aggregation in SQL. `567_inbox_agent_analytics_indexes` adds covering indexes for the conversation first-message cohort, assignment event time, resolved-status event time/actor, and message direction/chronology. PostgreSQL builds them concurrently with a five-second lock budget and fifteen-minute statement budget. No backfill is required; verification compares typed report results with raw records. Retry is idempotent and downgrade removes only the four read indexes.
 
