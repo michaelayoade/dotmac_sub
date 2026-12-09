@@ -71,6 +71,7 @@ from app.services.ncc_workbook import (
     clean_subcategory_code,
     clean_text,
     name_contains_test,
+    template_export_rows,
     validation_status,
 )
 from app.services.ncc_workbook import (
@@ -155,6 +156,13 @@ class NccComplaintsReportSnapshot:
     def total_complaints(self) -> int:
         return len(self.records)
 
+    @property
+    def not_filable_count(self) -> int:
+        filing_rows = template_export_rows(self.record_mappings())
+        return sum(
+            1 for row in filing_rows if not validation_status(row).startswith("[OK]")
+        )
+
     def record_mappings(self) -> list[dict[str, str]]:
         return [record.as_mapping() for record in self.records]
 
@@ -176,6 +184,136 @@ class NccComplaintsTablePage:
     list_query: ListQuery
     page_meta: PageMeta
     records: tuple[NccComplaintRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintsDisplayColumn:
+    key: str
+    label: str
+    source_index: int | None
+    default_visible: bool
+    pinned: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintsDetailField:
+    label: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintsDetailGroup:
+    title: str
+    fields: tuple[NccComplaintsDetailField, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintsDisplayRow:
+    values: tuple[str, ...]
+    validation: str
+    filable: bool
+    customer: str
+    ticket_id: str
+    detail_groups: tuple[NccComplaintsDetailGroup, ...]
+
+    def value_for(self, column: NccComplaintsDisplayColumn) -> str:
+        if column.key == "filing_status":
+            return "Ready" if self.filable else "Needs details"
+        if column.key == "customer":
+            return self.customer
+        if column.source_index is None:
+            return ""
+        return self.values[column.source_index]
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintsTableView:
+    columns: tuple[NccComplaintsDisplayColumn, ...]
+    rows: tuple[NccComplaintsDisplayRow, ...]
+
+
+_DEFAULT_TABLE_KEYS = (
+    "filing_status",
+    "Ticket ID",
+    "customer",
+    "Subject",
+    "Category",
+    "created date time",
+    "Status",
+    "Resolved within SLA",
+)
+_TABLE_LABELS = {
+    "filing_status": "Filing status",
+    "customer": "Customer",
+    "created date time": "Date opened",
+    "Status": "Complaint status",
+    "Resolved within SLA": "SLA result",
+}
+_DETAIL_GROUPS = (
+    ("Customer and intake", 0, 7),
+    ("Complaint", 7, 15),
+    ("Resolution", 15, 20),
+    ("Location and filing", 20, len(COLUMNS)),
+)
+
+
+def project_complaints_table_page(
+    *, table_page: NccComplaintsTablePage
+) -> NccComplaintsTableView:
+    """Present a short table while retaining each exact NCC field for review."""
+    ordered_keys = (
+        *_DEFAULT_TABLE_KEYS,
+        *(key for key in COLUMNS if key not in _DEFAULT_TABLE_KEYS),
+    )
+    columns = tuple(
+        NccComplaintsDisplayColumn(
+            key=key,
+            label=_TABLE_LABELS.get(key, key),
+            source_index=COLUMNS.index(key) if key in COLUMNS else None,
+            default_visible=key in _DEFAULT_TABLE_KEYS,
+            pinned=key in {"filing_status", "Ticket ID"},
+        )
+        for key in ordered_keys
+    )
+    rows = []
+    for record in table_page.records:
+        values = list(record.values)
+        filing_record = template_export_rows([record.as_mapping()])[0]
+        status = validation_status(filing_record)
+        values[COLUMNS.index("VALIDATION STATUS")] = status
+        customer = (
+            " ".join(
+                part
+                for part in (
+                    values[COLUMNS.index("First Name")],
+                    values[COLUMNS.index("Last Name")],
+                )
+                if part
+            )
+            or values[COLUMNS.index("MSISDN")]
+            or "—"
+        )
+        detail_groups = tuple(
+            NccComplaintsDetailGroup(
+                title=title,
+                fields=tuple(
+                    NccComplaintsDetailField(label=COLUMNS[index], value=values[index])
+                    for index in range(start, end)
+                ),
+            )
+            for title, start, end in _DETAIL_GROUPS
+        )
+        rows.append(
+            NccComplaintsDisplayRow(
+                values=tuple(values),
+                validation=status,
+                filable=status.startswith("[OK]"),
+                customer=customer,
+                ticket_id=values[COLUMNS.index("Ticket ID")],
+                detail_groups=detail_groups,
+            )
+        )
+    return NccComplaintsTableView(columns=columns, rows=tuple(rows))
 
 
 def paginate_report(

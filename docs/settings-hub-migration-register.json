@@ -8658,7 +8658,7 @@
         "app/services/integrations/meta_capi_lead.py:219",
         "app/services/integrations/payment_capability.py:333",
         "app/services/integrations/payment_capability.py:367",
-        "app/services/ncc_complaints_report.py:208",
+        "app/services/ncc_complaints_report.py:346",
         "app/services/network/action_logging.py:26",
         "app/services/network/ont_decommission.py:642",
         "app/services/network/outage_impact.py:76",
@@ -8848,8 +8848,8 @@
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
         "app/web/admin/notifications.py:1073",
-        "app/web/admin/reports.py:3321",
-        "app/web/admin/reports.py:3324",
+        "app/web/admin/reports.py:3305",
+        "app/web/admin/reports.py:3308",
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
@@ -8913,7 +8913,7 @@
         "templates/admin/notifications/template_form.html:219",
         "templates/admin/notifications/templates_list.html:104",
         "templates/admin/referrals/detail.html:61",
-        "templates/admin/reports/ncc_complaints.html:121",
+        "templates/admin/reports/ncc_complaints.html:179",
         "templates/admin/resellers/detail.html:530",
         "templates/admin/resellers/detail.html:531",
         "templates/admin/resellers/reseller_form.html:37",
@@ -9237,7 +9237,7 @@
         "templates/admin/network/vpn/server_form.html:198",
         "templates/admin/network/vpn/server_form.html:204",
         "templates/admin/referrals/detail.html:86",
-        "templates/admin/reports/ncc_complaints.html:117",
+        "templates/admin/reports/ncc_complaints.html:175",
         "templates/admin/system/config/walled_garden.html:12",
         "templates/admin/system/config/walled_garden.html:127",
         "templates/admin/system/config/walled_garden.html:209",
@@ -19515,7 +19515,7 @@
         "templates/admin/notifications/oncall_form.html:55",
         "templates/admin/notifications/oncall_rotations.html:142",
         "templates/admin/notifications/oncall_rotations.html:143",
-        "templates/admin/reports/ncc_complaints.html:150"
+        "templates/admin/reports/ncc_complaints.html:208"
       ]
     },
     {
