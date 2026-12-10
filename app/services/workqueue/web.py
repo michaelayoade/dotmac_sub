@@ -228,8 +228,12 @@ def _complete_action(
                 label="Resolution notes",
                 kind=ActionFieldKind.textarea,
                 required=True,
+                min_length=policy.min_length,
                 max_length=policy.max_length,
-                help_text=policy.help_text,
+                help_text=(
+                    f"{policy.help_text} Minimum {policy.min_length} characters "
+                    "after trimming surrounding whitespace."
+                ),
             ),
         )
         if policy

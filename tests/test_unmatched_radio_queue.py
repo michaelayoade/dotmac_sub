@@ -222,7 +222,8 @@ class TestQueueSemantics:
             db_session,
             ticket_id=str(ticket.id),
             payload=TicketUpdate(
-                status=TicketStatus.closed, resolution_notes="Repair verified by staff."
+                status=TicketStatus.closed,
+                resolution_notes="The repair was verified by staff and stable service was confirmed.",
             ),
             actor_id=str(resolution_staff_id(db_session)),
         )

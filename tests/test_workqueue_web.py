@@ -181,4 +181,5 @@ def test_web_projection_exposes_identity_state_urgency_owner_hint_and_next_actio
     assert row.complete_action.confirmation is not None
     assert row.complete_action.fields[0].key == "resolution_notes"
     assert row.complete_action.fields[0].required
+    assert row.complete_action.fields[0].min_length == 50
     assert projection.generated_at_label.endswith("WAT")

@@ -90,7 +90,7 @@ def command(state: ProtectedRig) -> SupportResolutionRequestCommand:
         ticket_id=state.gate.ticket.id,
         actor_id=state.access.principal_id,
         access=state.access,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
 

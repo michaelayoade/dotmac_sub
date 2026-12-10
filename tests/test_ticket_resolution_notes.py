@@ -83,10 +83,34 @@ def test_blank_or_over_policy_limit_notes_are_rejected(resolution_rig, body):
     assert ticket.status == TicketStatus.open.value
 
 
+@pytest.mark.parametrize("body", ["x", "x" * 49, "  " + "x" * 49 + "\n\t"])
+def test_resolution_notes_require_fifty_trimmed_characters(
+    resolution_rig: tuple[Session, Ticket, SystemUser], body: str
+) -> None:
+    db, ticket, staff = resolution_rig
+    with pytest.raises(support.SupportTicketError) as error:
+        record(db, ticket, staff, body)
+    assert error.value.code == "resolution_notes_too_short"
+    assert "at least 50 characters" in error.value.message
+    assert not notes.history(db, ticket_id=ticket.id)
+    assert ticket.status == TicketStatus.open.value
+
+
+@pytest.mark.parametrize("body", ["x" * 50, " \n" + "x" * 50 + "\t "])
+def test_exactly_fifty_trimmed_characters_can_be_saved(
+    resolution_rig: tuple[Session, Ticket, SystemUser], body: str
+) -> None:
+    db, ticket, staff = resolution_rig
+    note = record(db, ticket, staff, body)
+    assert note.body == "x" * 50
+    assert len(notes.history(db, ticket_id=ticket.id)) == 1
+
+
 def test_staff_identity_and_exact_text_are_recorded(resolution_rig):
     db, ticket, staff = resolution_rig
-    note = record(db, ticket, staff, "  Replaced cable; connection restored.  ")
-    assert note.body == "Replaced cable; connection restored."
+    body = "Replaced the damaged cable and verified stable service."
+    note = record(db, ticket, staff, f"  {body}  ")
+    assert note.body == body
     assert note.author_principal_id == staff.id
     assert note.author_name == "Resolution Agent"
     assert note.cycle == ticket.resolution_cycle
@@ -142,7 +166,9 @@ def test_unknown_staff_cannot_write_resolution_notes(resolution_rig):
         notes.stage_note(
             db,
             ticket=ticket,
-            value=notes.ResolutionNoteInput("Connection fixed", uuid4()),
+            value=notes.ResolutionNoteInput(
+                "Replaced the failed router and verified connectivity.", uuid4()
+            ),
         )
     assert error.value.code == "resolution_notes_actor_required"
 
@@ -152,7 +178,12 @@ def test_retry_keeps_one_note_and_changed_payload_conflicts(resolution_rig):
     original = record(db, ticket, staff)
     assert record(db, ticket, staff).id == original.id
     with pytest.raises(support.SupportTicketError, match="different notes"):
-        record(db, ticket, staff, "Different outcome")
+        record(
+            db,
+            ticket,
+            staff,
+            "A different repair outcome was recorded and verified by staff.",
+        )
     assert len(notes.history(db, ticket_id=ticket.id)) == 1
 
 

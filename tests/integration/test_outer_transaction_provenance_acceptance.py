@@ -222,7 +222,7 @@ def _request_in_external_connection(engine, command):
                             idempotency_key=str(uuid4()),
                         ),
                         reviewed_shared_scopes=reviewed,
-                        resolution_notes="Repair completed and service verified.",
+                        resolution_notes="Repair completed and stable service was verified with the customer.",
                     ),
                 )
                 assert (

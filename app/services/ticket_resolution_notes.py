@@ -19,6 +19,7 @@ from app.services.settings_spec import resolve_integer, resolve_string
 class ResolutionNotesPolicy:
     max_length: int
     help_text: str
+    min_length: int = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,12 @@ def stage_note(
         raise _error(
             "resolution_notes_required",
             "Add resolution notes before closing this ticket.",
+        )
+    if len(body) < limits.min_length:
+        raise _error(
+            "resolution_notes_too_short",
+            f"Resolution notes must be at least {limits.min_length} characters "
+            "after trimming surrounding whitespace.",
         )
     if len(body) > limits.max_length:
         raise _error(

@@ -1,5 +1,10 @@
 # Single Source of Truth Relationship Map
 
+`support.ticket_lifecycle` owns the fixed minimum of 50 characters for new
+resolution notes after surrounding whitespace is trimmed. Direct closure,
+customer-confirmation requests and workqueue completion consume the same typed
+`ResolutionNotesPolicy`; form length hints do not replace the owner's guard.
+
 Inbox spam resolution remains owned by `communications.team_inbox_status`.
 Its typed readiness exposes the explicit action only for unresolved identity
 without a required pending Lead link; the locked transition rechecks eligibility,

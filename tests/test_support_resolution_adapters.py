@@ -157,7 +157,7 @@ def body(intent: UUID | None = None) -> dict[str, object]:
         "reason": "Verified repair",
         "grace_hours": 24,
         "confirmed": True,
-        "resolution_notes": "Repaired the connection and verified service.",
+        "resolution_notes": "Repaired the connection and verified stable service with the customer.",
     }
 
 
@@ -212,7 +212,10 @@ def test_api_preserves_exact_intent_context_and_server_admission(
     assert command.context.actor == str(rig.access.principal_id)
     assert command.access == rig.access
     assert command.ticket_id == rig.snapshot.ticket_id
-    assert command.resolution_notes == "Repaired the connection and verified service."
+    assert (
+        command.resolution_notes
+        == "Repaired the connection and verified stable service with the customer."
+    )
 
 
 @pytest.mark.parametrize(
@@ -351,7 +354,7 @@ def test_browser_validation_and_success_receipt(rig: AdapterRig) -> None:
             data={
                 "intent_id": str(intent),
                 "reason": "Original reason",
-                "resolution_notes": "Repaired the connection and verified service.",
+                "resolution_notes": "Repaired the connection and verified stable service with the customer.",
                 "grace_hours": "oops",
                 "confirmed": "yes",
                 "_csrf_token": "csrf-test",
@@ -368,7 +371,7 @@ def test_browser_validation_and_success_receipt(rig: AdapterRig) -> None:
             data={
                 "intent_id": str(intent),
                 "reason": "Original reason",
-                "resolution_notes": "Repaired the connection and verified service.",
+                "resolution_notes": "Repaired the connection and verified stable service with the customer.",
                 "grace_hours": "24",
                 "confirmed": "yes",
                 "_csrf_token": "csrf-test",

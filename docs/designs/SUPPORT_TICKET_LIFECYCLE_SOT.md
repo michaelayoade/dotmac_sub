@@ -65,7 +65,8 @@ commit lifecycle changes. Every public mutation enters
 
 ### Resolution evidence
 
-Every new closure requires nonblank resolution notes recorded by an active
+Every new closure requires resolution notes of at least 50 characters after
+trimming surrounding whitespace, recorded by an active
 canonical staff principal within the lifecycle owner's transaction. This applies
 to direct closure, the legacy `resolved` alias, API updates, bulk operations and
 automation. Missing evidence refuses closure rather than inventing an outcome.

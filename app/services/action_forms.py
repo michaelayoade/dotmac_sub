@@ -67,6 +67,7 @@ class ActionField:
     rows: int | None = None
     options: tuple[ActionOption, ...] = ()
     error: str | None = None
+    min_length: int | None = None
 
     def __post_init__(self) -> None:
         if not self.key.strip():
@@ -75,6 +76,11 @@ class ActionField:
             raise ValueError("Action field label is required")
         if self.max_length is not None and self.max_length < 1:
             raise ValueError("Action field max_length must be positive")
+        if self.min_length is not None:
+            if self.min_length < 1:
+                raise ValueError("Action field min_length must be positive")
+            if self.max_length is not None and self.min_length > self.max_length:
+                raise ValueError("Action field min_length cannot exceed max_length")
         if self.rows is not None and self.rows < 1:
             raise ValueError("Action field rows must be positive")
         option_values = tuple(option.value for option in self.options)

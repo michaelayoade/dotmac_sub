@@ -34,6 +34,7 @@ def test_resolution_notes_policy_is_registered_and_clients_do_not_decide_it():
         encoding="utf-8"
     )
     assert "resolution_notes_policy.max_length" in template
+    assert 'minlength="{{ resolution_notes_policy.min_length }}"' in template
     assert "resolution_notes_policy.help_text" in template
     assert "Save resolution and close" in template
     assert "closure_form_contract.consequences" in template
@@ -44,3 +45,9 @@ def test_resolution_notes_policy_is_registered_and_clients_do_not_decide_it():
     assert "resolve_integer" in source
     assert "resolve_string" in source
     assert "db.commit(" not in source
+    assert "len(body) < limits.min_length" in source
+    for path in (
+        "app/web/admin/support_resolution.py",
+        "app/services/workqueue/web.py",
+    ):
+        assert "min_length=" in (ROOT / path).read_text(encoding="utf-8")

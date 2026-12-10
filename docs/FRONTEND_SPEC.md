@@ -2454,6 +2454,11 @@ templates/
 The support ticket detail Status control opens a required Resolution notes
 dialog before closure. It renders the registered workflow guidance and length
 limit, preserves refused text and displays the registered closure consequences.
+The typed resolution policy supplies a fixed 50-character minimum after trimming
+surrounding whitespace. Direct closure, customer confirmation and ticket
+workqueue completion render this minimum and the configured maximum. The
+shared `ActionField.min_length` contract renders native `minlength` attributes
+on text and textarea inputs; the lifecycle owner remains authoritative.
 Cancel has no write effect. The internal Resolution card renders immutable
 history as escaped text with staff attribution. The customer-confirmation editor
 collects the same evidence while retaining its existing readiness gates.

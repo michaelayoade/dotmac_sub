@@ -62,7 +62,7 @@ def _close_ticket(db_session, ticket: Ticket) -> Ticket:
         str(ticket.id),
         TicketUpdate(
             status=TicketStatus.closed,
-            resolution_notes="Repair completed and verified.",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
         ),
         actor_id=str(resolution_staff_id(db_session)),
     )
@@ -95,7 +95,7 @@ def test_resolution_confirmation_closure_creates_csat_request(db_session, subscr
         db_session,
         str(ticket.id),
         actor_id=str(resolution_staff_id(db_session)),
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     support.Tickets.confirm_resolution(db_session, token)
@@ -165,7 +165,7 @@ def test_reopened_ticket_reresolution_creates_second_csat_cycle(db_session, subs
         str(ticket.id),
         TicketUpdate(
             status=TicketStatus.closed,
-            resolution_notes="A new repair was completed and verified.",
+            resolution_notes="A new repair was completed and stable service was verified again.",
         ),
         actor_id=str(resolution_staff_id(db_session)),
     )

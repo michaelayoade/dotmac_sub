@@ -16,9 +16,13 @@ disputing requires a new resolution; earlier notes remain visible and immutable.
 Settings Hub exposes the registered Workflow settings
 `support_resolution_notes_max_length` (default 4000 characters) and
 `support_resolution_notes_help_text`. Both editors and owner validation consume
-that policy. Requiring nonblank notes is a lifecycle invariant, with no bypass
-toggle. API clients closing a ticket must send `resolution_notes` and act as a
-canonical staff principal. Bulk/automation transitions without staff-authored
+that policy. Notes require at least 50 characters after trimming surrounding
+whitespace. The 50-character minimum is a fixed lifecycle invariant, with no
+bypass toggle; the configurable maximum cannot be below 50. Short notes are
+rejected before evidence or closure is saved, and refused text stays in the form.
+Direct closure, customer-confirmation requests and workqueue completion use the
+same typed policy. API clients closing a ticket must send `resolution_notes` and
+act as a canonical staff principal. Bulk/automation transitions without staff-authored
 notes are refused; open the detail page to record the outcome.
 
 Radio registration and matching record automatic recovery observations in the

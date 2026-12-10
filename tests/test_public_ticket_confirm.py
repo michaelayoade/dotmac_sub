@@ -127,7 +127,7 @@ def test_ticket_confirm_page_confirm_action_closes_ticket(
         db_session,
         str(ticket.id),
         actor_id=str(resolution_staff_id(db_session)),
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
     raw_token = token_row.raw_token
     assert raw_token

@@ -89,6 +89,39 @@ def test_real_chain_defers_notes_until715_and_preserves_historical_tickets(
         engine.dispose()
 
 
+@pytest.mark.parametrize("body", ["x" * 49, " \n" + "x" * 49 + "\t "])
+def test_resolution_notes_length_boundary_is_atomic(
+    db_session: Session, body: str
+) -> None:
+    assert db_session.get_bind().dialect.name == "postgresql"
+    actor_id = resolution_staff_id(db_session)
+    ticket = Ticket(title="Minimum resolution notes", status=TicketStatus.open.value)
+    db_session.add(ticket)
+    db_session.commit()
+    ticket_id = ticket.id
+    with pytest.raises(support.SupportTicketError) as error:
+        support.Tickets.update(
+            db_session,
+            ticket_id=str(ticket_id),
+            payload=TicketUpdate(status=TicketStatus.closed, resolution_notes=body),
+            actor_id=str(actor_id),
+        )
+    assert error.value.code == "resolution_notes_too_short"
+    db_session.refresh(ticket)
+    assert ticket.status == TicketStatus.open.value
+    assert not ticket_resolution_notes.history(db_session, ticket_id=ticket_id)
+    support.Tickets.update(
+        db_session,
+        ticket_id=str(ticket_id),
+        payload=TicketUpdate(status=TicketStatus.closed, resolution_notes="x" * 50),
+        actor_id=str(actor_id),
+    )
+    assert ticket.status == TicketStatus.closed.value
+    assert ticket_resolution_notes.history(db_session, ticket_id=ticket_id)[0].body == (
+        "x" * 50
+    )
+
+
 def test_resolution_and_closure_are_atomic_and_reopening_requires_new_evidence(
     db_session: Session,
 ) -> None:
@@ -113,7 +146,7 @@ def test_resolution_and_closure_are_atomic_and_reopening_requires_new_evidence(
         ticket_id=str(ticket_id),
         payload=TicketUpdate(
             status=TicketStatus.closed,
-            resolution_notes="Replaced damaged cable and verified service.",
+            resolution_notes="Replaced the damaged cable and verified stable service with the customer.",
         ),
         actor_id=str(actor_id),
     )
@@ -164,7 +197,7 @@ def test_resolution_evidence_cannot_be_overwritten_through_sql(
         ticket_id=str(ticket.id),
         payload=TicketUpdate(
             status=TicketStatus.closed,
-            resolution_notes="Restored service and confirmed connectivity.",
+            resolution_notes="Restored service and confirmed stable connectivity with the customer.",
         ),
         actor_id=str(actor_id),
     )

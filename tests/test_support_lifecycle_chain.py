@@ -68,7 +68,7 @@ def test_resolution_grace_timer_auto_confirms_through_receipt(db_session):
         str(ticket.id),
         actor_id=str(resolution_staff_id(db_session)),
         grace_hours=0,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
     db_session.commit()
 

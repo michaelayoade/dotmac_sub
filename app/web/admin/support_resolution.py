@@ -82,8 +82,13 @@ def _form(
                 kind=ActionFieldKind.textarea,
                 value=values.resolution_notes,
                 required=True,
+                min_length=snapshot.notes_policy.min_length,
                 max_length=snapshot.notes_policy.max_length,
-                help_text=snapshot.notes_policy.help_text,
+                help_text=(
+                    f"{snapshot.notes_policy.help_text} "
+                    f"Minimum {snapshot.notes_policy.min_length} characters "
+                    "after trimming surrounding whitespace."
+                ),
             ),
             ActionField(
                 key="grace_hours",

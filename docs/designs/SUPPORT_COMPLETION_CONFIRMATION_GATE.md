@@ -1,6 +1,7 @@
 # Support resolution and enrolled completion
 
-Resolution requests also require staff resolution notes. The immutable native
+Resolution requests also require staff resolution notes of at least 50
+characters after trimming surrounding whitespace. The immutable native
 request pins their note ID and cycle; confirmation and grace closure must match
 that exact current-cycle evidence. A customer dispute advances the cycle, so
 staff must record a fresh outcome before another request. Older pending requests

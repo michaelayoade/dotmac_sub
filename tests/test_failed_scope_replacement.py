@@ -571,7 +571,7 @@ def test_confirmation_retains_and_revalidates_ordered_lineage(
         rig.db,
         str(rig.ticket),
         grace_hours=24,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
         actor_id=str(resolution_staff_id(rig.db)),
     )
     assert (

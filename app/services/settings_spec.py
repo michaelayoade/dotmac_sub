@@ -1690,7 +1690,7 @@ SETTINGS_SPECS: list[SettingSpec] = [
         env_var=None,
         value_type=SettingValueType.integer,
         default=4000,
-        min_value=1,
+        min_value=50,
         max_value=65535,
         label="Ticket resolution notes maximum characters",
     ),

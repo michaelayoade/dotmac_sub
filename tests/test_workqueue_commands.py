@@ -197,7 +197,7 @@ def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_sessio
             action=ActionKind.complete,
         ),
         confirmed=True,
-        resolution_notes="Repaired the connection and verified service.",
+        resolution_notes="Repaired the connection and verified stable service with the customer.",
     )
 
     with pytest.raises(SupportTicketError, match="resolution notes"):
@@ -218,7 +218,11 @@ def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_sessio
     assert db_session.get(Ticket, ticket.id).status == TicketStatus.closed.value
     with pytest.raises(WorkqueueActionError, match="idempotency key"):
         execute_action(
-            db_session, replace(command, resolution_notes="Changed resolution.")
+            db_session,
+            replace(
+                command,
+                resolution_notes="A different resolution was recorded after checking stable service.",
+            ),
         )
 
 

@@ -78,7 +78,7 @@ def request(rig: GateRig) -> TicketAccessToken:
         rig.db,
         str(rig.ticket.id),
         grace_hours=24,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
         actor_id=str(resolution_staff_id(rig.db)),
     )
     return token
@@ -121,7 +121,7 @@ def test_unenrolled_direct_close_requires_staff_resolution_evidence(
         str(rig.ticket.id),
         TicketUpdate(
             status="closed",
-            resolution_notes="Repair completed and service verified.",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
         ),
         actor_id=str(resolution_staff_id(rig.db)),
     )
@@ -254,7 +254,7 @@ def test_exact_request_retry_returns_active_receipt_without_extending_deadline(
         context=context,
         ticket_id=rig.ticket.id,
         grace_hours=24,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
         actor_id=resolution_staff_id(rig.db),
     )
     _, first = support.Tickets.request_resolution_confirmation(
@@ -290,7 +290,7 @@ def test_request_retry_cannot_resurrect_consumed_or_revoked_capability(
             idempotency_key=str(uuid4()),
         ),
         ticket_id=rig.ticket.id,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
         actor_id=resolution_staff_id(rig.db),
     )
     _, token = support.Tickets.request_resolution_confirmation(
@@ -329,7 +329,7 @@ def test_expired_native_request_cannot_confirm_or_replay(rig: GateRig) -> None:
             idempotency_key=str(uuid4()),
         ),
         ticket_id=rig.ticket.id,
-        resolution_notes="Repair completed and service verified.",
+        resolution_notes="Repair completed and stable service was verified with the customer.",
         actor_id=resolution_staff_id(rig.db),
     )
     _, token = support.Tickets.request_resolution_confirmation(

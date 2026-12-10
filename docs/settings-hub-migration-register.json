@@ -8712,7 +8712,7 @@
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
         "app/services/sot_registry/domains/notifications_communications.py:5694",
-        "app/services/sot_registry/domains/support_operations.py:2208",
+        "app/services/sot_registry/domains/support_operations.py:2210",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
         "app/services/staff_provisioning.py:435",
@@ -20593,7 +20593,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/ticket_resolution_notes.py:45"
+        "app/services/ticket_resolution_notes.py:46"
       ]
     },
     {
@@ -20610,7 +20610,7 @@
         "env_var": "None",
         "value_type": "integer",
         "default": "4000",
-        "min_value": "1",
+        "min_value": "50",
         "max_value": "65535",
         "label": "Ticket resolution notes maximum characters",
         "setting_domain_owner": "sales_referrals",
@@ -20619,7 +20619,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/ticket_resolution_notes.py:42"
+        "app/services/ticket_resolution_notes.py:43"
       ]
     },
     {
@@ -35463,7 +35463,7 @@
     "app/services/module_manager.py": "196470f7bcb7e0379299cfb2949feca7902e08caed30e1f41cf6f86cb059f693",
     "app/services/settings_hub_catalog.py": "9472a951b2b0b598b02ed8ca53e17bd84cc7d78518085d808961fc358f6f61d6",
     "app/services/settings_seed.py": "9a5b807479b66727e86efbd099363883d5ab00de492261c5694d2deef10d5be9",
-    "app/services/settings_spec.py": "71c4fd8130c7942eea0192285b91dab5619a29ff56701ce016bb642612899f24",
+    "app/services/settings_spec.py": "6e89b4d8dc511d75a72592cbabc5e23b37afeb777b3a75287878513a314b8d77",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
     "app/services/support_ticket_settings.py": "ea96708a30545c9d17be2293f9f591c793752e6607213bee2992f3cbcc80cf33",

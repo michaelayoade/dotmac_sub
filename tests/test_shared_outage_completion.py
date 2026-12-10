@@ -142,7 +142,7 @@ def test_empty_shared_scope_requires_explicit_review_and_blocks_direct_close(
             str(command.ticket_id),
             TicketUpdate(
                 status="closed",
-                resolution_notes="Repair completed and service verified.",
+                resolution_notes="Repair completed and stable service was verified with the customer.",
             ),
         )
 

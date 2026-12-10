@@ -755,6 +755,7 @@ DOMAIN = DomainSOT(
                         "invalid_grace_hours",
                         "resolution_forbidden",
                         "resolution_intent_required",
+                        "resolution_notes_too_short",
                         "ticket_inactive",
                         "invalid_command_scope",
                         "infrastructure_selection_required",
@@ -770,6 +771,7 @@ DOMAIN = DomainSOT(
                         "and CRM transport adapters"
                     ),
                     fail_closed_on=(
+                        "resolution notes shorter than 50 characters after trimming surrounding whitespace",
                         "invalid or stale lifecycle status",
                         "ambiguous customer identity",
                         "merged source",
