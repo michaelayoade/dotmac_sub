@@ -27,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy import (
     cast as sa_cast,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.billing import Invoice, InvoiceStatus, Payment, PaymentStatus
@@ -123,6 +123,26 @@ class NetworkReportData:
     as_of: datetime | None = None
     activity_total: int = 0
     activity_online: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class CollectionsTrendSeries:
+    labels: tuple[str, ...]
+    values: tuple[float, ...]
+    observation_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodCollectionsSummary:
+    total: Decimal
+    trend: CollectionsTrendSeries
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodPaymentQuery:
+    window: InclusiveDateRange
+    status: PaymentStatus | None = None
+    limit: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1808,6 +1828,81 @@ def build_regional_report_csv(data: RegionalReportData) -> str:
     return output.getvalue()
 
 
+def get_period_collections_summary(
+    db: Session, *, window: InclusiveDateRange
+) -> PeriodCollectionsSummary:
+    """Read successful payment observations for the selected report window."""
+    if window.start_date is None or window.end_date is None:
+        raise ValueError("A collections report requires both dates")
+    day_expression = func.date(Payment.paid_at)
+    daily = {
+        date.fromisoformat(str(day)): (amount or Decimal("0"), int(count or 0))
+        for day, amount, count in db.execute(
+            select(
+                day_expression,
+                func.coalesce(func.sum(Payment.amount), 0),
+                func.count(Payment.id),
+            )
+            .where(
+                Payment.is_active.is_(True),
+                Payment.status == PaymentStatus.succeeded,
+                Payment.paid_at >= window.start_at,
+                Payment.paid_at < window.end_before,
+            )
+            .group_by(day_expression)
+        )
+    }
+    buckets = report_trend_buckets(date_from=window.start_date, date_to=window.end_date)
+    values = tuple(
+        float(
+            sum(
+                (
+                    amount
+                    for day, (amount, _) in daily.items()
+                    if bucket.start_at.date() <= day < bucket.end_before.date()
+                ),
+                Decimal("0"),
+            )
+        )
+        for bucket in buckets
+    )
+    return PeriodCollectionsSummary(
+        total=sum((amount for amount, _ in daily.values()), Decimal("0")),
+        trend=CollectionsTrendSeries(
+            labels=tuple(bucket.label for bucket in buckets),
+            values=values,
+            observation_count=sum(count for _, count in daily.values()),
+        ),
+    )
+
+
+def list_period_payments(
+    db: Session, *, query: PeriodPaymentQuery
+) -> tuple[Payment, ...]:
+    """Read display/export payment rows from one bounded report window."""
+    if query.window.start_at is None or query.window.end_before is None:
+        raise ValueError("A payment report requires both dates")
+    stmt = (
+        select(Payment)
+        .options(
+            joinedload(Payment.account),
+            joinedload(Payment.payment_method),
+            joinedload(Payment.provider),
+        )
+        .where(
+            Payment.is_active.is_(True),
+            Payment.paid_at >= query.window.start_at,
+            Payment.paid_at < query.window.end_before,
+        )
+        .order_by(Payment.paid_at.desc(), Payment.id.asc())
+    )
+    if query.status is not None:
+        stmt = stmt.where(Payment.status == query.status)
+    if query.limit is not None:
+        stmt = stmt.limit(query.limit)
+    return tuple(db.scalars(stmt).all())
+
+
 def _revenue_report_window(query: RevenueReportQuery) -> InclusiveDateRange:
     today = datetime.now(UTC).date()
     if query.days is not None:
@@ -1836,14 +1931,14 @@ def get_revenue_report_data(
 ) -> RevenueReportData:
     """Compose selected-period collections and current billing snapshots.
 
-    Figure definitions are owned by app.services.billing.reporting; this
-    function assembles and presents them with their distinct time scopes.
+    The billing owner supplies lifetime/current financial figures; this read
+    projection groups successful payment observations by selected calendar date.
     """
     from app.services.billing import reporting as billing_reporting
 
     window = _revenue_report_window(query)
     assert window.start_date is not None and window.end_date is not None
-    collections = billing_reporting.get_period_collections_summary(db=db, window=window)
+    collections = get_period_collections_summary(db=db, window=window)
     lifetime_collections = billing_reporting.get_payments_revenue_summary(db=db)
     outstanding = billing_reporting.get_outstanding_receivables(db=db)
     total_invoiced = billing_reporting.get_total_invoiced(db=db)
@@ -1853,9 +1948,9 @@ def get_revenue_report_data(
         logger.debug("Failed to compute recurring revenue", exc_info=True)
         recurring_revenue = Decimal("0")
 
-    recent_payments = billing_reporting.list_period_payments(
+    recent_payments = list_period_payments(
         db=db,
-        query=billing_reporting.PeriodPaymentQuery(
+        query=PeriodPaymentQuery(
             window=window, status=PaymentStatus.succeeded, limit=10
         ),
     )
@@ -1897,14 +1992,10 @@ def _subscriber_growth_percent(db: Session) -> float | None:
 
 
 def build_revenue_export_csv(db: Session, *, query: RevenueReportQuery) -> str:
-    from app.services.billing import reporting as billing_reporting
-
     window = _revenue_report_window(query)
-    payments = billing_reporting.list_period_payments(
+    payments = list_period_payments(
         db=db,
-        query=billing_reporting.PeriodPaymentQuery(
-            window=window, status=PaymentStatus.succeeded
-        ),
+        query=PeriodPaymentQuery(window=window, status=PaymentStatus.succeeded),
     )
     output = io.StringIO()
     writer = csv.writer(output)

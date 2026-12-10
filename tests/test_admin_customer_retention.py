@@ -78,8 +78,8 @@ def test_retention_shell_loads_metrics_and_queue_independently():
     )
     assert 'hx-get="{{ metrics_url }}"' in source
     assert 'hx-get="{{ queue_url }}"' in source
-    assert 'name="date_from"' in source
-    assert 'name="date_to"' in source
+    assert "report_date_filter(" in source
+    assert 'id_prefix="retention"' in source
 
 
 def test_retention_period_requires_both_ordered_dates():

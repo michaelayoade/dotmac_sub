@@ -32,11 +32,11 @@ def test_revenue_chart_distinguishes_zero_value_observation_from_no_observation(
 ) -> None:
     def project(observation_count: int) -> ChartProjection:
         monkeypatch.setattr(
-            billing_reporting,
+            web_reports,
             "get_period_collections_summary",
-            lambda *, db, window: billing_reporting.PeriodCollectionsSummary(
+            lambda *, db, window: web_reports.PeriodCollectionsSummary(
                 total=Decimal("0"),
-                trend=billing_reporting.CollectionsTrendSeries(
+                trend=web_reports.CollectionsTrendSeries(
                     labels=("Jan", "Feb"),
                     values=(0.0, 0.0),
                     observation_count=observation_count,
@@ -71,7 +71,7 @@ def test_revenue_chart_distinguishes_zero_value_observation_from_no_observation(
             billing_reporting, "get_recurring_revenue", lambda *, db: Decimal("0")
         )
         monkeypatch.setattr(
-            billing_reporting, "list_period_payments", lambda *, db, query: ()
+            web_reports, "list_period_payments", lambda *, db, query: ()
         )
         return web_reports.get_revenue_report_data(
             object(),

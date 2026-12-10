@@ -747,6 +747,8 @@ def test_technician_route_wires_completion_metric_and_date_filters(
         "technician_stats": [],
         "job_type_breakdown": {},
         "recent_completions": [],
+        "trend_chart": ChartProjection.empty("No completed jobs."),
+        "trend_range": "2026-08-01 – 2026-08-12",
         "date_from": "2026-08-01",
         "date_to": "2026-08-12",
     }

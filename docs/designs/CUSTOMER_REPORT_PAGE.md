@@ -8,7 +8,7 @@ cohort, its usage, signup trend, plan and region distribution, and report activi
 
 The page at `/admin/reports/customers` helps staff compare customer cohorts,
 inspect current status and growth, and drill into individual customer usage.
-`customer:read` gates the page and every fragment. `ui.crm_operational_reports`
+`customer:read` gates the page and every fragment. The customer report service
 composes the read projection; `subscriber.growth_reports` owns growth buckets,
 and `customer.usage_summary` owns recorded-byte priority and estimate provenance.
 The route and templates only render those outcomes. `observability.audit_log`

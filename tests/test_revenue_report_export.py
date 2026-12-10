@@ -9,7 +9,6 @@ import pytest
 
 from app.models.billing import Payment, PaymentMethod, PaymentMethodType, PaymentStatus
 from app.services import web_reports
-from app.services.billing import reporting as billing_reporting
 from app.services.inclusive_date_range import InclusiveDateRange
 
 
@@ -108,7 +107,7 @@ def test_revenue_export_uses_inclusive_dates_before_selecting_rows(
         datetime.fromisoformat(row["paid_at"]).date() == date(2026, 10, 28)
         for row in rows
     )
-    summary = billing_reporting.get_period_collections_summary(
+    summary = web_reports.get_period_collections_summary(
         db_session,
         window=InclusiveDateRange.from_dates(
             start_date=date(2026, 10, 28),

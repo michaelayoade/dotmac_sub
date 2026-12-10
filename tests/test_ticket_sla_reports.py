@@ -58,7 +58,7 @@ def test_ticket_sla_breakdowns_use_roomier_responsive_columns() -> None:
         '{% call card("SLA Breach Queue"', 1
     )[0]
 
-    assert "lg:grid-cols-2 2xl:grid-cols-4" in template
+    assert "lg:grid-cols-2 2xl:grid-cols-3" in template
     assert breakdowns.count("min-w-0 break-words") == 4
     assert breakdowns.count("shrink-0 whitespace-nowrap") == 4
 

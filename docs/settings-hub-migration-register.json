@@ -8597,10 +8597,10 @@
         "app/services/crm_api.py:353",
         "app/services/crm_api.py:367",
         "app/services/crm_api.py:887",
-        "app/services/crm_reporting.py:864",
-        "app/services/crm_reporting.py:915",
-        "app/services/crm_reporting.py:940",
-        "app/services/crm_reporting.py:958",
+        "app/services/crm_reporting.py:1004",
+        "app/services/crm_reporting.py:1022",
+        "app/services/crm_reporting.py:928",
+        "app/services/crm_reporting.py:979",
         "app/services/customer_bulk_message_contracts.py:41",
         "app/services/customer_canonical_profile_patch.py:25",
         "app/services/customer_experience_handoffs.py:207",
@@ -8711,7 +8711,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:5694",
+        "app/services/sot_registry/domains/notifications_communications.py:5695",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8850,8 +8850,8 @@
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
         "app/web/admin/notifications.py:1073",
-        "app/web/admin/reports.py:3584",
-        "app/web/admin/reports.py:3587",
+        "app/web/admin/reports.py:3767",
+        "app/web/admin/reports.py:3770",
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
@@ -9445,7 +9445,7 @@
         "app/services/web_integrations_whatsapp.py:74",
         "app/services/web_network_speedtests.py:248",
         "app/services/web_network_speedtests.py:94",
-        "app/services/web_reports.py:1639",
+        "app/services/web_reports.py:2012",
         "app/services/web_system_geocode_tool.py:326",
         "app/tasks/notifications.py:858",
         "app/tasks/notifications.py:901",
@@ -17220,7 +17220,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/provisioning_managers.py:396"
+        "app/services/provisioning_managers.py:399"
       ]
     },
     {
@@ -17244,7 +17244,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/provisioning_managers.py:98"
+        "app/services/provisioning_managers.py:101"
       ]
     },
     {
@@ -17269,7 +17269,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/projects.py:5016",
-        "app/services/provisioning_managers.py:487"
+        "app/services/provisioning_managers.py:490"
       ]
     },
     {
@@ -17294,7 +17294,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/provisioning_helpers.py:896",
-        "app/services/provisioning_managers.py:649"
+        "app/services/provisioning_managers.py:652"
       ]
     },
     {
