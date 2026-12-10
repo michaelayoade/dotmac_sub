@@ -43,7 +43,14 @@ from app.models.billing import (
     PaymentMethod,
     PaymentStatus,
 )
-from app.models.catalog import ServiceType, Subscription
+from app.models.catalog import (
+    BillingMode,
+    CatalogOffer,
+    PlanCategory,
+    ServiceType,
+    Subscription,
+    SubscriptionStatus,
+)
 from app.models.domain_settings import SettingDomain
 from app.models.subscriber import Subscriber, SubscriberStatus
 from app.services import display_format, settings_spec
@@ -2374,18 +2381,73 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
     return months
 
 
-def get_subscription_count_by_offer(db: Session) -> list[dict]:
-    """Subscription count per catalog offer (all statuses), largest first."""
-    from app.models.catalog import CatalogOffer
+@dataclass(frozen=True, slots=True)
+class UsageByPlanQuery:
+    search: str = ""
+    status: SubscriptionStatus | None = None
+    offer_ids: tuple[UUID, ...] = ()
+    billing_mode: BillingMode | None = None
+    service_type: ServiceType | None = None
+    plan_category: PlanCategory | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanRow:
+    offer_id: UUID
+    name: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanOption:
+    offer_id: UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanResult:
+    plans: tuple[UsageByPlanRow, ...]
+    options: tuple[UsageByPlanOption, ...]
+
+
+def get_subscription_count_by_offer(
+    db: Session, *, query: UsageByPlanQuery
+) -> UsageByPlanResult:
+    """Count subscriptions per offer with subscription and catalog filters."""
+    options = tuple(
+        UsageByPlanOption(offer_id=offer_id, name=name)
+        for offer_id, name in db.execute(
+            select(CatalogOffer.id, CatalogOffer.name).order_by(
+                CatalogOffer.name, CatalogOffer.id
+            )
+        ).all()
+    )
+
+    join_conditions = [Subscription.offer_id == CatalogOffer.id]
+    if query.status is not None:
+        join_conditions.append(Subscription.status == query.status)
+    if query.billing_mode is not None:
+        join_conditions.append(Subscription.billing_mode == query.billing_mode)
 
     stmt = (
-        select(
-            CatalogOffer.name,
-            func.count(Subscription.id).label("sub_count"),
-        )
-        .join(Subscription, Subscription.offer_id == CatalogOffer.id, isouter=True)
+        select(CatalogOffer.id, CatalogOffer.name, func.count(Subscription.id))
+        .join(Subscription, and_(*join_conditions), isouter=True)
         .group_by(CatalogOffer.id, CatalogOffer.name)
-        .order_by(func.count(Subscription.id).desc())
+        .order_by(func.count(Subscription.id).desc(), CatalogOffer.name)
     )
-    rows = db.execute(stmt).all()
-    return [{"name": r[0], "count": r[1]} for r in rows]
+    if query.search.strip():
+        stmt = stmt.where(
+            CatalogOffer.name.icontains(query.search.strip(), autoescape=True)
+        )
+    if query.offer_ids:
+        stmt = stmt.where(CatalogOffer.id.in_(query.offer_ids))
+    if query.service_type is not None:
+        stmt = stmt.where(CatalogOffer.service_type == query.service_type)
+    if query.plan_category is not None:
+        stmt = stmt.where(CatalogOffer.plan_category == query.plan_category)
+
+    plans = tuple(
+        UsageByPlanRow(offer_id=offer_id, name=name, count=count)
+        for offer_id, name, count in db.execute(stmt).all()
+    )
+    return UsageByPlanResult(plans=plans, options=options)

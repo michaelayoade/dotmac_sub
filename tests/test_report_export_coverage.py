@@ -1,7 +1,13 @@
 from pathlib import Path
+from uuid import uuid4
 
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from app.models.catalog import SubscriptionStatus
 from app.services import ticket_sla_reports, web_reports_extended
 from app.services.billing import reporting
+from app.web.admin import reports
 
 REPORT_TEMPLATES = Path("templates/admin/reports")
 
@@ -28,12 +34,71 @@ def test_every_previously_uncovered_report_exposes_an_export_control() -> None:
         assert endpoint in source
 
 
-def test_usage_by_plan_exposes_accessible_client_search() -> None:
+def test_usage_by_plan_places_search_with_report_filters() -> None:
     source = (REPORT_TEMPLATES / "usage_by_plan.html").read_text(encoding="utf-8")
+    results = (REPORT_TEMPLATES / "_usage_by_plan_results.html").read_text(
+        encoding="utf-8"
+    )
 
     assert 'id="usage-plan-search"' in source
-    assert "data-usage-plan-row" in source
-    assert 'aria-live="polite"' in source
+    assert 'name="search"' in source
+    assert 'name="offer_id"' in source
+    assert 'name="status"' in source
+    assert 'name="billing_mode"' in source
+    assert 'name="service_type"' in source
+    assert 'name="plan_category"' in source
+    assert 'hx-target="#usage-by-plan-results"' in source
+    assert 'hx-trigger="input changed delay:350ms, search"' in source
+    assert 'id="usage-plan-loading"' in source
+    assert 'id="usage-plan-error"' in source
+    assert 'id="usage-by-plan-results"' in results
+
+
+def test_usage_by_plan_async_request_returns_only_results(monkeypatch) -> None:
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"hx-request", b"true")],
+            "path": "/admin/reports/usage-by-plan",
+            "query_string": b"",
+        }
+    )
+    result = reporting.UsageByPlanResult(plans=(), options=())
+    captured: list[reporting.UsageByPlanQuery] = []
+
+    def fake_report(
+        _db: Session, *, query: reporting.UsageByPlanQuery
+    ) -> reporting.UsageByPlanResult:
+        captured.append(query)
+        return result
+
+    monkeypatch.setattr(web_reports_extended, "get_usage_by_plan_data", fake_report)
+    monkeypatch.setattr(
+        reports.templates,
+        "TemplateResponse",
+        lambda name, context: (name, context),
+    )
+    offer_id = uuid4()
+    template_name, context = reports.reports_usage_by_plan(
+        request=request,
+        db=Session(),
+        search="Home",
+        status="active",
+        offer_id=[offer_id],
+        billing_mode=None,
+        service_type=None,
+        plan_category=None,
+    )
+
+    assert template_name == "admin/reports/_usage_by_plan_results.html"
+    assert context["plans"] == ()
+    assert captured == [
+        reporting.UsageByPlanQuery(
+            search="Home",
+            status=SubscriptionStatus.active,
+            offer_ids=(offer_id,),
+        )
+    ]
 
 
 def test_subscriber_growth_export_uses_the_owned_chart_projection(monkeypatch) -> None:

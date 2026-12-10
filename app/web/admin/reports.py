@@ -20,7 +20,12 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.billing import InvoiceDiscountSource, InvoiceStatus
-from app.models.catalog import SubscriptionStatus
+from app.models.catalog import (
+    BillingMode,
+    PlanCategory,
+    ServiceType,
+    SubscriptionStatus,
+)
 from app.models.sales import QuoteStatus
 from app.models.subscriber import AccountStatus
 from app.models.team_inbox import InboxConversation, InboxConversationStatus
@@ -2357,6 +2362,29 @@ def _upcoming_charges_period(
         ) from exc
 
 
+def _usage_by_plan_query(
+    *,
+    search: str,
+    status: str | None,
+    offer_ids: list[UUID],
+    billing_mode: BillingMode | None,
+    service_type: ServiceType | None,
+    plan_category: PlanCategory | None,
+) -> billing_reporting.UsageByPlanQuery:
+    try:
+        selected_status = SubscriptionStatus(status) if status else None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Select a valid status.") from exc
+    return billing_reporting.UsageByPlanQuery(
+        search=search.strip(),
+        status=selected_status,
+        offer_ids=tuple(dict.fromkeys(offer_ids)),
+        billing_mode=billing_mode,
+        service_type=service_type,
+        plan_category=plan_category,
+    )
+
+
 @router.get(
     "/extended-export/{report_kind}",
     dependencies=[
@@ -2377,6 +2405,11 @@ def reports_extended_export(
     band: str | None = None,
     include_funded: bool | None = None,
     db: Session = Depends(get_db),
+    search: str = Query(default="", max_length=160),
+    offer_id: list[UUID] = Query(default=[]),
+    billing_mode: BillingMode | None = None,
+    service_type: ServiceType | None = None,
+    plan_category: PlanCategory | None = None,
 ):
     if not can(request, _EXTENDED_EXPORT_PERMISSIONS[report_kind]):
         raise HTTPException(status_code=403, detail="Forbidden")
@@ -2388,6 +2421,19 @@ def reports_extended_export(
         db=db,
         query=web_reports_ext_service.ExtendedReportExportQuery(
             kind=report_kind,
+            usage_by_plan=(
+                _usage_by_plan_query(
+                    search=search,
+                    status=status,
+                    offer_ids=offer_id,
+                    billing_mode=billing_mode,
+                    service_type=service_type,
+                    plan_category=plan_category,
+                )
+                if report_kind
+                is web_reports_ext_service.ExtendedReportExportKind.usage_by_plan
+                else None
+            ),
             date_from=date_from,
             date_to=date_to,
             status=status,
@@ -2439,8 +2485,39 @@ def reports_subscriber_growth(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_usage_by_plan(request: Request, db: Session = Depends(get_db)):
-    data = web_reports_ext_service.get_usage_by_plan_data(db)
+def reports_usage_by_plan(
+    request: Request,
+    db: Session = Depends(get_db),
+    search: str = Query(default="", max_length=160),
+    status: str | None = None,
+    offer_id: list[UUID] = Query(default=[]),
+    billing_mode: BillingMode | None = None,
+    service_type: ServiceType | None = None,
+    plan_category: PlanCategory | None = None,
+):
+    filters = _usage_by_plan_query(
+        search=search,
+        status=status,
+        offer_ids=offer_id,
+        billing_mode=billing_mode,
+        service_type=service_type,
+        plan_category=plan_category,
+    )
+    data = web_reports_ext_service.get_usage_by_plan_data(db, query=filters)
+    report_context = {
+        "plans": data.plans,
+        "plan_options": data.options,
+        "filters": filters,
+        "usage_statuses": tuple(SubscriptionStatus),
+        "billing_modes": tuple(BillingMode),
+        "service_types": tuple(ServiceType),
+        "plan_categories": tuple(PlanCategory),
+    }
+    if request.headers.get("HX-Request"):
+        return templates.TemplateResponse(
+            "admin/reports/_usage_by_plan_results.html",
+            {"request": request, **report_context},
+        )
     ctx = _base_context(
         request,
         db,
@@ -2448,7 +2525,7 @@ def reports_usage_by_plan(request: Request, db: Session = Depends(get_db)):
         "Usage by Plan",
         "Subscriber distribution across plans",
     )
-    ctx.update(data)
+    ctx.update(report_context)
     return templates.TemplateResponse("admin/reports/usage_by_plan.html", ctx)
 
 

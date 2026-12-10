@@ -50,6 +50,7 @@ class ExtendedReportExportQuery:
     band: str | None = None
     include_funded: bool | None = None
     period: billing_reporting.UpcomingChargePeriod | None = None
+    usage_by_plan: billing_reporting.UsageByPlanQuery | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,17 +145,11 @@ def get_subscriber_growth_data(db: Session, *, days: int = 30) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def get_usage_by_plan_data(db: Session) -> dict:
-    """Subscriber counts per catalog offer (read owner: billing.reporting)."""
-    from app.services.billing import reporting as billing_reporting
-
-    try:
-        plans = billing_reporting.get_subscription_count_by_offer(db)
-    except Exception as exc:
-        logger.warning("Could not query plan usage: %s", exc)
-        plans = []
-
-    return {"plans": plans, "total_plans": len(plans)}
+def get_usage_by_plan_data(
+    db: Session, *, query: billing_reporting.UsageByPlanQuery
+) -> billing_reporting.UsageByPlanResult:
+    """Present the billing reporting owner's typed per-offer count."""
+    return billing_reporting.get_subscription_count_by_offer(db, query=query)
 
 
 # ---------------------------------------------------------------------------
@@ -803,12 +798,11 @@ def build_extended_report_export(
         headers = ("date", "total_subscribers")
         rows = zip(data["chart_labels"], data["chart_data"], strict=True)
     elif kind is ExtendedReportExportKind.usage_by_plan:
-        data = get_usage_by_plan_data(db)
-        headers = ("plan", "price", "subscribers")
-        rows = (
-            (_value(r, "name"), _value(r, "price"), _value(r, "count"))
-            for r in data["plans"]
+        data = get_usage_by_plan_data(
+            db, query=query.usage_by_plan or billing_reporting.UsageByPlanQuery()
         )
+        headers = ("plan", "price", "subscriptions")
+        rows = ((row.name, "", row.count) for row in data.plans)
     elif kind is ExtendedReportExportKind.upcoming_charges:
         charge_rows: list[Sequence[object]] = []
         page = 1

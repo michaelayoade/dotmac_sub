@@ -2252,8 +2252,13 @@ projection, and events retain the existing lifecycle transaction boundary.
    canonical bases decided 2026-07-16 — figures labelled "Revenue" use the
    invoice settled-value basis, the payments basis is labelled Collections,
    and recurring revenue uses the MRR-countable basis. Report/web layers
-   compose these reads and own presentation only. The admin overview card
-   named "Collections This Month" is a scoped exception: it sums settled
+   compose these reads and own presentation only. The Usage by Plan report
+   counts current subscription records per catalog offer.
+   Its typed filters select subscription status and billing mode, offer IDs,
+   offer name, service type, and plan category; page and CSV share the same
+   query. See `docs/designs/USAGE_BY_PLAN_REPORT_FILTERS.md`.
+   The admin overview card named "Collections This Month" is a scoped
+   exception: it sums settled
    value only on collectible paid and partially-paid invoices created in the
    current UTC month, not receipts dated in that month. The separate
    `invoice_collectibility` owner supplies the Overdue card from outstanding
