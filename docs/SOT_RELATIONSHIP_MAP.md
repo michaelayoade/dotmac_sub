@@ -27,6 +27,14 @@ The manifest has one canonical graph. Domain, capability/module, and journey
 hierarchies are derived navigation views; they do not own parallel dependency
 lists or service declarations.
 
+## NCC report work surface
+
+The NCC complaints read owner supplies the opening cohort, current resolution
+and measured SLA facts. The filing profile owner supplies the applicable
+filing projection before the UI cohort is narrowed and paginated. Weekly
+comparisons are rebuilt from current source data. See the
+[NCC report page contract](designs/CRM_REPORT_DATA_FLOW_GUIDE.md#ncc-complaints).
+
 ## Modular conversion source evidence
 
 Sub platform operations retains the bounded Kernel rehearsal responsibility.

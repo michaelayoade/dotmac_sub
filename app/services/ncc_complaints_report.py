@@ -43,10 +43,11 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
-from enum import Enum
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+from enum import Enum, StrEnum
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -62,7 +63,13 @@ from app.services.list_query import (
     ListQuery,
     PageMeta,
 )
-from app.services.ncc_filing_profile import Filing, FilingInput, ReportFacts, field_key
+from app.services.ncc_filing_profile import (
+    Filing,
+    FilingInput,
+    FilingRow,
+    ReportFacts,
+    field_key,
+)
 from app.services.ncc_subscriber_report import _UNKNOWN, infer_state, normalize_state
 from app.services.ncc_workbook import (
     COLUMNS,
@@ -92,6 +99,8 @@ NCC_COMPLAINTS_LIST_DEFINITION = ListDefinition(
         ListFieldDefinition(key="created_at", label="Created", sortable=True),
         ListFieldDefinition(key="date_from", label="From", filterable=True),
         ListFieldDefinition(key="date_to", label="To", filterable=True),
+        ListFieldDefinition(key="cohort", label="Ticket filter", filterable=True),
+        ListFieldDefinition(key="category", label="Category", filterable=True),
     ),
     default_sort="created_at",
     default_sort_dir="asc",
@@ -134,6 +143,7 @@ class NccComplaintRecord:
     values: tuple[str, ...]
     status_variant: str
     filing_input: FilingInput | None = None
+    opened_at: datetime | None = None
 
     @classmethod
     def from_mapping(
@@ -142,6 +152,7 @@ class NccComplaintRecord:
         *,
         ticket_id: uuid.UUID | None = None,
         filing_facts: ReportFacts | None = None,
+        opened_at: datetime | None = None,
     ) -> NccComplaintRecord:
         values = tuple(str(record.get(column, "")) for column in COLUMNS)
         filing_input = (
@@ -153,6 +164,7 @@ class NccComplaintRecord:
             values=values,
             status_variant=str(record.get("_status_variant", "")),
             filing_input=filing_input,
+            opened_at=_as_utc(opened_at),
         )
 
     def as_mapping(self) -> dict[str, str]:
@@ -276,6 +288,241 @@ _DETAIL_GROUPS = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class NccComplaintAssessment:
+    values: tuple[str, ...]
+    validation: str
+
+    @property
+    def filable(self) -> bool:
+        return self.validation.startswith("[OK]")
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintAssessmentIndex:
+    filing: Filing | None
+    filing_error: str = ""
+    filing_by_id: dict[uuid.UUID, FilingRow] = field(init=False, repr=False)
+    filing_keys: tuple[str, ...] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "filing_by_id",
+            {row.source_ticket_id: row for row in self.filing.rows}
+            if self.filing
+            else {},
+        )
+        object.__setattr__(
+            self,
+            "filing_keys",
+            tuple(field_key(header) for header in self.filing.headers)
+            if self.filing
+            else (),
+        )
+
+    def assess(self, record: NccComplaintRecord) -> NccComplaintAssessment:
+        if self.filing_error:
+            return NccComplaintAssessment(record.values, "[FAIL] " + self.filing_error)
+        if self.filing is None:
+            filing_record = template_export_rows([record.as_mapping()])[0]
+            return NccComplaintAssessment(
+                record.values, validation_status(filing_record)
+            )
+        filed = (
+            self.filing_by_id.get(record.filing_input.ticket_id)
+            if record.filing_input
+            else None
+        )
+        if filed is None:
+            return NccComplaintAssessment(
+                record.values, "[FAIL] No validated filing row for this complaint."
+            )
+        filing_values = dict(zip(self.filing_keys, filed.values, strict=True))
+        values = tuple(
+            filing_values.get(field_key(column), original)
+            for column, original in zip(COLUMNS, record.values, strict=True)
+        )
+        return NccComplaintAssessment(values, filed.validation_message)
+
+
+class NccComplaintFilter(StrEnum):
+    opened = "opened"
+    pending = "pending"
+    breached = "breached"
+    filing = "filing"
+    category = "category"
+
+
+_NCC_LAGOS = ZoneInfo("Africa/Lagos")
+_CATEGORY_INDEX = COLUMNS.index("Category")
+_STATUS_INDEX = COLUMNS.index("Status")
+_SLA_INDEX = COLUMNS.index("Resolved within SLA")
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintDay:
+    day: date
+    count: int
+    prior_day: date
+    prior_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintCategory:
+    name: str
+    count: int
+    prior_count: int | None
+
+    @property
+    def label(self) -> str:
+        return self.name or "Unclassified"
+
+    @property
+    def delta(self) -> int | None:
+        return None if self.prior_count is None else self.count - self.prior_count
+
+
+@dataclass(frozen=True, slots=True)
+class NccComplaintOverview:
+    opened: int
+    pending: int
+    breached: int
+    measured: int
+    filing_review: int | None
+    categories: tuple[NccComplaintCategory, ...]
+    days: tuple[NccComplaintDay, ...]
+    filtered: tuple[NccComplaintRecord, ...]
+    filter_label: str
+
+    @property
+    def prior_opened(self) -> int | None:
+        return sum(day.prior_count for day in self.days) if self.days else None
+
+    @property
+    def opened_change_percent(self) -> int | None:
+        prior = self.prior_opened
+        return round(100 * (self.opened - prior) / prior) if prior else None
+
+
+def preceding_complaints_week(
+    *, window: NccComplaintsReportQuery, observed_at: datetime
+) -> NccComplaintsReportQuery | None:
+    """Compare completed full Lagos weeks with the same weekday alignment."""
+    start = window.start.astimezone(_NCC_LAGOS)
+    end = window.end.astimezone(_NCC_LAGOS)
+    if (
+        start.weekday() != 0
+        or start.time() != time.min
+        or end != start + timedelta(days=7, microseconds=-1)
+        or end >= observed_at
+        or start.date().toordinal() <= 7
+    ):
+        return None
+    return NccComplaintsReportQuery(
+        start=window.start - timedelta(days=7), end=window.end - timedelta(days=7)
+    )
+
+
+def _daily_openings(
+    snapshot: NccComplaintsReportSnapshot,
+) -> Counter[date]:
+    return Counter(
+        opened.astimezone(_NCC_LAGOS).date()
+        for record in snapshot.records
+        if (opened := record.opened_at) is not None
+    )
+
+
+def project_complaint_overview(
+    *,
+    snapshot: NccComplaintsReportSnapshot,
+    assessment: NccComplaintAssessmentIndex,
+    cohort: NccComplaintFilter | None,
+    category: str,
+    prior: NccComplaintsReportSnapshot | None = None,
+    comparable_categories: NccComplaintAssessmentIndex | None = None,
+) -> NccComplaintOverview:
+    statuses: Counter[str] = Counter()
+    slas: Counter[str] = Counter()
+    categories: Counter[str] = Counter()
+    filing_review = 0
+    filtered = []
+    for record in snapshot.records:
+        row = assessment.assess(record)
+        category_value = row.values[_CATEGORY_INDEX]
+        status = row.values[_STATUS_INDEX]
+        sla = row.values[_SLA_INDEX] if status == "Resolved" else ""
+        statuses[status] += 1
+        slas[sla] += 1
+        categories[category_value] += 1
+        filing_review += not row.filable
+        match cohort:
+            case NccComplaintFilter.pending if status != "Pending":
+                continue
+            case NccComplaintFilter.breached if sla != "No":
+                continue
+            case NccComplaintFilter.filing if row.filable or assessment.filing_error:
+                continue
+            case NccComplaintFilter.category if (
+                category_value != category or assessment.filing_error
+            ):
+                continue
+        filtered.append(record)
+
+    prior_categories = None
+    if prior is not None and comparable_categories is not None:
+        prior_categories = Counter(
+            comparable_categories.assess(record).values[_CATEGORY_INDEX]
+            for record in prior.records
+        )
+        for name in prior_categories:
+            categories.setdefault(name, 0)
+    category_rows = tuple(
+        NccComplaintCategory(
+            name=name,
+            count=count,
+            prior_count=prior_categories[name]
+            if prior_categories is not None
+            else None,
+        )
+        for name, count in sorted(
+            categories.items(), key=lambda item: (-item[1], item[0])
+        )
+    )
+    days: tuple[NccComplaintDay, ...] = ()
+    if prior is not None:
+        current_openings = _daily_openings(snapshot)
+        prior_openings = _daily_openings(prior)
+        local_start = snapshot.query.start.astimezone(_NCC_LAGOS).date()
+        days = tuple(
+            NccComplaintDay(
+                day, current_openings[day], previous, prior_openings[previous]
+            )
+            for offset in range(7)
+            for day in (local_start + timedelta(days=offset),)
+            for previous in (day - timedelta(days=7),)
+        )
+    filter_labels = {
+        NccComplaintFilter.opened: "Complaints opened",
+        NccComplaintFilter.pending: "Pending resolution",
+        NccComplaintFilter.breached: "Breached SLA",
+        NccComplaintFilter.filing: "Needs filing review",
+        NccComplaintFilter.category: category or "Unclassified",
+    }
+    return NccComplaintOverview(
+        opened=snapshot.total_complaints,
+        pending=statuses["Pending"],
+        breached=slas["No"],
+        measured=slas["Yes"] + slas["No"],
+        filing_review=None if assessment.filing_error else filing_review,
+        categories=() if assessment.filing_error else category_rows,
+        days=days,
+        filtered=tuple(filtered),
+        filter_label=filter_labels[cohort] if cohort is not None else "",
+    )
+
+
 def project_complaints_table_page(
     *,
     table_page: NccComplaintsTablePage,
@@ -298,34 +545,11 @@ def project_complaints_table_page(
         for key in ordered_keys
     )
     rows = []
-    filing_by_id = (
-        {item.source_ticket_id: item for item in filing.rows} if filing else {}
-    )
-    filing_keys = (
-        tuple(field_key(header) for header in filing.headers) if filing else ()
-    )
+    assessment = NccComplaintAssessmentIndex(filing=filing, filing_error=filing_error)
     for record in table_page.records:
-        values = list(record.values)
-        if filing_error:
-            status = "[FAIL] " + filing_error
-        elif filing is not None:
-            filed = (
-                filing_by_id.get(record.filing_input.ticket_id)
-                if record.filing_input
-                else None
-            )
-            if filed is None:
-                status = "[FAIL] No validated filing row for this complaint."
-            else:
-                filing_values = dict(zip(filing_keys, filed.values, strict=True))
-                values = [
-                    filing_values.get(field_key(column), original)
-                    for column, original in zip(COLUMNS, record.values, strict=True)
-                ]
-                status = filed.validation_message
-        else:
-            filing_record = template_export_rows([record.as_mapping()])[0]
-            status = validation_status(filing_record)
+        item = assessment.assess(record)
+        values = list(item.values)
+        status = item.validation
         values[COLUMNS.index("VALIDATION STATUS")] = status
         customer = (
             " ".join(
@@ -366,16 +590,18 @@ def paginate_report(
     snapshot: NccComplaintsReportSnapshot,
     *,
     list_query: ListQuery,
+    records: tuple[NccComplaintRecord, ...] | None = None,
 ) -> NccComplaintsTablePage:
     """Page only the UI projection; filing and delivery retain every row."""
 
-    page_meta = PageMeta.from_query(list_query, snapshot.total_complaints)
+    cohort_records = snapshot.records if records is None else records
+    page_meta = PageMeta.from_query(list_query, len(cohort_records))
     effective_query = list_query.with_page(page_meta.page)
     start = effective_query.offset
     return NccComplaintsTablePage(
         list_query=effective_query,
         page_meta=page_meta,
-        records=snapshot.records[start : start + effective_query.per_page],
+        records=cohort_records[start : start + effective_query.per_page],
     )
 
 
@@ -892,6 +1118,7 @@ def _project_records(
             NccComplaintRecord.from_mapping(
                 record,
                 ticket_id=ticket.id,
+                opened_at=ticket.created_at,
                 filing_facts=ReportFacts(
                     ticket_type=clean_text(ticket.ticket_type),
                     recorded_code=clean_text(ticket.ncc_subcategory).partition(" - ")[0]

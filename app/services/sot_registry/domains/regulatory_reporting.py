@@ -146,7 +146,9 @@ DOMAIN = DomainSOT(
                 "vocabulary. Only tickets linked to a native customer are in "
                 "scope; approved internal operational tickets and explicit "
                 "infrastructure selections are excluded alongside types marked "
-                "Infrastructure in Ticket Settings. Missing filing facts stay explicit."
+                "Infrastructure in Ticket Settings. Missing filing facts stay explicit. "
+                "The decision overview rebuilds from native records and the scores and "
+                "categories supplied by the same request's filing projection."
             ),
             contract=ServiceContract(
                 concerns=(

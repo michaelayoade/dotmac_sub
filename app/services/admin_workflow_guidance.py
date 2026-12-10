@@ -1090,7 +1090,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "/admin/reports/ncc-weekly-runs",
         ),
         "Use the default completed Monday-Sunday reporting week unless NCC has explicitly named another date range.",
-        "Review the customer ticket values shown in the table and the Not yet filable count; resolve every FAIL before exporting.",
+        "Use Needs filing review to filter tickets not yet filable. Review the customer ticket values and resolve every FAIL before exporting.",
         "Scan the compact table for filing status, ticket, customer, subject, category, opening date, complaint status, and SLA result. Open Details on a row to review its remaining NCC fields.",
         "Use Choose columns to show the fields needed for this review. Show all reveals every table field, and Reset to default restores the compact view; these choices stay in this browser across pages and reporting weeks.",
         "Download the CSV and confirm the filename follows the required week format, such as 36_2026_COMPLAINTS_DOTMAC.csv.",

@@ -645,6 +645,7 @@ def infrastructure_type_kinds(
     db: Session, *, require_valid: bool = False
 ) -> dict[str, tuple[str, ...]]:
     """Read the configured ticket-type to infrastructure-target policy."""
+    source: object
     if require_valid:
         setting = domain_settings_service.workflow_settings.get_optional_by_key(
             db=db, key=INFRASTRUCTURE_TYPE_KINDS_KEY

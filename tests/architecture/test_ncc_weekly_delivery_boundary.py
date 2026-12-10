@@ -60,6 +60,9 @@ def test_ncc_page_renders_internal_columns_and_validates_filing_columns() -> Non
     table = _source("templates/admin/reports/_ncc_complaints_table.html")
 
     assert "project_complaints_table_page(" in route
+    assert "ncc_filing.overview_for_report(" in route
+    assert "records=overview.filtered" in route
+    assert "NccComplaintAssessmentIndex" in projection
     assert (
         "filing_record = template_export_rows([record.as_mapping()])[0]" in projection
     )
