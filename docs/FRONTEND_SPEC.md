@@ -732,6 +732,23 @@ Dashboard implementation notes:
 #### `GET /admin/customers`
 **Template:** `admin/customers/index.html`
 
+The list displays the existing account lifecycle `status` as **Billing Status**
+without changing its filter or sort keys. Its separate **Connectivity Status**
+column uses `ui.customer_list_projection` and the same subscription-scoped
+`network.radius_sessions.subscription_session_snapshots` evidence as the
+Customer 360 Network panel. For active services, a connected snapshot renders
+**Online** (positive/green), a stale open session renders **Away**
+(warning/amber), and no open session renders **Offline** (negative/red). A
+customer with no active service renders **No active service** (neutral/gray).
+When several active services exist, connected takes precedence over stale,
+then offline. The page batches the session read for its visible customers and
+shows only a colored dot and text, never an observation time. CSV export does
+not include this time-sensitive page indicator. The customer detail page's
+connection behavior is unchanged.
+
+Customer names link to their detail pages. The list has no Actions column,
+view/edit icon links, or per-row action menu.
+
 ```python
 {
     "customers": list[dict],            # Each:
