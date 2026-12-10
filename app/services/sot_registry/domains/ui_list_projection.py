@@ -916,6 +916,8 @@ DOMAIN = DomainSOT(
                 "service_intent.catalog_policy",
                 "network.identity",
                 "network.ip_assignment_lifecycle",
+                "network.radius_sessions",
+                "ui.status_presentation",
                 "support.ticket_lifecycle",
                 "gis.customer_regions",
             ),
@@ -935,7 +937,10 @@ DOMAIN = DomainSOT(
                 "accept a configured UUID or the unassigned sentinel through the "
                 "normalized query. The initial admin page defers list and summary "
                 "projection until the shell renders; filtered bulk commands "
-                "re-resolve the same region scope."
+                "re-resolve the same region scope. Customer connectivity is a "
+                "page-batched presentation of network.radius_sessions snapshots: "
+                "connected, stale, offline for active services, or inactive "
+                "when no active service exists."
             ),
             contract=ServiceContract(
                 concerns=tuple(
@@ -953,6 +958,14 @@ DOMAIN = DomainSOT(
                             "canonical catalog offers",
                             "canonical network access identities",
                             "canonical service IP assignments",
+                        )
+                        + (
+                            (
+                                "canonical live RADIUS session snapshots",
+                                "customer connectivity presentation vocabulary",
+                            )
+                            if concern == "admin customer row and page projection"
+                            else ()
                         )
                         + (
                             (
@@ -1053,6 +1066,24 @@ DOMAIN = DomainSOT(
                         source=(
                             "desired subscription IPv4, active IPAM assignments, "
                             "and active ONT static IP assignments"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="canonical live RADIUS session snapshots",
+                        owner="network.radius_sessions",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "subscription_session_snapshots for active services "
+                            "using the owner's 15-minute freshness rule"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="customer connectivity presentation vocabulary",
+                        owner="ui.status_presentation",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "Online, Away, Offline, and No active service "
+                            "labels and semantic tones"
                         ),
                     ),
                     AuthorityInput(

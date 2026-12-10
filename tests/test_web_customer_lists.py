@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -35,6 +36,7 @@ from app.models.network import (
     PonPort,
 )
 from app.models.network_monitoring import DeviceType, NetworkDevice, PopSite
+from app.models.radius_active_session import RadiusActiveSession
 from app.models.subscriber import Subscriber, SubscriberStatus, UserType
 from app.models.subscription_billing_treatment import (
     BillingTreatmentReason,
@@ -43,6 +45,11 @@ from app.models.subscription_billing_treatment import (
     SubscriptionBillingTreatment,
 )
 from app.services import web_customer_lists as web_customer_lists_service
+from app.services.network.radius_sessions import (
+    SubscriptionSessionBinding,
+    SubscriptionSessionSnapshot,
+    SubscriptionSessionState,
+)
 from app.services.web_customer_lists import (
     CUSTOMER_LIST_DEFINITION,
     build_customer_list_query,
@@ -94,6 +101,126 @@ def test_customer_name_presentation_limits_long_names_to_four_words():
     assert presentation.full_text == "Alpha Beta Gamma Delta Epsilon Holdings"
     assert presentation.display_text == "Alpha Beta Gamma Delta..."
     assert presentation.is_truncated is True
+
+
+def test_customer_connectivity_aggregation_prioritizes_connected_then_stale() -> None:
+    subscriber_id = uuid.uuid4()
+    active = [
+        Subscription(
+            id=uuid.uuid4(),
+            subscriber_id=subscriber_id,
+            offer_id=uuid.uuid4(),
+            status=SubscriptionStatus.active,
+        )
+        for _ in range(2)
+    ]
+
+    def snapshot(
+        subscription: Subscription, state: SubscriptionSessionState
+    ) -> SubscriptionSessionSnapshot:
+        return SubscriptionSessionSnapshot(
+            subscription_id=subscription.id,
+            state=state,
+            binding=SubscriptionSessionBinding.none,
+            observed_at=None,
+            framed_ip_address=None,
+            nas_device_id=None,
+            acct_session_id=None,
+        )
+
+    states = {
+        active[0].id: snapshot(active[0], SubscriptionSessionState.offline),
+        active[1].id: snapshot(active[1], SubscriptionSessionState.stale),
+    }
+    indicator = web_customer_lists_service._customer_connectivity_indicator(
+        active, states
+    )
+    assert indicator.state is SubscriptionSessionState.stale
+    assert indicator.presentation.label == "Away"
+
+    states[active[0].id] = snapshot(active[0], SubscriptionSessionState.connected)
+    assert (
+        web_customer_lists_service._customer_connectivity_indicator(
+            active, states
+        ).state
+        is SubscriptionSessionState.connected
+    )
+    assert (
+        web_customer_lists_service._customer_connectivity_indicator([], {}).state
+        is SubscriptionSessionState.inactive
+    )
+
+
+def test_customer_list_connectivity_uses_one_page_batch_and_active_services(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    online = _make_customer(db_session, "list-online@example.com")
+    away = _make_customer(db_session, "list-away@example.com")
+    offline = _make_customer(db_session, "list-offline@example.com")
+    inactive = _make_customer(db_session, "list-inactive@example.com")
+    online_sub = _make_subscription(
+        db_session, online, status=SubscriptionStatus.active
+    )
+    _make_subscription(db_session, online, status=SubscriptionStatus.active)
+    away_sub = _make_subscription(db_session, away, status=SubscriptionStatus.active)
+    _make_subscription(db_session, offline, status=SubscriptionStatus.active)
+    _make_subscription(db_session, inactive, status=SubscriptionStatus.suspended)
+    db_session.add_all(
+        [
+            RadiusActiveSession(
+                subscriber_id=online.id,
+                subscription_id=online_sub.id,
+                username="list-online",
+                acct_session_id="list-online",
+                session_start=now - timedelta(hours=1),
+                last_update=now,
+            ),
+            RadiusActiveSession(
+                subscriber_id=away.id,
+                subscription_id=away_sub.id,
+                username="list-away",
+                acct_session_id="list-away",
+                session_start=now - timedelta(hours=1),
+                last_update=now - timedelta(minutes=20),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    calls: list[int] = []
+    original = web_customer_lists_service.subscription_session_snapshots
+
+    def capture_batch(
+        db: Session, subscriptions: Sequence[Subscription]
+    ) -> dict[object, SubscriptionSessionSnapshot]:
+        calls.append(len(subscriptions))
+        return original(db, subscriptions)
+
+    monkeypatch.setattr(
+        web_customer_lists_service, "subscription_session_snapshots", capture_batch
+    )
+    context = _build_context(
+        db_session,
+        search="list-",
+        status=None,
+        customer_type=None,
+        nas_id=None,
+        pop_site_id=None,
+    )
+    by_email = {row["email"]: row["connectivity"] for row in context["customers"]}
+
+    assert calls == [4]
+    assert by_email[online.email].state is SubscriptionSessionState.connected
+    assert by_email[away.email].state is SubscriptionSessionState.stale
+    assert by_email[offline.email].state is SubscriptionSessionState.offline
+    assert by_email[inactive.email].state is SubscriptionSessionState.inactive
+    assert {item.presentation.label for item in by_email.values()} == {
+        "Online",
+        "Away",
+        "Offline",
+        "No active service",
+    }
 
 
 def _build_context(db_session, **params):
