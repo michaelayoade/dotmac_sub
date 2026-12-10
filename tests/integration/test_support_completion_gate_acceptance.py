@@ -292,6 +292,7 @@ def request(engine: Engine, job: NativeJob) -> UUID:
                 ),
                 ticket_id=job.ticket_id,
                 actor_id=job.reviewer_id,
+                resolution_notes="Repair completed and service verified.",
             ),
         )
         return token.id
@@ -324,7 +325,13 @@ def test_close_and_enrollment_share_one_fence(
                 db.info["gate_race_winner"] = action == winner
                 if action == "close":
                     support.Tickets.update(
-                        db, str(job.ticket_id), TicketUpdate(status="closed")
+                        db,
+                        str(job.ticket_id),
+                        TicketUpdate(
+                            status="closed",
+                            resolution_notes="Repair completed and service verified.",
+                        ),
+                        actor_id=str(job.reviewer_id),
                     )
                     return "closed"
                 completion.enroll(db, command=job.enrollment)

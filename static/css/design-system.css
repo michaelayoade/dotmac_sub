@@ -352,6 +352,11 @@
         var(--surface-secondary);
 }
 
+/* Restore native modal centering after the application's margin reset. */
+dialog[data-ticket-close] {
+    margin: auto;
+}
+
 /* Keep Leaflet's internal z-index scale inside the map widget. Without this
    stacking context, map panes and controls (up to z-index: 1000) can paint
    above application dialogs. */

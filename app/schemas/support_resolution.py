@@ -24,6 +24,7 @@ class ResolutionRequestInput(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
     grace_hours: int = Field(ge=0, le=2147483647)
     reviewed_shared_scopes: tuple[ReviewedComplaintResolutionScope, ...] = ()
+    resolution_notes: str = Field(min_length=1)
 
     @field_validator("reason")
     @classmethod
@@ -41,6 +42,7 @@ class ResolutionRequestInput(BaseModel):
             access=access,
             grace_hours=self.grace_hours,
             reviewed_shared_scopes=self.reviewed_shared_scopes,
+            resolution_notes=self.resolution_notes,
             context=CommandContext(
                 command_id=self.intent_id,
                 correlation_id=self.intent_id,
@@ -58,3 +60,4 @@ class ResolutionFormValues:
     reason: str = ""
     grace_hours: str = "24"
     reviewed_shared_scopes: str = "[]"
+    resolution_notes: str = ""

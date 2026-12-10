@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, action_button, detail_header, icon_ticket, icon_edit, icon_warning, icon_clock, icon_filter, icon_link %}
+{% from "components/ui/macros.html" import ambient_background, action_button, submit_button, detail_header, icon_ticket, icon_edit, icon_warning, icon_clock, icon_filter, icon_link %}
 {% from "admin/support/tickets/_components.html" import support_card, ticket_status_badge, ticket_priority_badge, attachment_chip %}
 {% from "components/field_notes.html" import field_note_list %}
 {% block title %}Ticket {{ ticket.number or ticket.id }}{% endblock %}
@@ -317,22 +317,55 @@
         </div>
 
         <aside class="space-y-6 xl:col-span-4">
+            {% call support_card(title='Resolution', subtitle='Internal resolution history.') %}
+                {% for resolution in resolution_history %}
+                <article class="mb-4 border-b border-slate-100 pb-4 dark:border-slate-700">
+                    <p class="whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-100">{{ resolution.body }}</p>
+                    <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">{{ resolution.author_name }} · {{ resolution.created_at | app_datetime('%Y-%m-%d %H:%M', '') }}</p>
+                </article>
+                {% else %}
+                <p class="text-sm text-slate-500 dark:text-slate-400">{{ 'No resolution notes were recorded for this historical closure.' if ticket.status == closed_status_value else 'Resolution notes will appear here when staff record the outcome.' }}</p>
+                {% endfor %}
+            {% endcall %}
             {% call support_card(title='Ticket Metadata', subtitle='Assignment and lifecycle controls.') %}
             {% set current_status = ticket.status if ticket.status else '' %}
             {% set current_technician = (ticket.technician_person_id | string) if ticket.technician_person_id else '' %}
 
-            <form method="post" action="/admin/support/tickets/{{ ticket.id }}/quick-status" class="mb-3">
+            <form method="post" action="/admin/support/tickets/{{ ticket.id }}/quick-status" class="mb-3"
+                  x-data="{ submitting: false, closureOpen: {{ 'true' if show_closure_notes|default(false) else 'false' }}, closedStatus: {{ closed_status_value | tojson | forceescape }} }"
+                  x-init="if (closureOpen) $nextTick(() => $refs.closeDialog.showModal())"
+                  @submit="if ($refs.statusSelect.value === closedStatus &amp;&amp; !closureOpen) { $event.preventDefault(); closureOpen = true; $refs.closeDialog.showModal(); $nextTick(() => $refs.resolutionNotes.focus()); } else { submitting = true; }">
                 <input type="hidden" name="_csrf_token" value="{{ request.state.csrf_token }}">
+                <input type="hidden" name="intent_id" value="{{ closure_intent_id }}">
+                <input type="hidden" name="expected_cycle" value="{{ ticket.resolution_cycle }}">
                 <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Status</label>
                 <div class="mt-1 flex gap-2">
-                    <select name="status" class="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                    <select name="status" x-ref="statusSelect" class="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                         {% if unavailable_status_presentation %}<option value="{{ unavailable_status_presentation.value }}" selected hidden>{{ unavailable_status_presentation.label }} (current)</option>{% endif %}
                         {% for s in all_statuses %}
-                        <option value="{{ s }}" {% if s == current_status %}selected{% endif %}>{{ s | replace('_', ' ') | title }}</option>
+                        <option value="{{ s }}" {% if (show_closure_notes|default(false) and s == closed_status_value) or (not show_closure_notes|default(false) and s == current_status) %}selected{% endif %}>{{ s | replace('_', ' ') | title }}</option>
                         {% endfor %}
                     </select>
                     <button class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-300">Set</button>
                 </div>
+                <dialog x-ref="closeDialog" data-ticket-close aria-labelledby="ticket-close-title"
+                        @cancel="closureOpen = false"
+                        class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/50 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                    <h2 id="ticket-close-title" class="text-lg font-semibold">Close ticket</h2>
+                    <label for="ticket-resolution-notes" class="mt-4 block text-sm font-semibold">Resolution notes <span aria-hidden="true">*</span></label>
+                    <p id="ticket-resolution-help" class="mt-1 text-sm text-slate-500 dark:text-slate-400">{{ resolution_notes_policy.help_text }}</p>
+                    <textarea id="ticket-resolution-notes" name="resolution_notes" x-ref="resolutionNotes"
+                              :required="closureOpen" rows="6" maxlength="{{ resolution_notes_policy.max_length }}"
+                              aria-describedby="ticket-resolution-help"
+                              class="mt-3 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900">{{ closure_notes|default('') }}</textarea>
+                    {% for consequence in closure_form_contract.consequences %}<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">{{ consequence.label }}</p>{% endfor %}
+                    <div class="mt-5 flex justify-end gap-3">
+                        <button type="button" @click="closureOpen = false; $refs.closeDialog.close(); $refs.statusSelect.value = {{ current_status | tojson | forceescape }}"
+                                class="rounded-xl border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">Cancel</button>
+                        {{ submit_button('Save resolution and close', loading_label='Saving resolution...') }}
+                    </div>
+                </dialog>
+                <noscript><style>dialog[data-ticket-close] { display: block; position: static; margin-top: 1rem; }</style></noscript>
             </form>
 
             {% if can_assign_ticket %}

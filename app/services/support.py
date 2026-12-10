@@ -72,6 +72,7 @@ from app.services import (
     ticket_validation,
 )
 from app.services import support_ticket_settings as support_ticket_settings_service
+from app.services import ticket_resolution_notes as resolution_notes_service
 from app.services.action_readiness import (
     ActionableBlocker,
     ActionReadiness,
@@ -116,6 +117,8 @@ from app.services.staff_permission_admission import (
     revalidate_staff_admission,
 )
 from app.services.support_resolution_contracts import (
+    CloseTicketCommand,
+    CloseTicketOutcome,
     SupportResolutionPreview,
     SupportResolutionPreviewQuery,
     SupportResolutionRequestCommand,
@@ -246,6 +249,24 @@ def _ticket_error(code: str, message: str, **details: object) -> SupportTicketEr
     return SupportTicketError(code=code, message=message, details=details)
 
 
+def _stage_resolution_notes(
+    db: Session, *, ticket: Ticket, notes: str | None, actor_id: str | None
+) -> None:
+    principal_id = _coerce_uuid(actor_id) if actor_id else None
+    if principal_id is None:
+        raise _ticket_error(
+            "resolution_notes_actor_required",
+            "An authenticated staff principal is required to record resolution notes.",
+        )
+    resolution_notes_service.stage_note(
+        db,
+        ticket=ticket,
+        value=resolution_notes_service.ResolutionNoteInput(
+            body=notes or "", author_principal_id=principal_id
+        ),
+    )
+
+
 def _command_idempotency_key(request: object | None) -> str | None:
     headers = getattr(request, "headers", None)
     if headers is None:
@@ -341,6 +362,12 @@ def ticket_owner_command(name: str):
                     "updated",
                     previous_assignee_id=previous,
                 )
+            elif name == "close_with_resolution_notes" and isinstance(
+                result, CloseTicketOutcome
+            ):
+                closed_ticket = db.get(Ticket, result.ticket_id)
+                if closed_ticket is not None:
+                    _notify_workqueue(closed_ticket, "updated")
             return result
 
         return wrapped
@@ -617,6 +644,19 @@ def _write_ticket_status(
             },
         )
         return False
+    if raw == TicketStatus.closed.value:
+        db = object_session(ticket)
+        if db is None:
+            raise _ticket_error(
+                "resolution_notes_required",
+                "Add resolution notes before closing this ticket.",
+            )
+        resolution_notes_service.require_current_note(db, ticket=ticket)
+    if (
+        current in {TicketStatus.closed.value, TicketStatus.pending_confirmation.value}
+        and raw != TicketStatus.closed.value
+    ):
+        ticket.resolution_cycle = (ticket.resolution_cycle or 0) + 1
     logger.info(
         "ticket_status_transition",
         extra={
@@ -756,7 +796,12 @@ def _resolution_request_fingerprint(
 
 
 def _resolution_request_retry(
-    db: Session, *, ticket: Ticket, basis: TicketCompletionBasis, grace_hours: int
+    db: Session,
+    *,
+    ticket: Ticket,
+    basis: TicketCompletionBasis,
+    grace_hours: int,
+    resolution_notes: str | None = None,
 ) -> TicketAccessToken | None:
     context = current_command_context(db)
     key = context.idempotency_key or str(context.command_id)
@@ -768,6 +813,18 @@ def _resolution_request_retry(
     )
     if native is None:
         return None
+    from app.models.support import TicketResolutionNote
+
+    pinned_note = (
+        db.get(TicketResolutionNote, native.resolution_note_id)
+        if native.resolution_note_id
+        else None
+    )
+    if pinned_note is None or pinned_note.body != (resolution_notes or "").strip():
+        raise _ticket_error(
+            "resolution_idempotency_conflict",
+            "A fresh request is required for changed or missing resolution notes.",
+        )
     fingerprint = _resolution_request_fingerprint(
         ticket_id=ticket.id,
         actor=context.actor,
@@ -827,6 +884,9 @@ def _persist_resolution_request(
         requested_at=requested_at,
         grace_hours=grace_hours,
         requested_by=actor_id or context.actor,
+        resolution_note_id=resolution_notes_service.require_current_note(
+            db, ticket=ticket
+        ).id,
     )
     db.add(row)
     db.flush()
@@ -1087,6 +1147,7 @@ def _auto_confirmation_basis_allowed(
 ) -> bool:
     try:
         _validate_confirmation_basis(db, ticket=ticket, token=token, for_grace=True)
+        _validate_pinned_resolution_notes(db, ticket=ticket, token=token)
     except DomainError as error:
         _record_resolution_attempt(
             db,
@@ -1098,6 +1159,26 @@ def _auto_confirmation_basis_allowed(
         )
         return False
     return True
+
+
+def _validate_pinned_resolution_notes(
+    db: Session, *, ticket: Ticket, token: TicketAccessToken | None
+) -> None:
+    note = resolution_notes_service.require_current_note(db, ticket=ticket)
+    native = (
+        db.scalar(
+            select(SupportResolutionRequest).where(
+                SupportResolutionRequest.token_id == token.id
+            )
+        )
+        if token
+        else None
+    )
+    if native is None or native.resolution_note_id != note.id:
+        raise _ticket_error(
+            "resolution_notes_required",
+            "Staff must record resolution notes in a fresh confirmation request before closure.",
+        )
 
 
 MENTION_EMAIL_RE = re.compile(r"@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
@@ -3133,6 +3214,7 @@ class Tickets:
                 )
         ticket_validation.validate_ticket_creation(db, payload)
         data = payload.model_dump()
+        resolution_notes = data.pop("resolution_notes", None)
         data["status"] = parse_ticket_status(
             data.get("status") or support_ticket_settings_service.default_status(db)
         ).value
@@ -3171,6 +3253,9 @@ class Tickets:
                     "resolution_confirmation_required",
                     "Enrolled work requires customer confirmation.",
                 )
+            _stage_resolution_notes(
+                db, ticket=ticket, notes=resolution_notes, actor_id=actor_id
+            )
 
         assignee_ids = payload.assignee_person_ids or []
         if assignee_ids:
@@ -3742,6 +3827,7 @@ class Tickets:
         grace_hours: int = 24,
         request: object | None = None,
         command: SupportResolutionRequestCommand | None = None,
+        resolution_notes: str | None = None,
     ) -> tuple[Ticket, TicketAccessToken]:
         if command is not None:
             if (
@@ -3755,6 +3841,7 @@ class Tickets:
                 )
             actor_id = str(command.actor_id) if command.actor_id else None
             grace_hours = command.grace_hours
+            resolution_notes = command.resolution_notes
         uid = _coerce_uuid(ticket_id)
         ticket = _lock_resolution_ticket(db, uid) if uid else None
         if ticket is None:
@@ -3769,7 +3856,11 @@ class Tickets:
         )
         _validate_resolution_grace(grace_hours)
         retry = _resolution_request_retry(
-            db, ticket=ticket, basis=basis, grace_hours=grace_hours
+            db,
+            ticket=ticket,
+            basis=basis,
+            grace_hours=grace_hours,
+            resolution_notes=resolution_notes,
         )
         if retry is not None:
             return ticket, retry
@@ -3778,6 +3869,9 @@ class Tickets:
                 "resolution_confirmation_not_eligible",
                 "Cannot request confirmation for a closed ticket.",
             )
+        _stage_resolution_notes(
+            db, ticket=ticket, notes=resolution_notes, actor_id=actor_id
+        )
 
         now = _now()
         transition_ticket_status(
@@ -3916,6 +4010,7 @@ class Tickets:
             db, ticket=ticket, token=token_row, for_grace=auto
         )
         _validate_confirmation_basis(db, ticket=ticket, token=token_row, for_grace=auto)
+        _validate_pinned_resolution_notes(db, ticket=ticket, token=token_row)
         now = _now()
         meta = dict(ticket.metadata_ or {})
         confirmation = dict(meta.get("resolution_confirmation") or {})
@@ -4703,6 +4798,7 @@ class Tickets:
 
         data = payload.model_dump(exclude_unset=True)
         preserve_service_team = "service_team_id" in data
+        resolution_notes = data.pop("resolution_notes", None)
         assignee_person_ids = data.pop("assignee_person_ids", None)
 
         if "status" in data and data["status"] is None:
@@ -4713,6 +4809,24 @@ class Tickets:
         _validate_ticket_lead_alignment(db, data, existing=ticket)
 
         previous_status = ticket.status
+        if (
+            data.get("status") == TicketStatus.closed
+            and canonical_ticket_status_value(previous_status)
+            != TicketStatus.closed.value
+        ):
+            if _linked_completion_enrollments(db, ticket.id):
+                raise _ticket_error(
+                    "resolution_confirmation_required",
+                    "Enrolled field work requires accepted completion and customer resolution confirmation.",
+                )
+            _stage_resolution_notes(
+                db, ticket=ticket, notes=resolution_notes, actor_id=actor_id
+            )
+        elif resolution_notes is not None and data.get("status") != TicketStatus.closed:
+            raise _ticket_error(
+                "resolution_notes_not_closing",
+                "Resolution notes can only be submitted when closing a ticket or requesting confirmation.",
+            )
         if "status" in data:
             # Admin edit may legitimately reopen, but it's validated + audited.
             transition_ticket_status(
@@ -5703,6 +5817,7 @@ def resolution_request_preview(
         status=ticket.status,
         readiness=readiness,
         shared_scopes=shared_scopes,
+        notes_policy=resolution_notes_service.policy(db),
         current_request_id=native.id if native else None,
         requested_at=requested_at,
         deadline=requested_at + timedelta(hours=native.grace_hours)
@@ -5780,7 +5895,11 @@ def request_resolution(
     if _resolution_staff(db, access=command.access) != actor:
         raise _ticket_error("resolution_forbidden", "Current staff admission changed.")
     replay = _resolution_request_retry(
-        db, ticket=ticket, basis=basis, grace_hours=command.grace_hours
+        db,
+        ticket=ticket,
+        basis=basis,
+        grace_hours=command.grace_hours,
+        resolution_notes=command.resolution_notes,
     )
     if replay is not None:
         return _resolution_outcome(db, ticket=ticket, token=replay, replayed=True)
@@ -5790,3 +5909,58 @@ def request_resolution(
     if _resolution_staff(db, access=command.access) != actor:
         raise _ticket_error("resolution_forbidden", "Current staff admission changed.")
     return _resolution_outcome(db, ticket=ticket, token=token, replayed=False)
+
+
+@ticket_owner_command("close_with_resolution_notes")
+def close_ticket(db: Session, *, command: CloseTicketCommand) -> CloseTicketOutcome:
+    actor = _resolution_staff(db, access=command.access)
+    if (
+        command.context.actor != str(actor.system_user_id)
+        or command.context.scope != "support.ticket:close_with_resolution_notes"
+    ):
+        raise _ticket_error(
+            "resolution_forbidden",
+            "The closure intent must match the authenticated staff principal.",
+        )
+    ticket = _lock_resolution_ticket(db, command.ticket_id)
+    if ticket is None:
+        raise _ticket_error("ticket_not_found", "Ticket not found")
+    if not ticket.is_active:
+        raise _ticket_error("ticket_inactive", "An active ticket is required.")
+    support_ticket_settings_service.resolve_operator_ticket_status_selection(
+        db,
+        selection=support_ticket_settings_service.OperatorTicketStatusSelection(
+            requested_status=TicketStatus.closed,
+            current_status=parse_ticket_status(ticket.status),
+            surface=support_ticket_settings_service.OperatorTicketStatusSurface.quick_status,
+        ),
+    )
+    if ticket.resolution_cycle != command.expected_cycle:
+        raise _ticket_error(
+            "resolution_notes_stale",
+            "The ticket was reopened or disputed. Reload it and record a fresh resolution.",
+        )
+    if ticket.status == TicketStatus.closed.value:
+        note = resolution_notes_service.require_current_note(db, ticket=ticket)
+        if (
+            note.body != command.resolution_notes.strip()
+            or note.author_principal_id != actor.system_user_id
+        ):
+            raise _ticket_error(
+                "resolution_notes_conflict",
+                "The ticket is already closed with different resolution evidence.",
+            )
+    else:
+        Tickets.update(
+            db,
+            ticket_id=str(ticket.id),
+            payload=TicketUpdate(
+                status=TicketStatus.closed, resolution_notes=command.resolution_notes
+            ),
+            actor_id=str(actor.system_user_id),
+        )
+        note = resolution_notes_service.require_current_note(db, ticket=ticket)
+    _resolution_staff(db, access=command.access)
+    return CloseTicketOutcome(
+        ticket_id=ticket.id, status="closed", resolution_note_id=note.id
+    )

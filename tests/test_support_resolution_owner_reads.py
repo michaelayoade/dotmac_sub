@@ -27,6 +27,7 @@ from app.services.support_resolution_contracts import (
     SupportResolutionPreviewQuery,
     SupportResolutionRequestCommand,
 )
+from tests.support_resolution_helpers import resolution_staff_id
 from tests.test_support_completion_gate import GateRig
 from tests.test_support_completion_gate import rig as gate_rig
 
@@ -47,7 +48,9 @@ def protected(rig: GateRig, monkeypatch: pytest.MonkeyPatch) -> ProtectedRig:
     state = ProtectedRig(
         gate=rig,
         access=PermissionAdmission(
-            uuid4(), "system_user", frozenset({"support:ticket:update"})
+            resolution_staff_id(rig.db),
+            "system_user",
+            frozenset({"support:ticket:update"}),
         ),
         person_id=uuid4(),
     )
@@ -87,6 +90,7 @@ def command(state: ProtectedRig) -> SupportResolutionRequestCommand:
         ticket_id=state.gate.ticket.id,
         actor_id=state.access.principal_id,
         access=state.access,
+        resolution_notes="Repair completed and service verified.",
     )
 
 

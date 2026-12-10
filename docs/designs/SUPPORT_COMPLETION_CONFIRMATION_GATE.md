@@ -1,5 +1,12 @@
 # Support resolution and enrolled completion
 
+Resolution requests also require staff resolution notes. The immutable native
+request pins their note ID and cycle; confirmation and grace closure must match
+that exact current-cycle evidence. A customer dispute advances the cycle, so
+staff must record a fresh outcome before another request. Older pending requests
+without notes refuse closure and need a fresh staff request. Existing completion
+acceptance, customer consent and shared-incident gates still apply.
+
 Support retains customer consent and ticket lifecycle authority. Completion review retains enrollment, evidence and staff acceptance authority. Only explicitly enrolled WorkOrders whose native `origin_ticket_id` equals the Ticket participate. ProjectTask ticket links do not establish this scope. Unenrolled tickets retain their existing lifecycle; previously closed tickets are not reopened.
 
 Direct closed/resolved transitions refuse when any linked WorkOrder is enrolled and direct staff to request customer confirmation. A request requires every enrolled linked WorkOrder to be canonically completed and currently accepted. Neither field completion nor staff acceptance supplies customer consent or closes a Ticket automatically.

@@ -3,7 +3,7 @@
 import pytest
 
 from app.models.support import Ticket, TicketStatus
-from app.services.support import transition_ticket_status
+from app.services.support import SupportTicketError, transition_ticket_status
 
 
 def test_rejects_garbage_status():
@@ -49,14 +49,15 @@ def test_admin_may_reopen_with_allow_reopen():
 
 def test_normal_forward_transition():
     t = Ticket(status="open")
-    assert transition_ticket_status(t, TicketStatus.closed, source="admin") is True
-    assert t.status == "closed"
+    assert transition_ticket_status(t, TicketStatus.pending, source="admin") is True
+    assert t.status == "pending"
 
 
 def test_legacy_resolved_input_is_canonicalized_to_closed():
     t = Ticket(status="open")
-    assert transition_ticket_status(t, "resolved", source="legacy_api") is True
-    assert t.status == "closed"
+    with pytest.raises(SupportTicketError, match="resolution notes"):
+        transition_ticket_status(t, "resolved", source="legacy_api")
+    assert t.status == "open"
 
 
 def test_legacy_stored_resolved_is_repaired_and_cannot_be_reopened():
@@ -74,5 +75,6 @@ def test_same_status_is_noop():
 def test_new_ticket_takes_status_as_is():
     # current is None (fresh ticket) — not terminal, so CRM status applies
     t = Ticket()
-    assert transition_ticket_status(t, "closed", source="crm_pull") is True
-    assert t.status == "closed"
+    with pytest.raises(SupportTicketError, match="resolution notes"):
+        transition_ticket_status(t, "closed", source="crm_pull")
+    assert t.status is None

@@ -110,6 +110,7 @@ def request(engine, command):
                     idempotency_key=str(uuid4()),
                 ),
                 reviewed_shared_scopes=reviewed,
+                resolution_notes="Repair completed and service verified.",
             ),
         )
 

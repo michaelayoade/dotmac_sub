@@ -2448,3 +2448,12 @@ templates/
 7. **Use branding/theme tokens** — `primary-*`/`accent-*` for identity and
    `status-*` roles for state; do not add literal module or status colors
 8. **Test with HTMX** — partials return fragments, not full pages
+
+## Ticket closure resolution notes
+
+The support ticket detail Status control opens a required Resolution notes
+dialog before closure. It renders the registered workflow guidance and length
+limit, preserves refused text and displays the registered closure consequences.
+Cancel has no write effect. The internal Resolution card renders immutable
+history as escaped text with staff attribution. The customer-confirmation editor
+collects the same evidence while retaining its existing readiness gates.

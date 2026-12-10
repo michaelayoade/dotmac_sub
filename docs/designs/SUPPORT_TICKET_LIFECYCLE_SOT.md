@@ -63,6 +63,35 @@ commit lifecycle changes. Every public mutation enters
 
 ## Configuration and policies
 
+### Resolution evidence
+
+Every new closure requires nonblank resolution notes recorded by an active
+canonical staff principal within the lifecycle owner's transaction. This applies
+to direct closure, the legacy `resolved` alias, API updates, bulk operations and
+automation. Missing evidence refuses closure rather than inventing an outcome.
+The detail-page closure dialog calls the typed `CloseTicketCommand`, freshly
+checks staff admission, the configured operator status subset, ticket activity
+and the submitted resolution cycle. Notes and status commit atomically.
+
+`TicketResolutionNote` is immutable evidence, with the exact staff principal,
+canonical display name, command ID, timestamp and ticket resolution cycle.
+Leaving closed or pending confirmation for another nonclosed status advances
+the cycle. A previous cycle's notes cannot justify another closure. The request
+for customer confirmation pins the exact note; customer/grace closure checks
+that pin alongside the existing completion basis. Confirmation and grace timers
+never fabricate staff notes. Historical pending requests without pinned notes
+remain pending until staff issue a new request. Existing closed tickets remain
+unchanged, and the UI identifies historical closures without notes.
+
+`ticket_resolution_notes.history` is an internal typed projection of the
+immutable evidence; it is read fresh, has no cache or secondary writer, and can
+be rebuilt by querying that evidence. A missing current-cycle note or mismatched
+request pin is the drift signal. The lifecycle owner repairs it through a fresh
+staff resolution request, never by editing old evidence or backfilling invented
+notes. Workflow settings `support_resolution_notes_max_length` and
+`support_resolution_notes_help_text` own the shared UI/service policy. See the
+[migration and operator runbook](../runbooks/SUPPORT_TICKET_RESOLUTION_NOTES.md).
+
 `support.ticket_vocabulary` owns the closed typed `TicketStatus` vocabulary and
 terminal-state semantics consumed by both lifecycle and configuration. It is a
 pure value boundary and owns no Ticket or configuration rows.
