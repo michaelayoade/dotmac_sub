@@ -53,10 +53,11 @@ def test_ncc_adapters_delegate_transaction_and_schedule_decisions():
     assert "send_day=send_day" in route
 
 
-def test_ncc_page_renders_internal_columns_and_validates_filing_columns():
+def test_ncc_page_renders_internal_columns_and_validates_filing_columns() -> None:
     route = _source("app/web/admin/reports.py")
     projection = _source("app/services/ncc_complaints_report.py")
     template = _source("templates/admin/reports/ncc_complaints.html")
+    table = _source("templates/admin/reports/_ncc_complaints_table.html")
 
     assert "project_complaints_table_page(" in route
     assert (
@@ -68,8 +69,9 @@ def test_ncc_page_renders_internal_columns_and_validates_filing_columns():
     assert (
         "ncc_workbook.template_export_rows(snapshot.record_mappings())" in filing_owner
     )
-    assert "row.value_for(column)" in template
-    assert "row.detail_groups" in template
+    assert '{% include "admin/reports/_ncc_complaints_table.html" %}' in template
+    assert "row.value_for(column)" in table
+    assert "row.detail_groups" in table
 
 
 def test_scheduler_only_polls_and_owner_holds_tuesday_default():

@@ -47,6 +47,16 @@ The on-screen complaints table uses the canonical typed list contract and shows
 screen: CSV exports and weekly delivery continue to use the complete
 bounded report snapshot.
 
+Choose columns stays open while operators select checkboxes, Show all, or Reset
+to default. Clicking or tapping outside the chooser closes it without consuming
+the outside action. Escape closes it and returns focus to Choose columns.
+Document-level dismissal handlers are registered once and also cover HTMX view
+replacement. Column preferences remain local to the operator's browser.
+Complaint Details opens a centered native modal on desktop and mobile, with
+explicit automatic margins to override the stylesheet reset and a scrollable
+body for long filing details. Both views consume the existing typed
+`NccComplaintsTableView` projection.
+
 The filing artifact is the single provider CSV required for Box upload, named
 `<ISO_WEEK>_<ISO_YEAR>_COMPLAINTS_DOTMAC.csv` such as
 `36_2026_COMPLAINTS_DOTMAC.csv`. It uses the NCC validated template's Data
