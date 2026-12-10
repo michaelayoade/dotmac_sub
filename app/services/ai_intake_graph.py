@@ -36,7 +36,6 @@ GRAPH_NODE_SEQUENCE: tuple[str, ...] = (
     "identify_customer",
     "determine_missing_information",
     "handle_classifier_unavailable",
-    "request_identifier",
     "select_tool",
     "execute_tool",
     "interpret_tool_result",
@@ -72,8 +71,6 @@ class AiIntakeGraphState(TypedDict, total=False):
     customer_identity: dict[str, object]
     subscriber_id: str | None
     portal_id: str | None
-    registered_email: str | None
-    registered_phone: str | None
     service_account_identity: dict[str, object]
     facts: dict[str, object]
     missing_fields: list[str]
@@ -258,13 +255,11 @@ def graph_topology() -> dict[str, tuple[str, ...]]:
         "identify_customer": ("determine_missing_information",),
         "determine_missing_information": (
             "handle_classifier_unavailable",
-            "request_identifier",
             "handoff",
             "decide_next_action",
             "select_tool",
         ),
         "handle_classifier_unavailable": ("decide_next_action",),
-        "request_identifier": ("compose_response",),
         "select_tool": ("execute_tool", "troubleshoot", "handoff"),
         "execute_tool": ("interpret_tool_result",),
         "interpret_tool_result": ("troubleshoot", "handoff"),
@@ -305,7 +300,6 @@ def _build_graph(state_graph: Any, runtime: _GraphRuntime) -> Any:
         "handle_classifier_unavailable",
         _handle_classifier_unavailable(runtime),
     )
-    builder.add_node("request_identifier", _request_identifier(runtime))
     builder.add_node("select_tool", _select_tool(runtime))
     builder.add_node("execute_tool", _execute_tool(runtime))
     builder.add_node("interpret_tool_result", _interpret_tool_result(runtime))
@@ -330,14 +324,12 @@ def _build_graph(state_graph: Any, runtime: _GraphRuntime) -> Any:
         _route_missing_information,
         {
             "handle_classifier_unavailable": "handle_classifier_unavailable",
-            "request_identifier": "request_identifier",
             "handoff": "handoff",
             "decide_next_action": "decide_next_action",
             "select_tool": "select_tool",
         },
     )
     builder.add_edge("handle_classifier_unavailable", "decide_next_action")
-    builder.add_edge("request_identifier", "compose_response")
     builder.add_conditional_edges(
         "select_tool",
         _route_selected_tool,
@@ -468,6 +460,18 @@ def _understand_message(runtime: _GraphRuntime):
     return node
 
 
+def _latest_facts(
+    state: AiIntakeGraphState, runtime: _GraphRuntime
+) -> dict[str, object]:
+    """Return this turn's facts exactly as the custom engine builds them."""
+    latest_facts = dict(state.get("new_facts") or {})
+    if runtime.classification is not None:
+        latest_facts.update(
+            engine._meaningful_understanding_facts(runtime.classification.message_facts)
+        )
+    return latest_facts
+
+
 def _merge_facts(runtime: _GraphRuntime):
     def node(state: AiIntakeGraphState) -> AiIntakeGraphState:
         dotmac_state = _dotmac_state(state)
@@ -549,13 +553,7 @@ def _identify_customer(runtime: _GraphRuntime):
             runtime.conversation,
             runtime.db,
         )
-        engine._identify_customer(
-            runtime.db,
-            state=dotmac_state,
-            conversation=runtime.conversation,
-            policy=policy,
-            tool_mode=runtime.tool_mode,
-        )
+        engine._classify_sender(runtime.db, dotmac_state, runtime.conversation)
         _log_node(
             "identify_customer",
             runtime,
@@ -607,13 +605,40 @@ def _determine_missing_information(runtime: _GraphRuntime):
                 "determine_missing_information",
                 {"graph_route": "handle_classifier_unavailable"},
             )
+        guidance = engine.portal_guidance_step(
+            runtime.db, state=dotmac_state, conversation=runtime.conversation
+        )
+        if guidance is not None:
+            return _set_existing_decision(
+                state, guidance, node="determine_missing_information"
+            )
+        identity = engine.identity_step(
+            runtime.db,
+            state=dotmac_state,
+            policy=policy,
+            conversation=runtime.conversation,
+            latest_body=runtime.latest_body,
+            latest_facts=_latest_facts(state, runtime),
+            tool_mode=runtime.tool_mode,
+            now=runtime.now,
+        )
+        if identity is not None:
+            _log_node(
+                "determine_missing_information",
+                runtime,
+                identity_stage=dotmac_state.identity_stage,
+                identity_reason=identity.metadata.get("reason"),
+            )
+            return _set_existing_decision(
+                state, identity, node="determine_missing_information"
+            )
         max_turns = engine._bounded_int(
             policy.get("max_turns"),
             default=runtime.session.max_turns,
             low=1,
             high=10,
         )
-        if dotmac_state.turn_count > max_turns:
+        if engine._support_turn_count(dotmac_state) > max_turns:
             return _set_graph_decision(
                 state,
                 dotmac_state=dotmac_state,
@@ -623,33 +648,6 @@ def _determine_missing_information(runtime: _GraphRuntime):
                     policy,
                     default=(
                         "I will pass the details I have collected to the support team."
-                    ),
-                ),
-                node="determine_missing_information",
-            )
-        if engine._requires_identity_before_tools(dotmac_state, policy):
-            requested = engine._next_identifier_to_request(dotmac_state, policy)
-            if requested is not None:
-                _log_node(
-                    "determine_missing_information",
-                    runtime,
-                    missing_field=requested,
-                )
-                return _trace(
-                    state,
-                    "determine_missing_information",
-                    {"graph_route": "request_identifier", "selected_tool": requested},
-                )
-            return _set_graph_decision(
-                state,
-                dotmac_state=dotmac_state,
-                action="handoff",
-                reason="customer_unidentified",
-                response=engine._handoff_response(
-                    policy,
-                    default=(
-                        "I could not safely identify the account from the details "
-                        "provided. I will pass this to the support team."
                     ),
                 ),
                 node="determine_missing_information",
@@ -719,63 +717,6 @@ def _handle_classifier_unavailable(runtime: _GraphRuntime):
             state,
             decision,
             node="handle_classifier_unavailable",
-        )
-
-    return node
-
-
-def _request_identifier(runtime: _GraphRuntime):
-    def node(state: AiIntakeGraphState) -> AiIntakeGraphState:
-        dotmac_state = _dotmac_state(state)
-        requested = str(state.get("selected_tool") or "").strip()
-        response = engine._identifier_question(requested)
-        question = engine._record_question(
-            dotmac_state,
-            key=requested,
-            expected_fact=requested,
-            prompt=response,
-            purpose=engine._identifier_question_purpose(requested),
-            priority=1000,
-            priority_source="playbook",
-            required=True,
-            now=runtime.now,
-        )
-        dotmac_state.candidate_question_keys = [question.key]
-        dotmac_state.effective_question_order = [
-            {
-                "key": question.key,
-                "priority": question.priority,
-                "source": question.priority_source,
-                "required": question.required,
-            }
-        ]
-        _log_node("request_identifier", runtime, field=requested)
-        return _set_existing_decision(
-            state,
-            engine.ConversationEngineDecision(
-                action="respond",
-                state=dotmac_state,
-                response_text=question.prompt,
-                metadata={
-                    "reason": "missing_customer_identifier",
-                    "question_key": question.key,
-                    "expected_fact": question.expected_fact,
-                    "question_purpose": question.purpose,
-                    "question_priority": question.priority,
-                    "priority_source": question.priority_source,
-                    "question_required": question.required,
-                    "candidate_question_keys": list(
-                        dotmac_state.candidate_question_keys
-                    ),
-                    "effective_question_order": list(
-                        dotmac_state.effective_question_order
-                    ),
-                    "acknowledgement_required": (dotmac_state.acknowledgement_required),
-                    "next_action": "ask_question",
-                    "response_source": "template",
-                },
-            ),
-            node="request_identifier",
         )
 
     return node
@@ -1135,8 +1076,6 @@ def _route_missing_information(state: AiIntakeGraphState) -> str:
     route = state.get("graph_route")
     if route == "handle_classifier_unavailable":
         return "handle_classifier_unavailable"
-    if route == "request_identifier":
-        return "request_identifier"
     return "select_tool"
 
 
@@ -1240,8 +1179,6 @@ def _state_updates(dotmac_state: engine.ConversationalState) -> dict[str, object
         "customer_identity": dotmac_state.contact_identity,
         "subscriber_id": dotmac_state.subscriber_id,
         "portal_id": dotmac_state.portal_id,
-        "registered_email": dotmac_state.registered_email,
-        "registered_phone": dotmac_state.registered_phone,
         "service_account_identity": dotmac_state.service_account_identity,
         "facts": dotmac_state.collected_facts,
         "missing_fields": dotmac_state.missing_facts,

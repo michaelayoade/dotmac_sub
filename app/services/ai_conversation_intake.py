@@ -46,6 +46,7 @@ from app.schemas.ai_intake import (
     AiIntakeAffectSource,
     AiIntakeCategory,
     AiIntakeClassification,
+    AiIntakeConnectionDiagnosisContext,
     AiIntakeContextMessage,
     AiIntakeExtractedFacts,
     AiIntakeIntent,
@@ -55,6 +56,7 @@ from app.schemas.ai_intake import (
     AiIntakeOntContext,
     AiIntakeOutcome,
     AiIntakePlaybookStepContext,
+    AiIntakePortalGuideLink,
     AiIntakeRadiusContext,
     AiIntakeSafeCustomerIdentity,
     AiIntakeStatus,
@@ -116,6 +118,14 @@ SUPPORTED_CONVERSATIONAL_CHANNELS = frozenset(
     }
 )
 LEAD_IDENTITY_REQUIRED_INTENTS = frozenset({"new_connection", "coverage_request"})
+# Outbound AI messages that show an account name carry this flag, so they are
+# never replayed to a model as conversation history.
+ACCOUNT_NAME_MESSAGE_FLAG = "ai_intake_contains_account_name"
+ACCOUNT_NAME_CONTEXT_PLACEHOLDER = (
+    "[The assistant asked the customer to confirm the account it found.]"
+)
+AI_INTAKE_LINK_ACTOR = "ai:dotmac-virtual-assistant"
+PROSPECT_GUIDE_MAX_CHARS = 4000
 logger = logging.getLogger(__name__)
 SUPPORTED_CONVERSATION_ENGINE_MODES = frozenset(
     {
@@ -1869,11 +1879,9 @@ def admin_policy_context(
     tool_config = dict(version_metadata.get("tools") or {})
     permitted_identifiers = version_metadata.get("permitted_identifiers")
     if not isinstance(permitted_identifiers, list):
-        permitted_identifiers = [
-            "registered_phone",
-            "registered_email",
-            "portal_id",
-        ]
+        permitted_identifiers = list(
+            ai_intake_conversation_engine.DEFAULT_IDENTIFIER_REQUEST_ORDER
+        )
     mapping_json = "[]"
     if editable_version is not None:
         mapping_json = json.dumps(editable_version.intent_team_mappings or [], indent=2)
@@ -2971,18 +2979,23 @@ def _safe_enum(enum_type: type[AiIntakeIntent] | type[AiIntakeCategory], value: 
         return enum_type("unknown")
 
 
+_COMPOSITION_WITHHELD_FACTS = frozenset({"registered_email", "registered_phone"})
+
+
 def _composition_facts(
     state: ai_intake_conversation_engine.ConversationalState,
 ) -> AiIntakeExtractedFacts:
     raw = dict(state.collected_facts)
+    # The model recognises the customer only by the confirmed portal ID; it
+    # never receives a phone number or email address the customer typed.
     values = {
-        key: raw.get(key) for key in AiIntakeExtractedFacts.model_fields if key in raw
+        key: raw.get(key)
+        for key in AiIntakeExtractedFacts.model_fields
+        if key in raw and key not in _COMPOSITION_WITHHELD_FACTS
     }
     values.update(
         {
             "portal_id": state.portal_id,
-            "registered_email": state.registered_email,
-            "registered_phone": state.registered_phone,
             "human_requested": state.human_requested,
         }
     )
@@ -2992,8 +3005,6 @@ def _composition_facts(
         return AiIntakeExtractedFacts(
             human_requested=state.human_requested,
             portal_id=state.portal_id,
-            registered_email=state.registered_email,
-            registered_phone=state.registered_phone,
         )
 
 
@@ -3028,6 +3039,104 @@ def _composition_monitoring(
         radius=radius,
         onts=onts,
     )
+
+
+def _composition_portal_guide(
+    decision: ai_intake_conversation_engine.ConversationEngineDecision,
+) -> tuple[AiIntakePortalGuideLink, ...]:
+    """The approved portal pages the engine selected for this reply."""
+
+    raw = decision.metadata.get("portal_guide")
+    if not isinstance(raw, list | tuple):
+        return ()
+    links: list[AiIntakePortalGuideLink] = []
+    for item in raw[:3]:
+        if not isinstance(item, Mapping):
+            continue
+        steps = item.get("steps")
+        try:
+            links.append(
+                AiIntakePortalGuideLink(
+                    title=str(item.get("title") or "")[:120],
+                    link=str(item.get("link") or "")[:300],
+                    steps=tuple(
+                        str(step)[:240]
+                        for step in (steps if isinstance(steps, list | tuple) else ())
+                    )[:6],
+                )
+            )
+        except ValueError:
+            continue
+    return tuple(links)
+
+
+def _composition_connection_diagnosis(
+    state: ai_intake_conversation_engine.ConversationalState,
+) -> tuple[AiIntakeConnectionDiagnosisContext, ...]:
+    """Customer-safe diagnosis from the latest monitoring result, if any."""
+
+    if not state.monitoring_results:
+        return ()
+    raw = state.monitoring_results[-1].get("connection_diagnosis")
+    if not isinstance(raw, list | tuple):
+        return ()
+    diagnoses: list[AiIntakeConnectionDiagnosisContext] = []
+    for item in raw[:4]:
+        if not isinstance(item, Mapping):
+            continue
+
+        def _text(
+            key: str, limit: int, source: Mapping[str, object] = item
+        ) -> str | None:
+            value = str(source.get(key) or "").strip()
+            return value[:limit] or None
+
+        diagnoses.append(
+            AiIntakeConnectionDiagnosisContext(
+                headline=_text("headline", 160),
+                message=_text("message", 400),
+                advice=_text("advice", 400),
+                area_outage=bool(item.get("area_outage")),
+            )
+        )
+    return tuple(diagnoses)
+
+
+def _reviewable_claimed_account(
+    state: ai_intake_conversation_engine.ConversationalState,
+) -> dict[str, str] | None:
+    """The unverified account a sender claimed, for staff review only.
+
+    Kept only while the conversation is unlinked, and only as identifiers, so
+    an agent can open the account and decide whether to link it.
+    """
+
+    claim = state.claimed_account
+    if state.subscriber_id or not claim.get("subscriber_id"):
+        return None
+    return {
+        "subscriber_id": str(claim["subscriber_id"]),
+        "account_number": str(claim.get("account_number") or ""),
+        "identifier_type": str(claim.get("identifier_type") or ""),
+    }
+
+
+def _approved_information(
+    policy: Mapping[str, object],
+    *,
+    state: ai_intake_conversation_engine.ConversationalState,
+) -> str | None:
+    """Approved public information, plus the prospect guide for prospects.
+
+    The prospect guide is written by the manager for people who are not
+    customers yet; it is offered only for new-connection and coverage needs.
+    """
+
+    approved = str(policy.get("approved_isp_information") or "").strip()
+    guide = str(policy.get("prospect_guide") or "").strip()
+    if guide and (state.current_intent or "") in LEAD_IDENTITY_REQUIRED_INTENTS:
+        approved = f"{approved}\n\nProspect guide:\n{guide}".strip()
+    return approved[:4000] or None
 
 
 def _composition_request(
@@ -3111,9 +3220,9 @@ def _composition_request(
             )
             if item
         )[:1000],
-        approved_isp_information=(
-            str(policy.get("approved_isp_information") or "")[:4000] or None
-        ),
+        approved_isp_information=_approved_information(policy, state=state),
+        portal_guide=_composition_portal_guide(decision),
+        connection_diagnosis=_composition_connection_diagnosis(state),
         affect=AiIntakeAffectAssessment(
             frustration_level=state.frustration_level,
             agitation_level=state.agitation_level,
@@ -3131,6 +3240,112 @@ def _composition_request(
         issue_acknowledged=state.issue_acknowledged,
         frustration_acknowledged=state.frustration_acknowledged,
     )
+
+
+def _apply_identity_link_request(
+    db: Session,
+    *,
+    session: AiIntakeSession,
+    conversation: InboxConversation,
+    version: AiIntakePolicyVersion | None,
+    decision: ai_intake_conversation_engine.ConversationEngineDecision,
+) -> ai_intake_conversation_engine.ConversationEngineDecision:
+    """Ask the contact-resolution owner to link this conversation only.
+
+    The engine decides that the sender confirmed the account (or that a
+    reseller owns it); the link itself belongs to
+    ``communications.team_inbox_contact_resolution``.  A rejected link drops
+    the claimed identity and hands the conversation to an agent.
+    """
+
+    from app.services import team_inbox_contact_links
+
+    state = decision.state
+    request = dict(state.identity_link_request or {})
+    if not request or request.get("applied"):
+        return decision
+    try:
+        command = team_inbox_contact_links.LinkConversationOnlyCommand(
+            context=CommandContext.system(
+                actor=AI_INTAKE_LINK_ACTOR,
+                scope="communications:conversation-only-link",
+                reason="link the conversation to the account the sender confirmed",
+            ),
+            conversation_id=conversation.id,
+            subscriber_id=UUID(str(request.get("subscriber_id"))),
+            provenance=team_inbox_contact_links.ConversationOnlyLinkProvenance(
+                str(request.get("provenance"))
+            ),
+            ai_session_id=session.id,
+            reseller_id=(
+                UUID(str(request["reseller_id"]))
+                if request.get("reseller_id")
+                else None
+            ),
+        )
+        link = team_inbox_contact_links.link_conversation_only(db, command)
+    except (ValueError, team_inbox_contact_links.ContactLinkError) as exc:
+        logger.warning(
+            "ai intake conversation-only link rejected",
+            extra={
+                "event": "ai_intake_conversation_only_link_rejected",
+                "conversation_id": str(conversation.id),
+                "session_id": str(session.id),
+                "provenance": str(request.get("provenance") or ""),
+                "error_type": type(exc).__name__,
+                "error_code": getattr(exc, "code", None),
+            },
+        )
+        state.subscriber_id = None
+        state.portal_id = None
+        state.service_account_identity = {}
+        state.identity_link_request = {}
+        state.identity_outcome = "conversation_link_rejected"
+        policy = ai_intake_conversation_engine._policy(
+            version, channel=str(conversation.channel_type)
+        )
+        return ai_intake_conversation_engine._identity_handoff(
+            policy, state, reason="conversation_link_rejected"
+        )
+    state.identity_link_request = {**request, "applied": True}
+    logger.info(
+        "ai intake conversation-only link created",
+        extra={
+            "event": "ai_intake_conversation_only_link_created",
+            "conversation_id": str(conversation.id),
+            "session_id": str(session.id),
+            "provenance": link.provenance.value,
+            "already_linked": link.already_linked,
+        },
+    )
+    return decision
+
+
+# An identified account in one of these statuses is routed as a billing need,
+# whatever the sender reported: service is stopped because of the account.
+BILLING_ROUTED_ACCOUNT_STATUSES = frozenset({"blocked", "suspended"})
+ACCOUNT_STATUS_ROUTING_INTENT = "billing_issue"
+
+
+def _account_status_routing_metadata(
+    metadata: Mapping[str, object],
+    *,
+    state: ai_intake_conversation_engine.ConversationalState,
+) -> tuple[dict[str, object], bool]:
+    """Return the routing input, redirected to billing for stopped accounts.
+
+    Only the routing input changes; the stored classification evidence
+    (``ai_intent``/``ai_category`` on the message) is left as classified.
+    """
+
+    routing_metadata = dict(metadata)
+    status = str(state.service_account_identity.get("subscriber_status") or "")
+    if not state.subscriber_id or status.lower() not in BILLING_ROUTED_ACCOUNT_STATUSES:
+        return routing_metadata, False
+    routing_metadata["ai_intent"] = ACCOUNT_STATUS_ROUTING_INTENT
+    routing_metadata.pop("ai_category", None)
+    routing_metadata.pop("category", None)
+    return routing_metadata, True
 
 
 def mark_handoff_requested(
@@ -3543,6 +3758,8 @@ def _process_one_session(
                 or str(row_metadata.get("author_type") or "").lower() == "ai"
             ):
                 role = AiIntakeMessageRole.ai
+                if row_metadata.get(ACCOUNT_NAME_MESSAGE_FLAG):
+                    body = ACCOUNT_NAME_CONTEXT_PLACEHOLDER
             elif row_metadata.get("sent_by_person_id"):
                 role = AiIntakeMessageRole.human_agent
             else:
@@ -3899,6 +4116,13 @@ def _process_one_session(
                 classification=outcome.classification,
                 classifier_attempt=outcome.classifier_attempt,
             )
+        decision = _apply_identity_link_request(
+            db,
+            session=session,
+            conversation=conversation,
+            version=version,
+            decision=decision,
+        )
         ai_intake_conversation_engine.persist_state(session, decision.state)
         metadata["ai_intake_engine_requested"] = requested_engine_name
         metadata["ai_intake_engine"] = engine_name
@@ -4035,6 +4259,10 @@ def _process_one_session(
                 ),
                 "priority_source": decision.state.selected_priority_source,
                 "escalation_reason": decision.state.escalation_reason,
+                "identity_status": (
+                    decision.state.identity_outcome or decision.state.identity_stage
+                ),
+                "claimed_account": _reviewable_claimed_account(decision.state),
             }
         )
         conversation_metadata["ai_intake"] = intake_metadata
@@ -4058,6 +4286,13 @@ def _process_one_session(
                 ),
                 "delivery_action": decision.action,
                 "reason": decision.metadata.get("reason"),
+                "identity_stage": decision.state.identity_stage,
+                "identity_outcome": decision.state.identity_outcome,
+                "sender_kind": decision.state.sender_kind,
+                "portal_guide_given": bool(decision.metadata.get("portal_guide")),
+                "connection_diagnosis_count": len(
+                    _composition_connection_diagnosis(decision.state)
+                ),
                 "classifier_attempt_status": outcome.classifier_attempt.status.value,
                 "classifier_failure_reason": (
                     outcome.classifier_attempt.reason.value
@@ -4078,9 +4313,11 @@ def _process_one_session(
         )
         composition_attempt: AiIntakeGenerationAttempt | None = None
         composition = None
+        verbatim_purpose = decision.metadata.get("verbatim_reply_purpose")
         if (
             decision.action in {"respond", "handoff", "resolved"}
             and decision.response_text
+            and not verbatim_purpose
         ):
             composition_request = _composition_request(
                 version=version,
@@ -4254,6 +4491,11 @@ def _process_one_session(
                     ),
                 }
             )
+            if verbatim_purpose == (
+                ai_intake_conversation_engine.ACCOUNT_NAME_CONFIRMATION_PURPOSE
+            ):
+                response_metadata[ACCOUNT_NAME_MESSAGE_FLAG] = True
+                response_metadata["ai_response_source"] = "template"
             delivery = team_inbox_outbound.send_ai_intake_message(
                 db,
                 conversation=conversation,
@@ -4623,13 +4865,19 @@ def _process_one_session(
         complete_session(session, state="stopped_human_takeover")
         mark_conversation_ai_metadata(conversation, session=session, active=False)
         return True
+    routing_metadata, status_routed = _account_status_routing_metadata(
+        metadata,
+        state=ai_intake_conversation_engine.ConversationalState.load(
+            conversation=conversation, session=session
+        ),
+    )
     routing = team_inbox_routing.resolve_channel_routing_decision(
         db,
         channel_type=conversation.channel_type,
         provider=session.provider,
         account_scope=session.account_scope,
         fallback_service_team_id=session.fallback_team_id,
-        metadata=metadata,
+        metadata=routing_metadata,
     )
     inbound_metadata = dict(inbound.metadata_ or {})
     inbound_metadata["routing"] = {
@@ -4642,6 +4890,7 @@ def _process_one_session(
         "ai_intent_key": routing.ai_intent_key,
         "ai_confidence": routing.ai_confidence,
         "reason": routing.reason,
+        "account_status_routed": status_routed,
     }
     inbound.metadata_ = inbound_metadata
     conversation_metadata = dict(conversation.metadata_ or {})
@@ -4883,11 +5132,18 @@ def _process_data_cleanup_turn(
     inbound: InboxMessage,
 ) -> bool:
     from app.services import subscriber_profile_cleanup
+    from app.services.team_inbox_contact_links import CONVERSATION_ONLY_LINK_STATUSES
 
     policy = _data_cleanup_policy(version)
     if not policy.get("production_collection_enabled"):
         return False
     if conversation.subscriber_id is None:
+        return False
+    resolution = dict(conversation.metadata_ or {}).get("contact_resolution")
+    if (
+        isinstance(resolution, Mapping)
+        and str(resolution.get("status") or "") in CONVERSATION_ONLY_LINK_STATUSES
+    ):
         return False
     eligibility = subscriber_profile_cleanup.resolve_profile_cleanup_eligibility(
         db,

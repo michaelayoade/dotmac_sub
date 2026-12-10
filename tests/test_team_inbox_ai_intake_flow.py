@@ -196,96 +196,82 @@ class _GeneralEnquiryComposerGateway(_Gateway):
 
 
 def _identifier_state():
-    return ai_intake_conversation_engine.ConversationalState(
+    state = ai_intake_conversation_engine.ConversationalState(
         conversation_id=str(uuid4()),
         session_id=str(uuid4()),
         policy_version_id=str(uuid4()),
         channel=InboxChannelType.whatsapp.value,
     )
+    state.current_intent = "technical_support"
+    state.category = "no_internet"
+    return state
 
 
-def test_identifier_prompt_follows_declared_phone_first_order():
-    """A phone-first policy is asked phone first.
+def _identity_turn(state, *, body, facts=None, policy=None, lookups=None):
+    """Run one identity step with a fake ``customer_lookup``."""
 
-    This fixture is deliberately NON-CANONICAL relative to the
-    portal -> email -> phone order the engine used to impose: if the
-    implementation ever reverts to imposing a canonical order, the very first
-    assertion here fails.
-    """
+    conversation = InboxConversation(
+        id=UUID(state.conversation_id),
+        channel_type=InboxChannelType.whatsapp.value,
+    )
+    return ai_intake_conversation_engine.identity_step(
+        None,
+        state=state,
+        policy=policy or {"permitted_identifiers": ("portal_id", "registered_phone")},
+        conversation=conversation,
+        latest_body=body,
+        latest_facts=facts or {},
+        tool_mode="live",
+        now=datetime.now(UTC),
+    )
+
+
+def _fake_lookup(monkeypatch, *results):
+    calls: list[dict[str, object]] = []
+    queue = list(results)
+
+    def _execute_tool(db, key, inputs, **kwargs):
+        assert key == "customer_lookup"
+        calls.append(dict(inputs))
+        return dict(queue.pop(0))
+
+    monkeypatch.setattr(ai_intake_conversation_engine, "execute_tool", _execute_tool)
+    return calls
+
+
+_FOUND = {
+    "status": "found",
+    "subscriber_id": "6f1f7d3c-1111-4b7a-9a59-0b4f3c1b2a10",
+    "account_number": "100245",
+    "account_name": "Ada Obi",
+    "reseller_id": None,
+    "subscriber_status": "active",
+}
+
+
+def test_identifier_question_asks_the_first_declared_identifier_and_offers_others():
+    """The policy's declared order stays authoritative for the one question."""
+
     state = _identifier_state()
-    policy = {
-        "permitted_identifiers": (
-            "registered_phone",
-            "registered_email",
-            "portal_id",
-        )
-    }
-
-    requested = ai_intake_conversation_engine._next_identifier_to_request(state, policy)
-
-    assert requested == "registered_phone"
-    assert ai_intake_conversation_engine._identifier_question(requested) == (
-        "Please send the registered phone number on the account."
+    decision = _identity_turn(
+        state,
+        body="my internet is down",
+        policy={
+            "permitted_identifiers": (
+                "registered_phone",
+                "portal_id",
+                "registered_email",
+            )
+        },
     )
 
-    state.already_requested_fields = ("registered_phone",)
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy)
-        == "registered_email"
+    assert decision is not None
+    assert decision.metadata["reason"] == "missing_customer_identifier"
+    assert decision.response_text.startswith(
+        "To check this for you, please send your registered phone number."
     )
-
-    state.already_requested_fields = ("registered_phone", "registered_email")
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy)
-        == "portal_id"
-    )
-
-    state.already_requested_fields = (
-        "registered_phone",
-        "registered_email",
-        "portal_id",
-    )
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy) is None
-    )
-
-    state.registered_email = "customer@example.test"
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy) is None
-    )
-
-
-def test_identifier_prompt_follows_a_second_non_default_declared_order():
-    """A second non-canonical, non-default order is also obeyed verbatim.
-
-    email -> portal -> phone is neither the historical default nor the
-    canonical constant, so no fixed ordering can satisfy both this test and
-    the phone-first one above.
-    """
-    state = _identifier_state()
-    policy = {
-        "permitted_identifiers": (
-            "registered_email",
-            "portal_id",
-            "registered_phone",
-        )
-    }
-
-    assert ai_intake_conversation_engine._permitted_identifiers(policy) == (
-        "registered_email",
-        "portal_id",
-        "registered_phone",
-    )
-
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy)
-        == "registered_email"
-    )
-    state.already_requested_fields = ("registered_email",)
-    assert (
-        ai_intake_conversation_engine._next_identifier_to_request(state, policy)
-        == "portal_id"
-    )
+    assert "Portal ID" in decision.response_text
+    assert state.identity_stage == "awaiting_identifier"
 
 
 def test_identifier_order_de_duplicates_by_first_occurrence():
@@ -325,11 +311,14 @@ def test_identifier_order_drops_invalid_values_without_reordering():
     )
 
 
-def test_identifier_order_defaults_to_the_historical_order_when_absent():
-    assert ai_intake_conversation_engine._permitted_identifiers({}) == (
+@pytest.mark.parametrize("configured", [(), [], None, "", ["nin"], "nin"])
+def test_identifier_order_defaults_to_portal_id_first(configured):
+    policy = {"permitted_identifiers": configured}
+
+    assert ai_intake_conversation_engine._permitted_identifiers(policy) == (
+        "portal_id",
         "registered_phone",
         "registered_email",
-        "portal_id",
     )
     assert (
         ai_intake_conversation_engine._permitted_identifiers({})
@@ -337,97 +326,165 @@ def test_identifier_order_defaults_to_the_historical_order_when_absent():
     )
 
 
-@pytest.mark.parametrize("configured", [(), [], None, "", ["nin"], "nin"])
-def test_identifier_order_defaults_to_the_historical_order_when_empty(configured):
-    policy = {"permitted_identifiers": configured}
+def test_reseller_and_shared_senders_may_use_the_portal_id_only():
+    policy = {"permitted_identifiers": ("registered_phone", "portal_id")}
+    for kind in ("reseller", "shared_number"):
+        state = _identifier_state()
+        state.sender_kind = kind
+        assert ai_intake_conversation_engine._claimable_identifiers(state, policy) == (
+            "portal_id",
+        )
 
-    assert ai_intake_conversation_engine._permitted_identifiers(policy) == (
-        "registered_phone",
-        "registered_email",
-        "portal_id",
+
+def test_found_account_is_confirmed_by_name_before_it_is_linked(monkeypatch):
+    calls = _fake_lookup(monkeypatch, _FOUND)
+    state = _identifier_state()
+    _identity_turn(state, body="my internet is down")
+
+    decision = _identity_turn(state, body="100245")
+
+    assert calls[0]["identifier_type"] == "portal_id"
+    assert decision is not None
+    assert decision.response_text == (
+        "I found an account under the name Ada Obi. Is this your account? "
+        "Please reply yes or no."
+    )
+    assert decision.metadata["verbatim_reply_purpose"] == (
+        ai_intake_conversation_engine.ACCOUNT_NAME_CONFIRMATION_PURPOSE
+    )
+    assert state.subscriber_id is None
+    assert state.identity_link_request == {}
+    # The account name never enters tool history.
+    assert "account_name" not in state.tool_executions[-1]["result"]
+
+    assert _identity_turn(state, body="Yes, that's me") is None
+
+    assert state.subscriber_id == _FOUND["subscriber_id"]
+    assert state.portal_id == "100245"
+    assert state.identity_link_request == {
+        "provenance": "customer_confirmed_in_chat",
+        "subscriber_id": _FOUND["subscriber_id"],
+        "reseller_id": None,
+        "applied": False,
+    }
+
+
+def test_two_denials_hand_off(monkeypatch):
+    _fake_lookup(monkeypatch, _FOUND, _FOUND)
+    state = _identifier_state()
+    _identity_turn(state, body="no internet")
+    _identity_turn(state, body="100245")
+
+    retry = _identity_turn(state, body="no")
+    assert retry is not None and retry.metadata["reason"] == "customer_account_denied"
+
+    _identity_turn(state, body="100246")
+    handoff = _identity_turn(state, body="no it isn't")
+
+    assert handoff is not None
+    assert handoff.action == "handoff"
+    assert handoff.metadata["reason"] == "customer_account_not_confirmed"
+    assert state.subscriber_id is None
+
+
+def test_unclear_confirmation_is_asked_once_more_then_hands_off(monkeypatch):
+    _fake_lookup(monkeypatch, _FOUND)
+    state = _identifier_state()
+    _identity_turn(state, body="no internet")
+    _identity_turn(state, body="100245")
+
+    again = _identity_turn(state, body="hmm what?")
+    assert again is not None and again.metadata["question_key"] == (
+        "account_confirmation"
     )
 
-
-def test_policy_default_identifier_order_is_the_historical_order():
-    policy = ai_intake_conversation_engine._policy(None)
-
-    assert ai_intake_conversation_engine._permitted_identifiers(policy) == (
-        "registered_phone",
-        "registered_email",
-        "portal_id",
-    )
+    handoff = _identity_turn(state, body="still not sure")
+    assert handoff is not None and handoff.action == "handoff"
+    assert handoff.metadata["reason"] == "customer_confirmation_unclear"
 
 
-def test_identifier_lookup_tries_identifiers_in_the_declared_order(monkeypatch):
-    """Identification lookup shares the prompting order, not a fixed one.
+def test_not_found_allows_one_retry_then_hands_off(monkeypatch):
+    calls = _fake_lookup(monkeypatch, {"status": "not_found"}, {"status": "not_found"})
+    state = _identifier_state()
+    _identity_turn(state, body="no internet")
 
-    The state carries every identifier, so only the declared order decides
-    which one `customer_lookup` is called with first. The fixture order is
-    phone-first: an implementation that imposes a canonical portal-first order
-    fails here even though every prompt-order test still passed.
-    """
-    attempted: list[str] = []
+    retry = _identity_turn(state, body="999999")
+    assert retry is not None
+    assert retry.metadata["reason"] == "customer_identifier_not_found"
 
-    def _fake_execute_tool(db, key, inputs, **kwargs):
-        assert key == "customer_lookup"
-        attempted.append(str(inputs["identifier_type"]))
-        return {"status": "not_found"}
+    handoff = _identity_turn(state, body="999998")
+    assert handoff is not None and handoff.action == "handoff"
+    assert handoff.metadata["reason"] == "customer_unidentified"
+    assert len(calls) == ai_intake_conversation_engine.IDENTITY_LOOKUP_LIMIT
 
+
+def test_reseller_gets_its_own_customer_without_a_name_confirmation(monkeypatch):
+    reseller_id = "0c7c6a2e-2222-4c55-8f1f-5b3a2d1c0e99"
+    calls = _fake_lookup(monkeypatch, {**_FOUND, "reseller_id": reseller_id})
+    state = _identifier_state()
     monkeypatch.setattr(
-        ai_intake_conversation_engine, "execute_tool", _fake_execute_tool
+        ai_intake_conversation_engine,
+        "_classify_sender",
+        lambda db, s, c: (
+            setattr(s, "sender_kind", "reseller"),
+            setattr(s, "sender_reseller_id", reseller_id),
+        ),
     )
 
+    question = _identity_turn(state, body="customer has no internet")
+    assert question is not None
+    assert question.response_text == (
+        "Please send the Portal ID of the customer account you are asking about."
+    )
+
+    assert _identity_turn(state, body="100245") is None
+    assert calls[0]["reseller_id"] == reseller_id
+    assert state.identity_link_request["provenance"] == (
+        "reseller_represented_customer"
+    )
+
+
+def test_reseller_asking_about_another_resellers_customer_is_handed_off(
+    monkeypatch,
+):
+    _fake_lookup(monkeypatch, {"status": "not_reseller_customer"})
     state = _identifier_state()
-    state.portal_id = "12345"
-    state.registered_email = "customer@example.test"
-    state.registered_phone = "08030000000"
-    state.current_intent = "technical_support"
-    state.category = "no_internet"
-    conversation = InboxConversation(
-        id=uuid4(),
-        channel_type=InboxChannelType.whatsapp.value,
+    monkeypatch.setattr(
+        ai_intake_conversation_engine,
+        "_classify_sender",
+        lambda db, s, c: setattr(s, "sender_kind", "reseller"),
     )
+    _identity_turn(state, body="customer has no internet")
 
-    ai_intake_conversation_engine._identify_customer(
-        None,
-        state=state,
-        conversation=conversation,
-        policy={
-            "permitted_identifiers": (
-                "registered_phone",
-                "registered_email",
-                "portal_id",
-            )
-        },
-        tool_mode="live",
-    )
+    handoff = _identity_turn(state, body="100245")
 
-    assert attempted == ["registered_phone", "registered_email", "portal_id"]
-
-    attempted.clear()
-    state.subscriber_id = None
-    ai_intake_conversation_engine._identify_customer(
-        None,
-        state=state,
-        conversation=conversation,
-        policy={"permitted_identifiers": ("portal_id", "registered_phone")},
-        tool_mode="live",
-    )
-
-    assert attempted == ["portal_id", "registered_phone"]
+    assert handoff is not None and handoff.action == "handoff"
+    assert handoff.metadata["reason"] == "reseller_customer_mismatch"
+    assert state.subscriber_id is None
 
 
-def test_identifier_prompt_preserves_single_identifier_policy():
+def test_identity_prompts_do_not_count_towards_the_turn_limit(monkeypatch):
+    _fake_lookup(monkeypatch, _FOUND)
     state = _identifier_state()
-    policy = {"permitted_identifiers": ("portal_id",)}
+    _identity_turn(state, body="no internet")
+    state.turn_count = 3
+    _identity_turn(state, body="100245")
+    state.turn_count = 4
+    _identity_turn(state, body="yes")
 
-    requested = ai_intake_conversation_engine._next_identifier_to_request(state, policy)
+    assert state.identity_turn_count == 2
+    assert ai_intake_conversation_engine._support_turn_count(state) == 2
 
-    assert requested == "portal_id"
-    assert (
-        ai_intake_conversation_engine._identifier_question(requested)
-        == "Please send your Portal ID or account number so I can identify the service."
-    )
+
+def test_linked_or_non_account_needs_skip_identification():
+    state = _identifier_state()
+    state.subscriber_id = str(uuid4())
+    assert _identity_turn(state, body="no internet") is None
+
+    prospect = _identifier_state()
+    prospect.current_intent = "new_connection"
+    prospect.category = "new_connection"
+    assert _identity_turn(prospect, body="I want to buy internet") is None
 
 
 def _team(db_session, name: str) -> ServiceTeam:

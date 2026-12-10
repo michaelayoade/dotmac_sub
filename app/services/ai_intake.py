@@ -97,7 +97,7 @@ _CUSTOMER_PHONE_RE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 MAX_RECENT_MESSAGES = 6
 MAX_CONTEXT_CHARS = 1200
 MAX_INSTRUCTIONS_CHARS = 2000
-RESPONSE_COMPOSITION_VERSION = "ai-intake-response/2"
+RESPONSE_COMPOSITION_VERSION = "ai-intake-response/3"
 
 # Order supplies the deterministic fallback purpose; every member is valid for
 # model output with the corresponding backend-selected action.
@@ -1224,13 +1224,28 @@ def _safe_classification(
     )
 
 
+_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+# A currency amount (₦5,000, NGN 5000, 5,000.00 naira): billing replies send
+# the customer to the portal and never state an amount themselves.
+_MONEY_AMOUNT_RE = re.compile(
+    r"(?:₦|\bngn\b)\s?\d[\d,]*(?:\.\d+)?"
+    r"|\b\d[\d,]*(?:\.\d+)?\s?(?:naira|ngn)\b",
+    re.IGNORECASE,
+)
+
+
 def _composition_system_prompt() -> str:
     return (
         "You compose one concise customer-support response for a Nigerian ISP. "
         "The backend has already selected the only permitted next action and "
         "approved instruction. Do not choose tools, change the action, diagnose a "
         "fault, confirm payment, invent an outage or monitoring result, promise a "
-        "resolution time, or reveal internal terms. Acknowledge the concrete issue "
+        "resolution time, or reveal internal terms. When connection_diagnosis is "
+        "present, tell the customer the cause it states in plain words, and its "
+        "advice; mention an outage only when area_outage is true. When "
+        "portal_guide is present, point the customer to those portal links and "
+        "steps, and use no other link. Never state an amount, balance or due "
+        "date. Acknowledge the concrete issue "
         "once when issue_acknowledged is false, show proportionate concern, "
         "then move immediately to the approved action or single question. Do not "
         "apologize again when it is true. When acknowledgement_required is true, "
@@ -1311,6 +1326,10 @@ def _composition_prompt(request: AiCustomerResponseCompositionRequest) -> str:
         "approved_isp_information": redact_text(
             request.approved_isp_information or "", max_chars=4000
         ),
+        "portal_guide": [item.model_dump(mode="json") for item in request.portal_guide],
+        "connection_diagnosis": [
+            item.model_dump(mode="json") for item in request.connection_diagnosis
+        ],
         "affect": request.affect.model_dump(mode="json"),
         "acknowledgement_required": request.acknowledgement_required,
         "issue_acknowledgement_required": (request.issue_acknowledgement_required),
@@ -1476,9 +1495,28 @@ def _response_safety_reason(
         r"\b(?:payment (?:is |has been )?confirmed|we received your payment)\b", lowered
     ):
         return "unsupported_payment_confirmation"
+    diagnosis_text = " ".join(
+        part.lower()
+        for item in request.connection_diagnosis
+        for part in (item.headline, item.message, item.advice)
+        if part
+    )
+    approved_links = {item.link.lower() for item in request.portal_guide}
+    approved_link_context = " ".join(
+        (instruction, (request.approved_isp_information or "").lower())
+    )
+    if any(
+        link.lower().rstrip(".,;:!)") not in approved_links
+        and link.lower().rstrip(".,;:!)") not in approved_link_context
+        for link in _URL_RE.findall(text)
+    ):
+        return "unapproved_link"
+    if _MONEY_AMOUNT_RE.search(text):
+        return "unsupported_amount"
     if (
         "outage" in lowered
         and "outage" not in instruction
+        and not any(item.area_outage for item in request.connection_diagnosis)
         and not (
             request.approved_isp_information
             and "outage" in request.approved_isp_information.lower()
@@ -1517,18 +1555,29 @@ def _response_safety_reason(
             )
         ):
             return "unverified_monitoring"
-        if "offline" in lowered and not observed_states.intersection(
-            {"offline", "disconnected", "down"}
+        if (
+            "offline" in lowered
+            and "offline" not in diagnosis_text
+            and not observed_states.intersection({"offline", "disconnected", "down"})
         ):
             return "invented_monitoring"
-        if "online" in lowered and not observed_states.intersection(
-            {"online", "active", "up"}
+        if (
+            "online" in lowered
+            and "online" not in diagnosis_text
+            and not observed_states.intersection({"online", "active", "up"})
         ):
             return "invented_monitoring"
-    if re.search(r"\b(?:the cause is|this is caused by|definitely a)\b", lowered):
+    if re.search(r"\bdefinitely a\b", lowered) or (
+        not request.connection_diagnosis
+        and re.search(r"\b(?:the cause is|this is caused by)\b", lowered)
+    ):
         return "unsupported_diagnosis"
     approved_diagnosis_context = " ".join(
-        (instruction, (request.approved_isp_information or "").lower())
+        (
+            instruction,
+            (request.approved_isp_information or "").lower(),
+            diagnosis_text,
+        )
     )
     if any(
         phrase in lowered and phrase not in approved_diagnosis_context
