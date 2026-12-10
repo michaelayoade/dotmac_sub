@@ -1017,7 +1017,9 @@ SERVICES: tuple[SOTService, ...] = (
         ),
         notes=(
             "Read owner only: aggregates invoice/payment/subscription "
-            "facts for dashboards and the admin reports. The admin overview "
+            "facts for dashboards and the admin reports. "
+            "Usage by Plan counts use stable twenty-row pages and a total "
+            "from the same current catalog offer search. The admin overview "
             "Collections This Month card sums settled value only for paid or "
             "partially-paid invoices created in the UTC month. Upcoming Charges "
             "selects bounded candidates before composing exact prepaid charge "

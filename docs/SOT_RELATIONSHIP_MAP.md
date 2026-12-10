@@ -2252,7 +2252,9 @@ projection, and events retain the existing lifecycle transaction boundary.
    canonical bases decided 2026-07-16 — figures labelled "Revenue" use the
    invoice settled-value basis, the payments basis is labelled Collections,
    and recurring revenue uses the MRR-countable basis. Report/web layers
-   compose these reads and own presentation only. The admin overview card
+   compose these reads and own presentation only. Usage by Plan counts current
+   subscriptions on stable 20-row pages with a total over the same searched
+   catalog offers; CSV export includes every page. The admin overview card
    named "Collections This Month" is a scoped exception: it sums settled
    value only on collectible paid and partially-paid invoices created in the
    current UTC month, not receipts dated in that month. The separate
