@@ -53,7 +53,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.subscriber import Subscriber
 from app.models.support import Ticket, TicketComment
-from app.services import ncc_location
+from app.services import ncc_location, support_ticket_settings
 from app.services.customer_identity_normalization import normalize_phone_identifier
 from app.services.domain_errors import DomainError
 from app.services.list_query import (
@@ -463,7 +463,9 @@ def _status_value(ticket: Ticket) -> str:
     return "Resolved" if status in _RESOLVED_STATUSES else "Pending"
 
 
-def _complaint_audience(ticket: Ticket) -> NccComplaintAudience:
+def _complaint_audience(
+    ticket: Ticket, *, infrastructure_types: frozenset[str]
+) -> NccComplaintAudience:
     metadata = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
     opened_by = clean_text(metadata.get("opened_by"))
     if opened_by:
@@ -473,18 +475,27 @@ def _complaint_audience(ticket: Ticket) -> NccComplaintAudience:
             pass
         else:
             return NccComplaintAudience.internal_operational
-    if isinstance(metadata.get("infrastructure_selection"), dict) or not any(
-        (ticket.subscriber_id, ticket.customer_account_id, ticket.customer_person_id)
+    if (
+        (ticket.ticket_type or "").strip().casefold() in infrastructure_types
+        or isinstance(metadata.get("infrastructure_selection"), dict)
+        or not any(
+            (
+                ticket.subscriber_id,
+                ticket.customer_account_id,
+                ticket.customer_person_id,
+            )
+        )
     ):
         return NccComplaintAudience.non_customer_ticket
     return NccComplaintAudience.customer_complaint
 
 
-def _is_excluded(ticket: Ticket) -> bool:
+def _is_excluded(ticket: Ticket, *, infrastructure_types: frozenset[str]) -> bool:
     status = str(getattr(ticket.status, "value", ticket.status) or "").strip().lower()
     return (
         status in _EXCLUDED_STATUSES
-        or _complaint_audience(ticket) is not NccComplaintAudience.customer_complaint
+        or _complaint_audience(ticket, infrastructure_types=infrastructure_types)
+        is not NccComplaintAudience.customer_complaint
     )
 
 
@@ -850,9 +861,14 @@ def _project_records(
             db=db, query=ConversationIntakeQuery(origin_ids)
         )
     }
+    infrastructure_types = frozenset(
+        name
+        for name, kinds in support_ticket_settings.infrastructure_type_kinds(db).items()
+        if kinds
+    )
     records: list[NccComplaintRecord] = []
     for ticket in tickets:
-        if _is_excluded(ticket):
+        if _is_excluded(ticket, infrastructure_types=infrastructure_types):
             continue
         record = _record_for(ticket, _subscriber_for(ticket, by_id))
         if _is_test_record(record):

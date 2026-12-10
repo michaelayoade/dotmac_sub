@@ -1096,7 +1096,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Download the CSV and confirm the filename follows the required week format, such as 36_2026_COMPLAINTS_DOTMAC.csv.",
         "Upload exactly one CSV file to the provider folder in Box.",
         notes=(
-            "Only tickets linked to a customer appear; shared infrastructure and other customerless tickets are excluded.",
+            "Only tickets linked to a customer appear. Types marked Infrastructure in Ticket Settings, tickets with explicit infrastructure selections, and customerless tickets are excluded.",
             "Do not submit the validation workbook or any file with multiple sheets.",
             "Scheduled NCC delivery preserves the same single CSV artifact for the completed reporting week.",
             "With NCC mapping write access, open Filing mappings and import both the NCC data dictionary and validated template as a draft.",

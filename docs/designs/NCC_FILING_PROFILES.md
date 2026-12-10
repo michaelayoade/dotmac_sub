@@ -31,13 +31,19 @@ ISP device ID can supply the dictionary’s MSISDN field.
 Resolved tickets require a genuine resolution note. The operator can verify that
 note in preview when it was not captured as explicit resolution metadata.
 
+Each preview reads the current Infrastructure flags from Ticket Settings. A
+flagged type is outside the NCC complaint population even when its ticket links
+to a customer. Settings changes take effect the next time the report runs.
 The weekly preview lists ticket ID, input issue and intake channel, validation
 status, and field-level errors. Each row expands to show the exact filing values.
 The screen defaults to 20 rows per page with previous and next navigation. The
 full week is validated even when only one page is displayed. The selected week
 starts Monday in Africa/Lagos, with Sunday included. Displayed filing
-timestamps use Lagos wall time with the selected date format. Missing or invalid required
-fields prevent publication. No N/A exceptions are currently approved or available.
+timestamps use Lagos wall time with the selected date format. The Accepted CSV
+option follows the accepted week 49 sample: slash-separated day/month/year and
+24-hour time with an unpadded hour, two-digit minutes, and no seconds. For
+example, 23/11/2026 7:33. The option applies to creation, resolution, and
+user-note timestamps. Missing or invalid required fields prevent publication. No N/A exceptions are currently approved or available.
 The same strict validation gates an active profile's manual filing and scheduled
 delivery. Format conflicts and empty reports require operator action. Customer
 information is visible only to authorized report operators. Browser and mobile

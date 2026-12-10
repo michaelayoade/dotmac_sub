@@ -69,6 +69,12 @@ class Profile(FrozenModel):
 class DateStyle(StrEnum):
     template = "%d/%m/%Y %H:%M:%S"
     dictionary = "%d-%m-%Y %H:%M:%S"
+    accepted_csv = "%d/%m/%Y %H:%M"
+
+    def format_timestamp(self, value: datetime) -> str:
+        if self is DateStyle.accepted_csv:
+            return f"{value:%d/%m/%Y} {value.hour}:{value.minute:02d}"
+        return value.strftime(self.value)
 
 
 class IssueSource(StrEnum):
@@ -546,7 +552,7 @@ def _valid_date(value: str, style: DateStyle | None) -> bool:
     if style is None:
         return False
     try:
-        return datetime.strptime(value, style.value).strftime(style.value) == value
+        return style.format_timestamp(datetime.strptime(value, style.value)) == value
     except ValueError:
         return False
 
@@ -555,12 +561,8 @@ def _format_date(value: str, style: DateStyle | None) -> str:
     if style is not None:
         for original in DateStyle:
             if _valid_date(value, original):
-                return (
-                    datetime.strptime(value, original.value)
-                    .replace(tzinfo=UTC)
-                    .astimezone(_LAGOS)
-                    .strftime(style.value)
-                )
+                utc_value = datetime.strptime(value, original.value).replace(tzinfo=UTC)
+                return style.format_timestamp(utc_value.astimezone(_LAGOS))
     return value
 
 

@@ -87,7 +87,12 @@ def _record() -> dict[str, str]:
     }
 
 
-def _project(original: dict[str, str], *, include_review: bool = True):
+def _project(
+    original: dict[str, str],
+    *,
+    include_review: bool = True,
+    dates: DateStyle = DateStyle.template,
+):
     facts = ReportFacts(
         ticket_type="No connection",
         recorded_code="",
@@ -107,7 +112,7 @@ def _project(original: dict[str, str], *, include_review: bool = True):
         mapping=Mapping(
             issues={"No connection": "D2"},
             channels={"email": "Email"},
-            dates=DateStyle.template,
+            dates=dates,
         ),
         reviews={
             ticket_id: VerifiedFacts(
@@ -129,6 +134,25 @@ def test_mapped_filing_uses_the_imported_label_review_and_timestamp():
     assert b"First Level" in filing.to_csv()
     assert b"legacy default" not in filing.to_csv()
     assert b"Second Level" not in filing.to_csv()
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    (
+        ("23/11/2026 06:33:57", "23/11/2026 7:33"),
+        ("23-11-2026 09:18:00", "23/11/2026 10:18"),
+        ("22/11/2026 23:04:00", "23/11/2026 0:04"),
+    ),
+)
+def test_accepted_csv_dates_use_lagos_time_and_one_minute_precision(
+    original: str, expected: str
+) -> None:
+    filing = _project(
+        _record() | {"created date time": original}, dates=DateStyle.accepted_csv
+    )
+
+    assert filing.blocked == 0
+    assert filing.rows[0].values[filing.headers.index("created_date_time")] == expected
 
 
 def test_filing_rejects_unverified_facts_and_does_not_fill_missing_required_values():

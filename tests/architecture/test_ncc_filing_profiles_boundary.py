@@ -11,6 +11,21 @@ def test_ncc_versioned_filing_has_one_registered_profile_owner():
     assert owner.contract.transaction.mode.value == "owner_managed"
 
 
+def test_ncc_report_declares_ticket_configuration_as_scope_authority() -> None:
+    owner = service_relationship("compliance.ncc_complaints_reporting")
+    assert owner.contract is not None
+    assert "support.ticket_configuration" in owner.depends_on
+    assert any(
+        item.name == "configured infrastructure ticket types"
+        and item.owner == "support.ticket_configuration"
+        for item in owner.contract.authoritative_inputs
+    )
+    assert (
+        "configured infrastructure ticket types"
+        in owner.contract.concerns[0].input_names
+    )
+
+
 def test_ncc_filing_surfaces_use_the_same_projection():
     route = Path("app/web/admin/reports.py").read_text(encoding="utf-8")
     delivery = Path("app/services/ncc_report_email.py").read_text(encoding="utf-8")
