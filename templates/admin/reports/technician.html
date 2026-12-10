@@ -1,7 +1,7 @@
 {% extends "layouts/admin.html" %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
-    table_head, table_row, status_badge, animation_styles
+    table_head, table_row, status_badge, animation_styles, report_date_filter, report_trend_card
 %}
 
 {% block title %}Technician Performance Report - Admin{% endblock %}
@@ -9,6 +9,7 @@
 {% block charts_js %}
 <script src="/static/js/vendor/chart.min.js"></script>
 <script src="/static/js/charts.js"></script>
+<script src="/static/js/report-trends.js"></script>
 {% endblock %}
 
 {% block content %}
@@ -27,13 +28,17 @@
             {"label": "Technician Performance"}
         ]
     ) %}
-        <form method="GET" action="/admin/reports/technician" class="flex flex-wrap items-center gap-2">
-            <label for="date_from" class="sr-only">From</label><input id="date_from" name="date_from" type="date" value="{{ date_from }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            <label for="date_to" class="sr-only">To</label><input id="date_to" name="date_to" type="date" value="{{ date_to }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white">Apply</button>
-            <a href="/admin/reports/technician/export?date_from={{ date_from }}&date_to={{ date_to }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Export</a>
-        </form>
+        <a href="/admin/reports/technician/export?date_from={{ date_from }}&date_to={{ date_to }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Export</a>
     {% endcall %}
+
+    {% call report_date_filter(
+        action="/admin/reports/technician",
+        clear_url="/admin/reports/technician",
+        date_from=date_from,
+        date_to=date_to,
+        id_prefix="technician",
+        description="Dates scope completed jobs and performance results."
+    ) %}{% endcall %}
 
     {# ── Summary Stats ── #}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -62,6 +67,8 @@
             color="amber", color2="orange"
         ) }}
     </div>
+
+    {{ report_trend_card("Completed appointment trend", trend_chart, "technician-completion-trend", range_label=trend_range, description="Completed appointments grouped by scheduled start date within the selected period.", color="teal") }}
 
     {# ── Technician Leaderboard ── #}
     {% call card("Performance Leaderboard", icon='<svg class="h-4 w-4 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>', color="teal", padding=False) %}
@@ -167,7 +174,7 @@
     </div>
 
     {% set activity_title = "Reports Activity" %}
-    {% set activity_link = "/admin/system/audit" %}
+    {% set activity_link = "/admin/system/audit" if can(request, "audit:read") else "" %}
     {% include "components/data/recent_activity_panel.html" %}
 </div>
 

@@ -16,7 +16,7 @@ Create Date: 2026-03-29
 
 from collections.abc import Sequence
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from alembic import op
 
@@ -144,6 +144,32 @@ def _recreate_unmapped_columns(conn) -> None:
         )
 
 
+def _defer_ticket_resolution_notes(conn: Connection) -> None:
+    """Keep fresh bootstrap on the historical shape until revision715.
+
+    Current metadata includes resolution notes, but migration678 deliberately
+    accepts only its frozen request schema. These objects have no authority
+    before715 and must not leak backward through create_all. Refuse adoption
+    of populated tables; this is only the empty fresh-bootstrap path.
+    """
+    if conn.dialect.name != "postgresql":
+        return
+    populated = conn.scalar(
+        text("""
+        SELECT EXISTS (SELECT 1 FROM ticket_resolution_notes)
+            OR EXISTS (SELECT 1 FROM support_resolution_requests)
+            OR EXISTS (SELECT 1 FROM support_tickets)
+    """)
+    )
+    if populated:
+        raise RuntimeError("Cannot defer resolution-note schema on populated tables")
+    conn.execute(
+        text("ALTER TABLE support_resolution_requests DROP COLUMN resolution_note_id")
+    )
+    conn.execute(text("DROP TABLE ticket_resolution_notes"))
+    conn.execute(text("ALTER TABLE support_tickets DROP COLUMN resolution_cycle"))
+
+
 def upgrade() -> None:
     conn = op.get_bind()
 
@@ -160,6 +186,7 @@ def upgrade() -> None:
     # Create all tables from the model definitions
     Base.metadata.create_all(conn.engine)
 
+    _defer_ticket_resolution_notes(conn)
     _recreate_retired_types(conn)
     _recreate_unmapped_columns(conn)
 

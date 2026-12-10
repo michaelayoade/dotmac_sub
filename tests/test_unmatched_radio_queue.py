@@ -1,4 +1,4 @@
-"""Unmatched-radio ops queue: dedupe, auto-close, placeholder retirement.
+"""Unmatched-radio ops queue: dedupe, resolution observations, placeholder retirement.
 
 Also asserts the uisp_sync ADOPTION contract: the sync's station upsert adopts
 a pre-created manual cpe_devices row (matched by normalized MAC, uisp_device_id
@@ -19,7 +19,9 @@ from app.models.network_monitoring import NetworkDevice
 from app.models.notification import Notification
 from app.models.service_team import ServiceTeam, ServiceTeamType
 from app.models.support import Ticket, TicketStatus
+from app.schemas.support import TicketUpdate
 from app.services import radio_registration, support, unmatched_radio_queue
+from tests.support_resolution_helpers import resolution_staff_id
 
 MAC = "24:A4:3C:AA:BB:01"
 MAC_COMPACT = "24a43caabb01"
@@ -209,7 +211,22 @@ class TestQueueSemantics:
             title="t",
             description="d",
         )
-        unmatched_radio_queue.close_item(db_session, ticket, "done")
+        assert unmatched_radio_queue.record_resolution_observation(
+            db_session, ticket, "Repair verified"
+        )
+        assert not unmatched_radio_queue.record_resolution_observation(
+            db_session, ticket, "Repair verified"
+        )
+        assert ticket.status == TicketStatus.open.value
+        support.Tickets.update(
+            db_session,
+            ticket_id=str(ticket.id),
+            payload=TicketUpdate(
+                status=TicketStatus.closed,
+                resolution_notes="The repair was verified by staff and stable service was confirmed.",
+            ),
+            actor_id=str(resolution_staff_id(db_session)),
+        )
         assert ticket.status == TicketStatus.closed.value
         assert ticket.closed_at is not None
 
@@ -224,7 +241,9 @@ class TestQueueSemantics:
 
 
 class TestEvaluate:
-    def test_auto_closes_when_radio_becomes_matched(self, db_session, subscriber):
+    def test_observes_matched_radio_and_requires_staff_closure(
+        self, db_session, subscriber
+    ):
         unmatched_radio_queue.open_item(
             db_session,
             mac_compact=MAC_COMPACT,
@@ -236,10 +255,10 @@ class TestEvaluate:
 
         stats = unmatched_radio_queue.evaluate(db_session)
 
-        assert stats.get("closed_matched") == 1
-        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
+        assert stats.awaiting_resolution_notes_matched == 1
+        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is not None
 
-    def test_auto_closes_conflict_when_single_owner_remains(
+    def test_observes_cleared_conflict_when_single_owner_remains(
         self, db_session, subscriber, catalog_offer
     ):
         unmatched_radio_queue.open_item(
@@ -254,8 +273,8 @@ class TestEvaluate:
 
         stats = unmatched_radio_queue.evaluate(db_session)
 
-        assert stats.get("closed_conflict_cleared") == 1
-        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
+        assert stats.awaiting_resolution_notes_conflict_cleared == 1
+        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is not None
 
     def test_ap_unresolved_item_stays_open_until_parented(self, db_session, subscriber):
         # A confirmed-but-unparented row must NOT close an ap_unresolved item;
@@ -270,7 +289,7 @@ class TestEvaluate:
         row = _confirmed_radio(db_session, subscriber)
 
         stats = unmatched_radio_queue.evaluate(db_session)
-        assert stats.get("closed_ap_resolved") is None
+        assert stats.awaiting_resolution_notes_ap_resolved == 0
         assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is not None
 
         node = NetworkDevice(name=f"ap-{uuid.uuid4().hex[:6]}")
@@ -280,10 +299,12 @@ class TestEvaluate:
         db_session.flush()
 
         stats = unmatched_radio_queue.evaluate(db_session)
-        assert stats.get("closed_ap_resolved") == 1
-        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
+        assert stats.awaiting_resolution_notes_ap_resolved == 1
+        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is not None
 
-    def test_uisp_unmatched_item_closes_when_confirmed(self, db_session, subscriber):
+    def test_uisp_confirmation_observation_keeps_ticket_open(
+        self, db_session, subscriber
+    ):
         unmatched_radio_queue.open_item(
             db_session,
             mac_compact=MAC_COMPACT,
@@ -295,15 +316,15 @@ class TestEvaluate:
 
         stats = unmatched_radio_queue.evaluate(db_session)
 
-        assert stats.get("closed_matched") == 1
-        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
+        assert stats.awaiting_resolution_notes_matched == 1
+        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is not None
 
     def test_opens_item_for_stale_unadopted_registration(self, db_session, subscriber):
         _manual_radio(db_session, subscriber, age_hours=48)
 
         stats = unmatched_radio_queue.evaluate(db_session)
 
-        assert stats.get("opened_not_adopted") == 1
+        assert stats.opened_not_adopted == 1
         item = unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT)
         assert item is not None
         assert item.subscriber_id == subscriber.id
@@ -314,7 +335,7 @@ class TestEvaluate:
 
         stats = unmatched_radio_queue.evaluate(db_session)
 
-        assert stats.get("opened_not_adopted") is None
+        assert stats.opened_not_adopted == 0
         assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
 
     def test_repeated_runs_do_not_spam(self, db_session, subscriber):
@@ -337,7 +358,7 @@ class TestEvaluate:
         stats = unmatched_radio_queue.evaluate(db_session)
 
         db_session.refresh(manual)
-        assert stats.get("placeholders_retired") == 1
+        assert stats.placeholders_retired == 1
         assert manual.status == DeviceStatus.retired
         assert "Superseded by UISP-synced device" in (manual.notes or "")
         # No "not adopted" item for a radio the sync has confirmed.

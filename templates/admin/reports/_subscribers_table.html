@@ -1,0 +1,60 @@
+{% from "components/ui/list_macros.html" import list_pagination %}
+{% from "dotmac_ui/components/empty_state.html" import empty_state %}
+<div id="matching-customers" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h2 id="matching-customers-heading" class="text-base font-semibold text-slate-900 dark:text-white">Matching Customers</h2>
+            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">{{ customer_page.total }} customer{{ '' if customer_page.total == 1 else 's' }} match the list filters.</p>
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Row usage window: {{ customer_page.usage_date_from }} to {{ customer_page.usage_date_to }}</p>
+        </div>
+        <form method="get" action="/admin/reports/customers" class="flex w-full flex-wrap gap-2 sm:w-auto">
+            <input type="hidden" name="date_from" value="{{ date_from }}">
+            <input type="hidden" name="date_to" value="{{ date_to }}">
+            <input type="hidden" name="status" value="{{ status_filter }}">
+            <input type="hidden" name="per_page" value="{{ customer_page.meta.per_page }}">
+            <input type="hidden" name="sort" value="{{ customer_page.list_query.sort_by }}">
+            <input type="hidden" name="dir" value="{{ customer_page.list_query.sort_dir }}">
+            <input type="hidden" name="show_customers" value="true">
+            <label for="matching-customers-search" class="sr-only">Search all matching customers</label>
+            <input id="matching-customers-search" type="search" name="search" value="{{ customer_page.list_query.search or '' }}" placeholder="Search all customers" maxlength="120" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white sm:w-64">
+            <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Search</button>
+        </form>
+    </div>
+    {% if customer_page.customers %}
+    <div tabindex="0" role="region" aria-labelledby="matching-customers-heading" class="mt-4 max-w-full overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            <caption class="sr-only">Customers matching the current report and search filters</caption>
+            <thead class="bg-white dark:bg-slate-800">
+                {% set next_sort_dir = 'asc' if customer_page.list_query.sort_dir == 'desc' else 'desc' %}
+                <tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <th scope="col" class="px-4 py-3">Customer</th>
+                    <th scope="col" class="px-4 py-3">Status</th>
+                    <th scope="col" class="px-4 py-3 text-right">Usage GB</th>
+                    <th scope="col" class="px-4 py-3 text-right">Avg Mbps</th>
+                    <th scope="col" class="px-4 py-3">Email</th>
+                    <th scope="col" aria-sort="{{ 'descending' if customer_page.list_query.sort_dir == 'desc' else 'ascending' }}" class="px-4 py-3"><a class="underline-offset-2 hover:underline" href="{{ customer_page.list_query.url('/admin/reports/customers', sort_dir=next_sort_dir) }}#matching-customers" hx-get="{{ customer_page.list_query.url('/admin/reports/customers/table', sort_dir=next_sort_dir) }}" hx-target="#matching-customers" hx-swap="outerHTML" hx-push-url="{{ customer_page.list_query.url('/admin/reports/customers', sort_dir=next_sort_dir) }}#matching-customers" aria-label="Sort by creation date {{ 'ascending' if next_sort_dir == 'asc' else 'descending' }}">Created {{ '↓' if customer_page.list_query.sort_dir == 'desc' else '↑' }}</a></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
+                {% for customer in customer_page.customers %}
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                    <th scope="row" class="px-4 py-3 text-left text-sm font-medium"><a class="text-teal-700 underline-offset-2 hover:underline dark:text-teal-300" href="{{ customer.detail_url }}">{{ customer.name }}</a></th>
+                    <td class="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">{{ customer.status.value|title if customer.status else 'Unknown' }}</td>
+                    <td class="px-4 py-3 text-right text-sm font-mono text-slate-700 dark:text-slate-300">{% if customer.period_usage_source.value != 'unavailable' %}{{ customer.period_usage_gb }}<span class="block text-xs font-sans text-slate-500 dark:text-slate-400">{{ customer.period_usage_source.value|replace('_', ' ')|title }}</span>{% else %}—{% endif %}</td>
+                    <td class="px-4 py-3 text-right text-sm font-mono text-slate-700 dark:text-slate-300">{{ customer.period_avg_mbps if customer.period_usage_source.value != 'unavailable' else '—' }}</td>
+                    <td class="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">{{ customer.email or '—' }}</td>
+                    <td class="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">{{ customer.created_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    {{ empty_state(title="No customers match these filters", message="Change the report filters or search for a different customer.") }}
+    {% endif %}
+    {{ list_pagination(
+        customer_page.list_query, customer_page.meta, "/admin/reports/customers",
+        entity="matching customers", anchor="matching-customers", compact_range=true,
+        hx_endpoint="/admin/reports/customers/table", hx_target="#matching-customers"
+    ) }}
+</div>

@@ -77,6 +77,20 @@ def _form(
         submit_label="Request customer confirmation",
         fields=(
             ActionField(
+                key="resolution_notes",
+                label="Resolution notes",
+                kind=ActionFieldKind.textarea,
+                value=values.resolution_notes,
+                required=True,
+                min_length=snapshot.notes_policy.min_length,
+                max_length=snapshot.notes_policy.max_length,
+                help_text=(
+                    f"{snapshot.notes_policy.help_text} "
+                    f"Minimum {snapshot.notes_policy.min_length} characters "
+                    "after trimming surrounding whitespace."
+                ),
+            ),
+            ActionField(
                 key="grace_hours",
                 label="Grace period (hours)",
                 kind=ActionFieldKind.decimal,
@@ -220,6 +234,7 @@ def submit(
         text("reason"),
         text("grace_hours"),
         text("reviewed_shared_scopes") or "[]",
+        resolution_notes=text("resolution_notes"),
     )
     try:
         payload = ResolutionRequestInput.model_validate(
@@ -242,7 +257,7 @@ def submit(
             db,
             snapshot=snapshot,
             values=values,
-            error="Enter a valid original intent, reason, whole-hour grace period and confirmation.",
+            error="Enter a valid original intent, resolution notes, reason, whole-hour grace period and confirmation.",
             status_code=422,
             refused=invalid_intent,
         )

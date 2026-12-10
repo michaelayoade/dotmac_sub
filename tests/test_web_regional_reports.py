@@ -134,14 +134,15 @@ def test_regional_report_csv_preserves_status_and_connection_dimensions():
     assert "Gudu,NGN,1000,800,200,5,3,2,1,0,0,1,1,2,2,0,1" in csv_text
 
 
-def test_regional_report_links_supported_customer_drilldowns_only():
+def test_regional_report_only_links_to_an_exact_customer_cohort():
     template = REGIONAL_REPORT_TEMPLATE.read_text(encoding="utf-8")
 
-    assert "{{ customer_filter }}&status=suspended" in template
-    assert "{{ customer_filter }}&status=disabled" in template
-    assert "{{ customer_filter }}&status=canceled" in template
-    assert "{{ customer_filter }}&status=blocked" in template
-    assert 'title="View customers in {{ row.name }}"' in template
+    assert (
+        'href="/admin/reports/customers?show_customers=true#matching-customers"'
+        in template
+    )
+    assert "{{ customer_filter }}" not in template
+    assert 'href="/admin/customers?region_id=' not in template
     assert "&connection_type=" not in template
     assert "active_service=" not in template
 

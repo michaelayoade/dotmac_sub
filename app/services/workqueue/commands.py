@@ -81,6 +81,7 @@ class WorkqueueActionCommand:
     explicit_snooze_until: datetime | None = None
     state_fingerprint: str | None = None
     confirmed: bool = False
+    resolution_notes: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,11 @@ def _actor(context: CommandContext) -> tuple[AuditActorType, str | None]:
 
 
 def _idempotency_reference(command: WorkqueueActionCommand) -> str:
-    return f"{command.action.value}:{command.item_kind.value}:{command.item_id}"
+    reference = f"{command.action.value}:{command.item_kind.value}:{command.item_id}"
+    if command.action is ActionKind.complete and command.item_kind is ItemKind.ticket:
+        payload = f"{reference}:{(command.resolution_notes or '').strip()}"
+        return "ticket-resolution:" + hashlib.sha256(payload.encode()).hexdigest()
+    return reference
 
 
 def action_state_fingerprint(
@@ -455,7 +460,10 @@ def _apply_action(
             ticket = Tickets.update(
                 db,
                 str(command.item_id),
-                TicketUpdate(status=TicketStatus.closed),
+                TicketUpdate(
+                    status=TicketStatus.closed,
+                    resolution_notes=command.resolution_notes,
+                ),
                 actor_id=str(command.principal.person_id),
             )
             assigned_id = ticket.assigned_to_person_id

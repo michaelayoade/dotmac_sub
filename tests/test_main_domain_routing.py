@@ -235,6 +235,8 @@ def test_audit_middleware_records_customer_report_reads_only(monkeypatch):
         "/admin/reports/customers",
         "/admin/reports/customers/export",
         "/admin/reports/customers/content",
+        "/admin/reports/customers/table",
+        "/admin/reports/customers/usage",
         "/admin/reports/revenue",
     ):
         _run_async(

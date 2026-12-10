@@ -227,7 +227,7 @@ class TestRegisterRadioMac:
         db_session.refresh(subscription)
         assert subscription.mac_address == "AA:BB:CC:00:00:01"
 
-    def test_successful_registration_closes_open_conflict_item(
+    def test_successful_registration_records_outcome_without_closing_ticket(
         self, db_session, subscriber, catalog_offer
     ):
         subscription = _subscription(db_session, subscriber, catalog_offer)
@@ -243,7 +243,13 @@ class TestRegisterRadioMac:
             db_session, subscription_id=str(subscription.id), mac=MAC
         )
 
-        assert unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT) is None
+        item = unmatched_radio_queue.find_open_item(db_session, MAC_COMPACT)
+        assert item is not None
+        assert (
+            "registered to subscriber"
+            in item.metadata_["resolution_observation"]["body"]
+        )
+        assert item.closed_at is None
 
 
 # ---------------------------------------------------------------------------

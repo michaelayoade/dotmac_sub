@@ -55,6 +55,7 @@ from app.services.work_order_assignment_contracts import (
     CurrentWorkOrderAssignmentQuery,
 )
 from tests.staff_identity_fixtures import add_bound_staff_user
+from tests.support_resolution_helpers import resolution_staff_id
 
 
 def context(actor: UUID) -> CommandContext:
@@ -567,7 +568,11 @@ def test_confirmation_retains_and_revalidates_ordered_lineage(
     reviewed = owner.review_failed_scope_replacement(rig.db, command=rig.command)
     accept_replacement(rig)
     _, token = support.Tickets.request_resolution_confirmation(
-        rig.db, str(rig.ticket), grace_hours=24
+        rig.db,
+        str(rig.ticket),
+        grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=str(resolution_staff_id(rig.db)),
     )
     assert (
         rig.db.scalar(

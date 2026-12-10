@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
@@ -16,6 +17,20 @@ class InternalOperationalTicketSource(str, Enum):
     """Approved internal sources allowed to request silent Ticket creation."""
 
     unmatched_radio_queue = "unmatched_radio_queue"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InternalResolutionObservation:
+    ticket_id: UUID
+    source: InternalOperationalTicketSource
+    body: str
+    observed_at: datetime
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InternalResolutionObservationOutcome:
+    ticket_id: UUID
+    recorded: bool
 
 
 @dataclass(frozen=True, slots=True)

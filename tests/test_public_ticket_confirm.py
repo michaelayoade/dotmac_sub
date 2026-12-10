@@ -7,6 +7,7 @@ from app.schemas.support import TicketCreate
 from app.services import support as support_service
 from app.web.public import router as public_router
 from app.web.public import ticket_confirm as ticket_confirm_routes
+from tests.support_resolution_helpers import resolution_staff_id
 
 
 def _ticket_payload(subscriber_id):
@@ -125,7 +126,8 @@ def test_ticket_confirm_page_confirm_action_closes_ticket(
     _, token_row = support_service.tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
     raw_token = token_row.raw_token
     assert raw_token

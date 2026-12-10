@@ -200,6 +200,9 @@ class Ticket(Base):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_cycle: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
     merged_into_ticket_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("support_tickets.id")
@@ -573,6 +576,42 @@ class TicketAutomationRule(Base):
     )
 
 
+class TicketResolutionNote(Base):
+    """Support-owned immutable staff account of one resolution attempt."""
+
+    __tablename__ = "ticket_resolution_notes"
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(body)) > 0", name="ck_ticket_resolution_note_body"
+        ),
+        CheckConstraint("cycle >= 0", name="ck_ticket_resolution_note_cycle"),
+        UniqueConstraint(
+            "ticket_id", "command_id", name="uq_ticket_resolution_note_command"
+        ),
+        Index("ix_ticket_resolution_note_ticket_cycle", "ticket_id", "cycle"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("support_tickets.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    cycle: Mapped[int] = mapped_column(Integer, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    author_principal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("system_users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    author_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    command_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
 class SupportResolutionRequest(Base):
     """Immutable customer confirmation request with exact completion basis."""
 
@@ -599,6 +638,10 @@ class SupportResolutionRequest(Base):
     )
     grace_hours: Mapped[int] = mapped_column(Integer, nullable=False)
     requested_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    resolution_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ticket_resolution_notes.id", ondelete="RESTRICT"),
+    )
     __table_args__ = (
         CheckConstraint("grace_hours >= 0"),
         CheckConstraint("length(fingerprint) = 64"),
@@ -696,6 +739,7 @@ def _immutable_resolution_record(
 
 
 for _resolution_model in (
+    TicketResolutionNote,
     SupportResolutionRequest,
     SupportResolutionBasis,
     SupportResolutionAttempt,

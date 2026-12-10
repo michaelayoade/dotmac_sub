@@ -315,7 +315,10 @@ BASELINE = Path("tests/architecture/session_construction_baseline.txt")
 #: tests/integration/test_outbox_relay_dispatcher_postgres.py (SUB-2).
 #: +2 from tests/test_customer_regions.py: one disposable SQLite engine and
 #: one Session check multi-region membership without a production constructor.
-TEST_FIXTURE_BASELINE_TOTAL = 809
+#: +4 resolution-note test-only constructions: a fast participant engine/session,
+#: a historical adoption clone engine, and a real predecessor migration engine.
+#: Production constructor allowances are unchanged.
+TEST_FIXTURE_BASELINE_TOTAL = 813
 
 
 def _baseline() -> dict[str, int]:

@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import and_, or_
@@ -835,12 +835,20 @@ def resolve_actor_name(event, subscribers: dict[str, object]) -> str:
     return _resolve_actor_name(event, subscribers)
 
 
-def build_recent_activity_feed(db: Session, events: list, limit: int = 5) -> list[dict]:
+class RecentActivityItem(TypedDict):
+    message: str
+    detail: str
+    time: str
+
+
+def build_recent_activity_feed(
+    db: Session, events: list, limit: int = 5
+) -> list[RecentActivityItem]:
     if not events:
         return []
     sliced_events = events[:limit]
     subscribers = load_audit_actor_subscribers(db, sliced_events)
-    activities = []
+    activities: list[RecentActivityItem] = []
     for event in sliced_events:
         metadata = getattr(event, "metadata_", None) or {}
         changes = extract_changes(metadata, getattr(event, "action", None))
@@ -895,7 +903,7 @@ def recent_activity_for_paths(
     path_prefixes: list[str],
     limit: int = 5,
     fetch_limit: int = 200,
-) -> list[dict]:
+) -> list[RecentActivityItem]:
     events = audit_service.audit_events.list(
         db=db,
         actor_id=None,
@@ -925,18 +933,60 @@ def recent_activity_for_paths(
     return build_recent_activity_feed(db, filtered, limit=limit)
 
 
-def recent_customer_report_activity(db: Session, *, limit: int = 5) -> list[dict]:
-    """Read report interactions before limiting, even on a busy audit log."""
+class ReportActivityScope(str, Enum):
+    revenue = "revenue"
+    regional_performance = "regional_performance"
+    customers = "customers"
+    churn = "churn"
+    network = "network"
+    technician = "technician"
+
+
+REPORT_ACTIVITY_PATHS: dict[ReportActivityScope, tuple[str, ...]] = {
+    ReportActivityScope.revenue: (
+        "/admin/reports/revenue",
+        "/admin/reports/revenue/export",
+    ),
+    ReportActivityScope.regional_performance: (
+        "/admin/reports/regional-performance",
+        "/admin/reports/regional-performance/export",
+    ),
+    ReportActivityScope.customers: (
+        "/admin/reports/customers",
+        "/admin/reports/subscribers",
+        "/admin/reports/customers/export",
+        "/admin/reports/subscribers/export",
+    ),
+    ReportActivityScope.churn: (
+        "/admin/reports/churn",
+        "/admin/reports/churn/export",
+    ),
+    ReportActivityScope.network: (
+        "/admin/reports/network",
+        "/admin/reports/network/export",
+    ),
+    ReportActivityScope.technician: (
+        "/admin/reports/technician",
+        "/admin/reports/technician/export",
+    ),
+}
+
+
+def recent_report_activity(
+    db: Session, *, report: ReportActivityScope, limit: int = 5
+) -> list[RecentActivityItem]:
+    """Show successful interactions for one report before applying the limit."""
     events = audit_service.audit_events.list_recent_for_paths(
         db,
         query=audit_service.RecentAuditPathQuery(
-            paths=(
-                "/admin/reports/customers",
-                "/admin/reports/subscribers",
-                "/admin/reports/customers/export",
-                "/admin/reports/subscribers/export",
-            ),
-            limit=limit,
+            paths=REPORT_ACTIVITY_PATHS[report], limit=limit
         ),
     )
     return build_recent_activity_feed(db, list(events), limit=limit)
+
+
+def recent_customer_report_activity(
+    db: Session, *, limit: int = 5
+) -> list[RecentActivityItem]:
+    """Keep the existing customer-report activity boundary for callers."""
+    return recent_report_activity(db, report=ReportActivityScope.customers, limit=limit)

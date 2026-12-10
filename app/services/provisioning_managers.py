@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import TypedDict
 
 from fastapi import HTTPException
@@ -62,6 +63,8 @@ from app.services.provisioning_helpers import (
     _resolve_connector_context,
 )
 from app.services.query_builders import apply_active_state, apply_optional_equals
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 from app.validators import provisioning as provisioning_validators
 
 logger = logging.getLogger(__name__)
@@ -1200,6 +1203,72 @@ def recent_completed_appointments(
             .order_by(InstallAppointment.updated_at.desc())
             .limit(limit)
         ).all()
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class TechnicianTrendQuery:
+    start_at: datetime | None = None
+    end_before: datetime | None = None
+
+
+def technician_completion_trend(
+    db: Session, *, query: TechnicianTrendQuery
+) -> ChartProjection:
+    """Completed appointments grouped by their scheduled start date."""
+    first = db.scalar(
+        select(func.min(InstallAppointment.scheduled_start)).where(
+            InstallAppointment.status == AppointmentStatus.completed
+        )
+    )
+    if first is None:
+        return ChartProjection.empty("No completed appointments are available.")
+    lower = query.start_at.date() if query.start_at else first.date()
+    upper = (
+        (query.end_before - datetime.resolution).date()
+        if query.end_before
+        else datetime.now(UTC).date()
+    )
+    if lower > upper:
+        return ChartProjection.empty("No completed appointments are in this period.")
+    buckets = report_trend_buckets(date_from=lower, date_to=upper)
+    start = (
+        max(query.start_at, buckets[0].start_at)
+        if query.start_at
+        else buckets[0].start_at
+    )
+    end = (
+        min(query.end_before, buckets[-1].end_before)
+        if query.end_before
+        else buckets[-1].end_before
+    )
+    day_expression = func.date(InstallAppointment.scheduled_start)
+    daily = {
+        date.fromisoformat(str(day)): int(count)
+        for day, count in db.execute(
+            select(day_expression, func.count(InstallAppointment.id))
+            .where(
+                InstallAppointment.status == AppointmentStatus.completed,
+                InstallAppointment.scheduled_start >= start,
+                InstallAppointment.scheduled_start < end,
+            )
+            .group_by(day_expression)
+        )
+    }
+    values = tuple(
+        sum(
+            count
+            for day, count in daily.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in buckets
+    )
+    if not any(values):
+        return ChartProjection.empty("No completed appointments are in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(ChartSeries(label="Completed appointments", values=values),),
+        as_of=datetime.now(UTC),
     )
 
 

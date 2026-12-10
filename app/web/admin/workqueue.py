@@ -160,6 +160,7 @@ def _execute(
     snooze_mode: SnoozeMode | None = None,
     state_fingerprint: str | None = None,
     confirmed: bool = False,
+    resolution_notes: str | None = None,
 ) -> Response:
     try:
         outcome = execute_action(
@@ -175,6 +176,7 @@ def _execute(
                 snooze_mode=snooze_mode,
                 state_fingerprint=state_fingerprint,
                 confirmed=confirmed,
+                resolution_notes=resolution_notes,
             ),
         )
     except (DomainError, ValueError) as exc:
@@ -393,6 +395,7 @@ def workqueue_complete(
     request_id: UUID = Form(...),
     state_fingerprint: str = Form(...),
     confirmed: bool = Form(default=False),
+    resolution_notes: str | None = Form(default=None),
     audience: str | None = Form(default=None),
     service_team_id: UUID | None = Form(default=None),
     include_snoozed: bool = Form(default=False),
@@ -413,4 +416,5 @@ def workqueue_complete(
         reason="Complete native workqueue item through its lifecycle owner",
         state_fingerprint=state_fingerprint,
         confirmed=confirmed,
+        resolution_notes=resolution_notes,
     )

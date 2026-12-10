@@ -352,17 +352,27 @@ def customer_report_growth_series(
     labels: list[str] = []
     totals: list[int] = []
     new_counts: list[int] = []
-    for bucket_start, bucket_end in pairwise(boundaries):
-        signups = int(
-            db.scalar(
-                select(func.count(Subscriber.id)).where(
-                    *scope,
-                    Subscriber.created_at >= bucket_start,
-                    Subscriber.created_at < bucket_end,
-                )
+    bucket = case(
+        *(
+            (Subscriber.created_at < bucket_end, index)
+            for index, bucket_end in enumerate(boundaries[1:])
+        ),
+        else_=len(boundaries) - 2,
+    )
+    bucket_counts = {
+        int(index): int(count)
+        for index, count in db.execute(
+            select(bucket, func.count(Subscriber.id))
+            .where(
+                *scope,
+                Subscriber.created_at >= start,
+                Subscriber.created_at < end,
             )
-            or 0
-        )
+            .group_by(bucket)
+        ).all()
+    }
+    for index, (bucket_start, _bucket_end) in enumerate(pairwise(boundaries)):
+        signups = bucket_counts.get(index, 0)
         running_total += signups
         labels.append(bucket_start.strftime("%d %b %Y"))
         totals.append(running_total)
@@ -379,7 +389,6 @@ def monthly_churn_series(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    population_total: int | None = None,
 ) -> MonthlyChurnSeries:
     """Monthly churn-event counts for the requested status/date window.
 
@@ -454,21 +463,11 @@ def monthly_churn_series(
             ).all()
         }
 
-    if population_total is None:
-        population_statement = select(func.count(Subscriber.id)).where(
-            subscriber_service.visible_subscriber_clause()
-        )
-        if window_end < now:
-            population_statement = population_statement.where(
-                Subscriber.created_at < window_end
-            )
-        population_total = int(db.scalar(population_statement) or 0)
-
     counts = [counts_by_bucket.get(index, 0) for index in range(len(bucket_ranges))]
-    rates = [
-        round((count / population_total * 100) if population_total else 0, 1)
-        for count in counts
-    ]
+    rates: list[float] = []
+    for count, (bucket_start, _bucket_end) in zip(counts, bucket_ranges, strict=True):
+        opening_total, _active = _population_counts(db, end=bucket_start)
+        rates.append(round((count / opening_total * 100) if opening_total else 0, 1))
     return MonthlyChurnSeries(
         labels=tuple(labels), rates=tuple(rates), counts=tuple(counts)
     )

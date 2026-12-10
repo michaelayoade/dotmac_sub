@@ -27,7 +27,8 @@ from sqlalchemy import (
 from sqlalchemy import (
     cast as sa_cast,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.billing import Invoice, InvoiceStatus, Payment, PaymentStatus
 from app.models.catalog import NasDevice, Subscription, SubscriptionStatus
@@ -35,7 +36,6 @@ from app.models.customer_region import CustomerRegion, customer_region_nas_devic
 from app.models.network_monitoring import PopSite
 from app.models.subscriber import AccountStatus, Subscriber, SubscriberCategory
 from app.schemas.status_presentation import StatusTone
-from app.services import billing as billing_service
 from app.services import crm_reporting as crm_reporting_service
 from app.services import customer_connection_types as customer_connection_types_service
 from app.services import subscriber as subscriber_service
@@ -47,8 +47,19 @@ from app.services.customer_regions import (
     customer_region_assignment_cte,
     list_regions,
 )
+from app.services.inclusive_date_range import (
+    InclusiveDateRange,
+    InclusiveDateRangeError,
+)
 from app.services.invoice_classification import REGIONAL_REPORT_INVOICE_STATUSES
-from app.services.service_address import address_parts
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+    SortDirection,
+)
+from app.services.report_trend_periods import report_trend_buckets
 from app.services.ui_contracts import ChartProjection, ChartSeries, Kpi, StateValue
 from app.timezone import APP_TIMEZONE
 
@@ -59,6 +70,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_REGIONAL_REPORT_DAYS = 366
+MAX_REVENUE_REPORT_DAYS = 366
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,9 +126,37 @@ class NetworkReportData:
 
 
 @dataclass(frozen=True, slots=True)
+class CollectionsTrendSeries:
+    labels: tuple[str, ...]
+    values: tuple[float, ...]
+    observation_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodCollectionsSummary:
+    total: Decimal
+    trend: CollectionsTrendSeries
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodPaymentQuery:
+    window: InclusiveDateRange
+    status: PaymentStatus | None = None
+    limit: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RevenueReportQuery:
+    date_from: date | None = None
+    date_to: date | None = None
+    days: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RevenueReportData:
-    total_revenue: Decimal
-    revenue_growth: float | None
+    date_from: date
+    date_to: date
+    total_collections: Decimal
     recurring_revenue: Decimal
     outstanding_amount: Decimal
     outstanding_count: int
@@ -253,6 +293,93 @@ class CustomerReportUsage:
     includes_estimate: bool
 
 
+@dataclass(frozen=True, slots=True)
+class CustomerReportPageQuery:
+    cohort: CustomerReportOverviewQuery
+    page: int = 1
+    per_page: int = 50
+    search: str = ""
+    sort_by: str = "created_at"
+    sort_dir: SortDirection = "desc"
+
+    def __post_init__(self) -> None:
+        if self.page < 1 or not 10 <= self.per_page <= 200:
+            raise ValueError("Invalid customer report page")
+        if len(self.search) > 120:
+            raise ValueError("Customer report search is too long")
+
+
+CUSTOMER_REPORT_LIST = ListDefinition(
+    key="customer_report_customers",
+    fields=(
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("date_from", "From", filterable=True),
+        ListFieldDefinition("date_to", "To", filterable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("show_customers", "Show customers", filterable=True),
+    ),
+    default_sort="created_at",
+    default_per_page=50,
+    per_page_options=tuple(range(10, 201)),
+)
+
+
+def customer_report_list_query(query: CustomerReportPageQuery) -> ListQuery:
+    return CUSTOMER_REPORT_LIST.build_query(
+        search=query.search,
+        filters={
+            "date_from": query.cohort.date_from.isoformat()
+            if query.cohort.date_from
+            else None,
+            "date_to": query.cohort.date_to.isoformat()
+            if query.cohort.date_to
+            else None,
+            "status": query.cohort.status.value if query.cohort.status else None,
+            "show_customers": "true",
+        },
+        page=query.page,
+        per_page=query.per_page,
+        sort_by=query.sort_by,
+        sort_dir=query.sort_dir,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerReportCustomerRow:
+    name: str
+    detail_url: str
+    status: AccountStatus | None
+    period_usage_gb: float
+    period_avg_mbps: float
+    period_usage_source: usage_summary_service.PeriodUsageSource
+    email: str | None
+    created_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerReportPage:
+    customers: tuple[CustomerReportCustomerRow, ...]
+    list_query: ListQuery
+    meta: PageMeta
+    usage_date_from: str
+    usage_date_to: str
+    total: int
+    page: int
+    per_page: int
+    has_previous: bool
+    has_next: bool
+    search: str
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerReportUsageDetails:
+    total_usage_gb: float
+    usage_has_data: bool
+    usage_includes_estimate: bool
+    usage_date_from: str
+    usage_date_to: str
+
+
 def get_customer_report_overview(
     db: Session, *, query: CustomerReportOverviewQuery
 ) -> CustomerReportOverview:
@@ -273,14 +400,17 @@ def get_customer_report_overview(
             label="Total Customers",
             value=StateValue.present(cohort_total),
             cohort_url=_customers_report_cohort_url(
-                date_from=date_from, date_to=date_to
+                date_from=date_from, date_to=date_to, show_customers=True
             ),
         ),
         "new_this_month": Kpi(
             label="New This Month",
             value=StateValue.present(new_this_month),
             cohort_url=_customers_report_cohort_url(
-                status=status, date_from=month_start_iso, date_to=date_to
+                status=status,
+                date_from=month_start_iso,
+                date_to=date_to,
+                show_customers=True,
             ),
             tone=StatusTone.positive,
         ),
@@ -293,6 +423,7 @@ def get_customer_report_overview(
                 status=AccountStatus.active.value,
                 date_from=date_from,
                 date_to=date_to,
+                show_customers=True,
             ),
             tone=StatusTone.info,
         ),
@@ -305,6 +436,7 @@ def get_customer_report_overview(
                 status=AccountStatus.suspended.value,
                 date_from=date_from,
                 date_to=date_to,
+                show_customers=True,
             ),
             tone=StatusTone.warning,
         ),
@@ -326,33 +458,18 @@ class RegionalSubscriberReportRow(TypedDict):
     tickets: int
 
 
-class SubscriberReportData(TypedDict):
-    subscriber_kpis: dict[str, Kpi]
+@dataclass(frozen=True, slots=True)
+class CustomerReportDetails:
     total_subscribers: int
-    subscriber_growth: float | None
-    new_this_month: int
-    active_subscribers: int
-    suspended_subscribers: int
-    active_rate: float
     status_breakdown: dict[str, int]
-    recent_subscribers: list[RecentSubscriberReportRow]
-    customers: list[Subscriber]
-    page: int
-    per_page: int
-    has_previous: bool
-    has_next: bool
+    recent_subscribers: tuple[RecentSubscriberReportRow, ...]
     date_from: str
     date_to: str
-    usage_date_from: str
-    usage_date_to: str
-    total_usage_gb: float
-    usage_has_data: bool
-    usage_includes_estimate: bool
     status_filter: str
-    status_options: list[str]
     growth_data: CustomerGrowthSeries
+    growth_chart: ChartProjection
     plan_distribution: dict[str, int]
-    regional_breakdown: list[RegionalSubscriberReportRow]
+    regional_breakdown: tuple[RegionalSubscriberReportRow, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,6 +498,8 @@ class TechnicianReportData(TypedDict):
     recent_completions: list[InstallAppointment]
     date_from: str
     date_to: str
+    trend_chart: ChartProjection
+    trend_range: str
 
 
 def _customers_report_cohort_url(
@@ -388,14 +507,24 @@ def _customers_report_cohort_url(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    show_customers: bool = False,
 ) -> str:
     """Drill-down to the customer report narrowed to exactly the cohort a KPI
     counts. Mirrors the ledger idiom: a status tile sets ``status`` while the
     surrounding date filters travel with the link, so a headline and the list
     it links to can never diverge (KPI-parity)."""
-    params = {"status": status, "date_from": date_from, "date_to": date_to}
+    params = {
+        "status": status,
+        "date_from": date_from,
+        "date_to": date_to,
+        "show_customers": "true" if show_customers else None,
+    }
     query = urlencode({key: value for key, value in params.items() if value})
-    return "/admin/reports/customers" + (f"?{query}" if query else "")
+    return (
+        "/admin/reports/customers"
+        + (f"?{query}" if query else "")
+        + ("#matching-customers" if show_customers else "")
+    )
 
 
 def _ensure_aware_datetime(value: datetime | None) -> datetime | None:
@@ -820,6 +949,160 @@ def _regional_report_window(
         end,
         start.date().isoformat(),
         (end - timedelta(days=1)).date().isoformat(),
+    )
+
+
+def regional_collections_trend(
+    db: Session,
+    *,
+    query: RegionalReportQuery,
+    view: str,
+    currency: str | None,
+) -> ChartProjection:
+    """Successful collections using the same region allocation as report totals."""
+    if currency is None:
+        return ChartProjection.empty("No regional collections are available.")
+    start, end, _, _ = _regional_report_window(
+        date_from=query.date_from.isoformat() if query.date_from else None,
+        date_to=query.date_to.isoformat() if query.date_to else None,
+    )
+    active_ids = tuple(region.id for region in list_regions(db, include_inactive=False))
+    assignments = customer_region_assignment_cte().prefix_with("MATERIALIZED")
+    if view == "pop-sites":
+        active_region_nas = (
+            select(
+                customer_region_nas_devices.c.nas_device_id,
+                CustomerRegion.id.label("region_id"),
+            )
+            .select_from(customer_region_nas_devices)
+            .join(
+                CustomerRegion,
+                CustomerRegion.id == customer_region_nas_devices.c.region_id,
+            )
+            .where(CustomerRegion.is_active.is_(True))
+            .cte("trend_active_region_nas")
+        )
+        sites = (
+            select(
+                NasDevice.id.label("nas_id"),
+                active_region_nas.c.region_id.label("region_id"),
+            )
+            .select_from(PopSite)
+            .outerjoin(NasDevice, NasDevice.pop_site_id == PopSite.id)
+            .outerjoin(
+                active_region_nas,
+                active_region_nas.c.nas_device_id == NasDevice.id,
+            )
+            .cte("trend_pop_sites")
+        )
+        memberships = (
+            select(
+                Subscription.subscriber_id.label("subscriber_id"),
+                sites.c.region_id.label("region_id"),
+            )
+            .select_from(Subscription)
+            .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
+            .join(sites, sites.c.nas_id == Subscription.provisioning_nas_device_id)
+            .join(
+                assignments,
+                and_(
+                    assignments.c.subscriber_id == Subscription.subscriber_id,
+                    or_(
+                        assignments.c.region_id == sites.c.region_id,
+                        and_(
+                            assignments.c.region_id.is_(None),
+                            sites.c.region_id.is_(None),
+                        ),
+                    ),
+                ),
+            )
+            .where(subscriber_service.visible_subscriber_clause())
+            .distinct()
+            .cte("trend_pop_region_memberships")
+        )
+        weighted = select(
+            memberships.c.subscriber_id,
+            memberships.c.region_id,
+            func.count()
+            .over(partition_by=memberships.c.subscriber_id)
+            .label("region_count"),
+        ).cte("trend_weighted_pop_memberships")
+        statement = select(
+            func.date(Payment.paid_at),
+            func.sum(
+                (Payment.amount - func.coalesce(Payment.refunded_amount, 0))
+                / weighted.c.region_count
+            ),
+            func.count(Payment.id),
+        ).join(weighted, Payment.account_id == weighted.c.subscriber_id)
+        region_column = weighted.c.region_id
+    elif view == "regions":
+        statement = (
+            select(
+                func.date(Payment.paid_at),
+                func.sum(
+                    (Payment.amount - func.coalesce(Payment.refunded_amount, 0))
+                    / func.coalesce(assignments.c.region_count, 1)
+                ),
+                func.count(Payment.id),
+            )
+            .outerjoin(Subscriber, Subscriber.id == Payment.account_id)
+            .outerjoin(
+                assignments,
+                and_(
+                    assignments.c.subscriber_id == Payment.account_id,
+                    assignments.c.assignment_rank == 1,
+                ),
+            )
+            .where(
+                or_(
+                    Subscriber.id.is_(None),
+                    subscriber_service.visible_subscriber_clause(),
+                )
+            )
+        )
+        region_column = assignments.c.region_id
+    else:
+        raise ValueError("Unsupported regional report view")
+    region_filter = (
+        region_column == query.region_id
+        if query.region_id is not None
+        else or_(region_column.in_(active_ids), region_column.is_(None))
+    )
+    day_expression = func.date(Payment.paid_at)
+    daily = {
+        date.fromisoformat(str(day)): (float(amount or 0), int(count or 0))
+        for day, amount, count in db.execute(
+            statement.where(
+                Payment.is_active.is_(True),
+                Payment.status == PaymentStatus.succeeded,
+                Payment.currency == currency,
+                Payment.paid_at >= start,
+                Payment.paid_at < end,
+                region_filter,
+            ).group_by(day_expression)
+        )
+    }
+    buckets = report_trend_buckets(
+        date_from=start.date(), date_to=(end - timedelta(days=1)).date()
+    )
+    values = tuple(
+        round(
+            sum(
+                amount
+                for day, (amount, _) in daily.items()
+                if bucket.start_at.date() <= day < bucket.end_before.date()
+            ),
+            2,
+        )
+        for bucket in buckets
+    )
+    if not sum(count for _, count in daily.values()):
+        return ChartProjection.empty("No regional collections are in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(ChartSeries(label=f"Collections ({currency})", values=values),),
+        as_of=datetime.now(UTC),
     )
 
 
@@ -1545,16 +1828,120 @@ def build_regional_report_csv(data: RegionalReportData) -> str:
     return output.getvalue()
 
 
-def get_revenue_report_data(db: Session) -> RevenueReportData:
-    """Compose the revenue report from the billing reporting read owners.
+def get_period_collections_summary(
+    db: Session, *, window: InclusiveDateRange
+) -> PeriodCollectionsSummary:
+    """Read successful payment observations for the selected report window."""
+    if window.start_date is None or window.end_date is None:
+        raise ValueError("A collections report requires both dates")
+    day_expression = func.date(Payment.paid_at)
+    daily = {
+        date.fromisoformat(str(day)): (amount or Decimal("0"), int(count or 0))
+        for day, amount, count in db.execute(
+            select(
+                day_expression,
+                func.coalesce(func.sum(Payment.amount), 0),
+                func.count(Payment.id),
+            )
+            .where(
+                Payment.is_active.is_(True),
+                Payment.status == PaymentStatus.succeeded,
+                Payment.paid_at >= window.start_at,
+                Payment.paid_at < window.end_before,
+            )
+            .group_by(day_expression)
+        )
+    }
+    buckets = report_trend_buckets(date_from=window.start_date, date_to=window.end_date)
+    values = tuple(
+        float(
+            sum(
+                (
+                    amount
+                    for day, (amount, _) in daily.items()
+                    if bucket.start_at.date() <= day < bucket.end_before.date()
+                ),
+                Decimal("0"),
+            )
+        )
+        for bucket in buckets
+    )
+    return PeriodCollectionsSummary(
+        total=sum((amount for amount, _ in daily.values()), Decimal("0")),
+        trend=CollectionsTrendSeries(
+            labels=tuple(bucket.label for bucket in buckets),
+            values=values,
+            observation_count=sum(count for _, count in daily.values()),
+        ),
+    )
 
-    All figures (payments-basis revenue, outstanding receivables, total
-    invoiced, recurring revenue, monthly series) are owned by
-    app.services.billing.reporting; this function assembles and presents.
+
+def list_period_payments(
+    db: Session, *, query: PeriodPaymentQuery
+) -> tuple[Payment, ...]:
+    """Read display/export payment rows from one bounded report window."""
+    if query.window.start_at is None or query.window.end_before is None:
+        raise ValueError("A payment report requires both dates")
+    stmt = (
+        select(Payment)
+        .options(
+            joinedload(Payment.account),
+            joinedload(Payment.payment_method),
+            joinedload(Payment.provider),
+        )
+        .where(
+            Payment.is_active.is_(True),
+            Payment.paid_at >= query.window.start_at,
+            Payment.paid_at < query.window.end_before,
+        )
+        .order_by(Payment.paid_at.desc(), Payment.id.asc())
+    )
+    if query.status is not None:
+        stmt = stmt.where(Payment.status == query.status)
+    if query.limit is not None:
+        stmt = stmt.limit(query.limit)
+    return tuple(db.scalars(stmt).all())
+
+
+def _revenue_report_window(query: RevenueReportQuery) -> InclusiveDateRange:
+    today = datetime.now(UTC).date()
+    if query.days is not None:
+        if query.date_from is not None or query.date_to is not None:
+            raise ValueError("Choose a custom date range or a preset period")
+        if query.days < 1 or query.days > MAX_REVENUE_REPORT_DAYS:
+            raise ValueError("Revenue report periods are limited to 366 days")
+        start_date, end_date = today - timedelta(days=query.days - 1), today
+    elif query.date_from is None and query.date_to is None:
+        start_date, end_date = today - timedelta(days=29), today
+    elif query.date_from is None or query.date_to is None:
+        raise ValueError("Select both revenue report dates")
+    else:
+        start_date, end_date = query.date_from, query.date_to
+    if end_date == date.max:
+        raise ValueError("Revenue report end date must be before 9999-12-31")
+    try:
+        window = InclusiveDateRange.from_dates(start_date=start_date, end_date=end_date)
+    except InclusiveDateRangeError as exc:
+        raise ValueError("Start date must be on or before end date") from exc
+    if (end_date - start_date).days + 1 > MAX_REVENUE_REPORT_DAYS:
+        raise ValueError("Revenue report periods are limited to 366 days")
+    return window
+
+
+def get_revenue_report_data(
+    db: Session, *, query: RevenueReportQuery
+) -> RevenueReportData:
+    """Compose selected-period collections and current billing snapshots.
+
+    The billing owner supplies lifetime/current financial figures; this read
+    projection groups successful payment observations by selected calendar date.
     """
     from app.services.billing import reporting as billing_reporting
 
-    revenue = billing_reporting.get_payments_revenue_summary(db=db)
+    window = _revenue_report_window(query)
+    assert window.start_date is not None and window.end_date is not None
+    collections = get_period_collections_summary(db=db, window=window)
+    lifetime_collections = billing_reporting.get_payments_revenue_summary(db=db)
     outstanding = billing_reporting.get_outstanding_receivables(db=db)
     total_invoiced = billing_reporting.get_total_invoiced(db=db)
     try:
@@ -1563,42 +1950,39 @@ def get_revenue_report_data(db: Session) -> RevenueReportData:
         logger.debug("Failed to compute recurring revenue", exc_info=True)
         recurring_revenue = Decimal("0")
 
-    recent_payments = billing_service.payments.list(
+    recent_payments = list_period_payments(
         db=db,
-        account_id=None,
-        invoice_id=None,
-        status=PaymentStatus.succeeded.value,
-        is_active=None,
-        order_by="paid_at",
-        order_dir="desc",
-        limit=10,
-        offset=0,
+        query=PeriodPaymentQuery(
+            window=window, status=PaymentStatus.succeeded, limit=10
+        ),
     )
     collection_rate = (
-        (float(revenue.total) / float(total_invoiced) * 100) if total_invoiced else 0
+        (float(lifetime_collections.total) / float(total_invoiced) * 100)
+        if total_invoiced
+        else 0
     )
-    revenue_growth = _percent_change(revenue.current_month, revenue.previous_month)
-    if revenue_growth is None and revenue.current_month:
-        revenue_growth = 0.0
     revenue_chart = (
         ChartProjection.present(
-            labels=revenue.monthly.labels,
-            series=(ChartSeries(label="Collections", values=revenue.monthly.values),),
+            labels=collections.trend.labels,
+            series=(
+                ChartSeries(label="Collections (NGN)", values=collections.trend.values),
+            ),
             as_of=datetime.now(UTC),
         )
-        if revenue.monthly.observation_count
+        if collections.trend.observation_count
         else ChartProjection.empty(
-            "No successful collections were recorded in the last six months."
+            "No successful collections were recorded in this period."
         )
     )
     return RevenueReportData(
-        total_revenue=revenue.total,
-        revenue_growth=revenue_growth,
+        date_from=window.start_date,
+        date_to=window.end_date,
+        total_collections=collections.total,
         recurring_revenue=recurring_revenue,
         outstanding_amount=outstanding.amount,
         outstanding_count=outstanding.count,
         collection_rate=collection_rate,
-        recent_payments=tuple(recent_payments),
+        recent_payments=recent_payments,
         revenue_chart=revenue_chart,
     )
 
@@ -1609,21 +1993,12 @@ def _subscriber_growth_percent(db: Session) -> float | None:
     return _percent_change(current_new, previous_new)
 
 
-def build_revenue_export_csv(db: Session, days: int | None = None) -> str:
-    payments = billing_service.payments.list(
+def build_revenue_export_csv(db: Session, *, query: RevenueReportQuery) -> str:
+    window = _revenue_report_window(query)
+    payments = list_period_payments(
         db=db,
-        account_id=None,
-        invoice_id=None,
-        status=None,
-        is_active=None,
-        order_by="paid_at",
-        order_dir="desc",
-        limit=5000,
-        offset=0,
+        query=PeriodPaymentQuery(window=window, status=PaymentStatus.succeeded),
     )
-    if days:
-        cutoff = datetime.now(UTC) - timedelta(days=days)
-        payments = [p for p in payments if p.paid_at and p.paid_at >= cutoff]
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -1663,142 +2038,242 @@ def build_revenue_export_csv(db: Session, days: int | None = None) -> str:
     return content
 
 
-def get_subscribers_report_data(
-    db: Session,
-    *,
-    date_from: str | None = None,
-    date_to: str | None = None,
-    status: str | None = None,
-    page: int = 1,
-    per_page: int = 50,
-) -> SubscriberReportData:
-    all_subscribers = _load_report_subscribers(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-        status=status,
+def _customer_report_scope(
+    query: CustomerReportOverviewQuery,
+) -> tuple[ColumnElement[bool], ...]:
+    start, end, _, _ = _date_range_values(
+        date_from=query.date_from.isoformat() if query.date_from else None,
+        date_to=query.date_to.isoformat() if query.date_to else None,
     )
-    usage_start, usage_end, usage_date_from, usage_date_to = (
-        _customer_report_usage_window(date_from=date_from, date_to=date_to)
-    )
-    usage = _attach_period_usage_to_subscribers(
-        db,
-        all_subscribers,
-        start=usage_start,
-        end=usage_end,
-    )
-    total_subscribers = len(all_subscribers)
+    filters: list[ColumnElement[bool]] = [
+        subscriber_service.visible_subscriber_clause()
+    ]
+    if start is not None:
+        filters.append(Subscriber.created_at >= start)
+    if end is not None:
+        filters.append(Subscriber.created_at < end)
+    if query.status is not None:
+        filters.append(Subscriber.status == query.status)
+    return tuple(filters)
+
+
+def get_customer_report_details(
+    db: Session, *, query: CustomerReportOverviewQuery
+) -> CustomerReportDetails:
+    """Bounded report summary; never load the whole customer cohort as rows."""
+    scope = _customer_report_scope(query)
     status_breakdown: dict[str, int] = {}
-    active_count = 0
-    suspended_count = 0
-    for sub in all_subscribers:
-        derived_status = _derive_subscriber_status(sub)
-        status_name = derived_status.value if derived_status else "unknown"
-        status_breakdown[status_name] = status_breakdown.get(status_name, 0) + 1
-        if derived_status == AccountStatus.active:
-            active_count += 1
-        elif derived_status == AccountStatus.suspended:
-            suspended_count += 1
-    active_rate = (
-        (active_count / total_subscribers * 100) if total_subscribers > 0 else 0
-    )
-    recent_subscribers = [
+    total = 0
+    for persisted_status, is_active, count in db.execute(
+        select(Subscriber.status, Subscriber.is_active, func.count(Subscriber.id))
+        .where(*scope)
+        .group_by(Subscriber.status, Subscriber.is_active)
+    ).all():
+        key = (
+            persisted_status.value
+            if persisted_status is not None
+            else (AccountStatus.active if is_active else AccountStatus.canceled).value
+        )
+        status_breakdown[key] = status_breakdown.get(key, 0) + int(count)
+        total += int(count)
+    recent = tuple(
         RecentSubscriberReportRow(
             name=sub.name,
             created_at=sub.created_at,
             derived_status=_derive_subscriber_status(sub),
         )
-        for sub in sorted(
-            all_subscribers,
-            key=lambda x: (
-                subscriber_service.get_effective_created_at(x)
-                or datetime.min.replace(tzinfo=UTC)
-            ),
-            reverse=True,
-        )[:10]
-    ]
-    overview = get_customer_report_overview(
+        for sub in db.scalars(
+            select(Subscriber)
+            .where(*scope)
+            .order_by(Subscriber.created_at.desc(), Subscriber.id.desc())
+            .limit(10)
+        ).all()
+    )
+    start, end, date_from, date_to = _date_range_values(
+        date_from=query.date_from.isoformat() if query.date_from else None,
+        date_to=query.date_to.isoformat() if query.date_to else None,
+    )
+    segments = crm_reporting_service.subscriber_segment_facts(
         db,
-        query=CustomerReportOverviewQuery(
-            date_from=date.fromisoformat(date_from) if date_from else None,
-            date_to=date.fromisoformat(date_to) if date_to else None,
-            status=(
-                AccountStatus(status)
-                if status in {item.value for item in AccountStatus}
-                else None
-            ),
+        query=crm_reporting_service.SubscriberSegmentQuery(
+            start_at=start, end_at=end, status=query.status
         ),
     )
-    subscriber_kpis = overview.subscriber_kpis
-    new_this_month = overview.new_this_month
-    subscriber_ids = [subscriber.id for subscriber in all_subscribers]
-    segment_facts = crm_reporting_service.subscriber_segment_facts(
-        db,
-        subscriber_ids=tuple(subscriber_ids),
-    )
-    plan_distribution = dict(segment_facts.plan_distribution)
-    region_counts: dict[str, int] = {}
-    for subscriber in all_subscribers:
-        region = address_parts(subscriber).region or "Unspecified"
-        region_counts[region] = region_counts.get(region, 0) + 1
-    ticket_region_counts = dict(segment_facts.ticket_counts_by_region)
-    regional_breakdown: list[RegionalSubscriberReportRow] = [
+    ticket_counts = dict(segments.ticket_counts_by_region)
+    regions: tuple[RegionalSubscriberReportRow, ...] = tuple(
         {
             "region": region,
             "subscribers": count,
-            "tickets": ticket_region_counts.get(region, 0),
+            "tickets": ticket_counts.get(region, 0),
         }
-        for region, count in sorted(
-            region_counts.items(), key=lambda item: item[1], reverse=True
-        )
-    ]
-    growth_start, growth_end, _, _ = _date_range_values(
-        date_from=date_from, date_to=date_to
+        for region, count in segments.customer_counts_by_region
     )
-    growth_series = subscriber_growth.customer_report_growth_series(
+    growth = subscriber_growth.customer_report_growth_series(
         db,
         query=subscriber_growth.CustomerGrowthQuery(
-            start_at=growth_start,
-            end_at=growth_end,
-            status=(
-                AccountStatus(status)
-                if status in {item.value for item in AccountStatus}
-                else None
-            ),
+            start_at=start, end_at=end, status=query.status
         ),
     )
-    return {
-        "subscriber_kpis": subscriber_kpis,
-        "total_subscribers": total_subscribers,
-        "subscriber_growth": overview.subscriber_growth,
-        "new_this_month": new_this_month,
-        "active_subscribers": active_count,
-        "suspended_subscribers": suspended_count,
-        "active_rate": active_rate,
-        "status_breakdown": status_breakdown,
-        "recent_subscribers": recent_subscribers,
-        "customers": all_subscribers[(page - 1) * per_page : page * per_page],
-        "page": page,
-        "per_page": per_page,
-        "has_previous": page > 1,
-        "has_next": page * per_page < total_subscribers,
-        "date_from": date_from or "",
-        "date_to": date_to or "",
-        "usage_date_from": usage_date_from,
-        "usage_date_to": usage_date_to,
-        "total_usage_gb": usage.total_gb,
-        "usage_has_data": usage.has_data,
-        "usage_includes_estimate": usage.includes_estimate,
-        "status_filter": status or "",
-        "status_options": [item.value for item in AccountStatus],
-        "growth_data": {
-            "labels": list(growth_series.labels),
-            "total": list(growth_series.total),
-            "new": list(growth_series.new),
+    current_scope = f" currently {query.status.value}" if query.status else ""
+    growth_chart = (
+        ChartProjection.present(
+            labels=growth.labels,
+            series=(
+                ChartSeries(
+                    label=f"Visible customers{current_scope}",
+                    values=growth.total,
+                ),
+                ChartSeries(
+                    label=f"New sign-ups{current_scope}",
+                    values=growth.new,
+                ),
+            ),
+            as_of=datetime.now(UTC),
+        )
+        if growth.labels and (any(growth.total) or any(growth.new))
+        else ChartProjection.empty("No customer history is available for this scope.")
+    )
+    return CustomerReportDetails(
+        total_subscribers=total,
+        status_breakdown=status_breakdown,
+        recent_subscribers=recent,
+        date_from=date_from,
+        date_to=date_to,
+        status_filter=query.status.value if query.status else "",
+        growth_data={
+            "labels": list(growth.labels),
+            "total": list(growth.total),
+            "new": list(growth.new),
         },
-        "plan_distribution": plan_distribution,
-        "regional_breakdown": regional_breakdown,
-    }
+        growth_chart=growth_chart,
+        plan_distribution=dict(segments.plan_distribution),
+        regional_breakdown=regions,
+    )
+
+
+def get_customer_report_page(
+    db: Session, *, query: CustomerReportPageQuery
+) -> CustomerReportPage:
+    """Search and page in SQL, then calculate usage for only visible rows."""
+    list_query = customer_report_list_query(query)
+    filters = list(_customer_report_scope(query.cohort))
+    search = list_query.search or ""
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        filters.append(
+            or_(
+                Subscriber.email.ilike(pattern, escape="\\"),
+                Subscriber.first_name.ilike(pattern, escape="\\"),
+                Subscriber.last_name.ilike(pattern, escape="\\"),
+                (
+                    func.coalesce(Subscriber.first_name, "")
+                    + " "
+                    + func.coalesce(Subscriber.last_name, "")
+                ).ilike(pattern, escape="\\"),
+                Subscriber.company_name.ilike(pattern, escape="\\"),
+                Subscriber.display_name.ilike(pattern, escape="\\"),
+                Subscriber.account_number.ilike(pattern, escape="\\"),
+                Subscriber.subscriber_number.ilike(pattern, escape="\\"),
+            )
+        )
+    total = int(db.scalar(select(func.count(Subscriber.id)).where(*filters)) or 0)
+    meta = PageMeta.from_query(list_query, total)
+    list_query = list_query.with_page(meta.page)
+    created_order = (
+        Subscriber.created_at.desc()
+        if list_query.sort_dir == "desc"
+        else Subscriber.created_at.asc()
+    )
+    id_order = (
+        Subscriber.id.desc() if list_query.sort_dir == "desc" else Subscriber.id.asc()
+    )
+    subscribers = list(
+        db.scalars(
+            select(Subscriber)
+            .where(*filters)
+            .order_by(created_order, id_order)
+            .limit(list_query.per_page)
+            .offset(list_query.offset)
+        ).all()
+    )
+    usage_start, usage_end, usage_date_from, usage_date_to = (
+        _customer_report_usage_window(
+            date_from=query.cohort.date_from.isoformat()
+            if query.cohort.date_from
+            else None,
+            date_to=query.cohort.date_to.isoformat() if query.cohort.date_to else None,
+        )
+    )
+    _attach_period_usage_to_subscribers(
+        db, subscribers, start=usage_start, end=usage_end
+    )
+    customers = tuple(
+        CustomerReportCustomerRow(
+            name=sub.name,
+            detail_url=f"/admin/customers/person/{sub.id}",
+            status=sub.status,
+            period_usage_gb=getattr(sub, "period_usage_gb", 0.0),
+            period_avg_mbps=getattr(sub, "period_avg_mbps", 0.0),
+            period_usage_source=getattr(
+                sub,
+                "period_usage_source",
+                usage_summary_service.PeriodUsageSource.unavailable,
+            ),
+            email=sub.email,
+            created_at=sub.created_at,
+        )
+        for sub in subscribers
+    )
+    return CustomerReportPage(
+        customers=customers,
+        list_query=list_query,
+        meta=meta,
+        usage_date_from=usage_date_from,
+        usage_date_to=usage_date_to,
+        total=total,
+        page=meta.page,
+        per_page=meta.per_page,
+        has_previous=meta.has_previous,
+        has_next=meta.has_next,
+        search=search,
+    )
+
+
+def get_customer_report_period_usage(
+    db: Session, *, query: CustomerReportOverviewQuery
+) -> CustomerReportUsageDetails:
+    """Calculate the exact whole-cohort usage only when the operator requests it."""
+    usage_start, usage_end, shown_start, shown_end = _customer_report_usage_window(
+        date_from=query.date_from.isoformat() if query.date_from else None,
+        date_to=query.date_to.isoformat() if query.date_to else None,
+    )
+    subscriber_ids = tuple(
+        db.scalars(select(Subscriber.id).where(*_customer_report_scope(query))).all()
+    )
+    rows = usage_summary_service.period_usage_by_subscriber(
+        db,
+        query=usage_summary_service.PeriodUsageQuery(
+            subscriber_ids=subscriber_ids, start=usage_start, end=usage_end
+        ),
+    )
+    return CustomerReportUsageDetails(
+        total_usage_gb=round(sum(row.usage_bytes for row in rows) / (1024**3), 2),
+        usage_has_data=any(
+            row.source != usage_summary_service.PeriodUsageSource.unavailable
+            for row in rows
+        ),
+        usage_includes_estimate=any(
+            row.source
+            in {
+                usage_summary_service.PeriodUsageSource.bandwidth_estimate,
+                usage_summary_service.PeriodUsageSource.mixed,
+            }
+            for row in rows
+        ),
+        usage_date_from=shown_start,
+        usage_date_to=shown_end,
+    )
 
 
 def build_subscribers_export_csv(
@@ -1897,6 +2372,18 @@ def _churn_filter_url(
 ) -> str:
     if not date_from and not date_to and not period:
         return _customers_report_cohort_url(status=status)
+    return _churn_overview_url(
+        status=status, period=period, date_from=date_from, date_to=date_to
+    )
+
+
+def _churn_overview_url(
+    *,
+    status: str | None,
+    period: str | None,
+    date_from: str | None,
+    date_to: str | None,
+) -> str:
     params = urlencode(
         {
             key: value
@@ -1909,7 +2396,7 @@ def _churn_filter_url(
             if value
         }
     )
-    return f"/admin/reports/churn?{params}#churn-summary"
+    return f"/admin/reports/churn{f'?{params}' if params else ''}#churn-summary"
 
 
 def get_churn_report_data(
@@ -1981,7 +2468,12 @@ def get_churn_report_data(
             # A rate is an aggregate over the full population, not the
             # cancelled numerator alone. Drill back to the overview that shows
             # the identical aggregate rather than a mismatched entity list.
-            cohort_url="/admin/reports/churn#churn-summary",
+            cohort_url=_churn_overview_url(
+                status=status_filter,
+                period=period_filter,
+                date_from=date_from,
+                date_to=date_to,
+            ),
             tone=churn_tone,
         ),
         "cancelled": Kpi(
@@ -2009,7 +2501,12 @@ def get_churn_report_data(
         "retention_rate": Kpi(
             label="Retention Rate",
             value=StateValue.present(f"{retention_rate:.1f}%"),
-            cohort_url="/admin/reports/churn#churn-summary",
+            cohort_url=_churn_overview_url(
+                status=status_filter,
+                period=period_filter,
+                date_from=date_from,
+                date_to=date_to,
+            ),
             tone=StatusTone.positive,
         ),
     }
@@ -2041,7 +2538,6 @@ def get_churn_report_data(
             status=status_filter,
             date_from=date_from,
             date_to=date_to,
-            population_total=total_subscribers,
         )
     else:
         monthly_churn = subscriber_growth.monthly_churn_series(db=db)
@@ -2063,7 +2559,10 @@ def get_churn_report_data(
         ChartProjection.present(
             labels=monthly_churn.labels,
             series=(
-                ChartSeries(label="Churn rate", values=monthly_churn.rates),
+                ChartSeries(
+                    label="Churn rate (% of opening customers)",
+                    values=monthly_churn.rates,
+                ),
                 ChartSeries(label=chart_event_label, values=monthly_churn.counts),
             ),
             as_of=datetime.now(UTC),
@@ -2249,6 +2748,12 @@ def get_technician_report_data(
         end_at=end_at,
         limit=10,
     )
+    trend_chart = provisioning_managers.technician_completion_trend(
+        db,
+        query=provisioning_managers.TechnicianTrendQuery(
+            start_at=start_at, end_before=end_at
+        ),
+    )
 
     return {
         "total_technicians": stats["total_technicians"],
@@ -2260,6 +2765,10 @@ def get_technician_report_data(
         "recent_completions": recent_completions,
         "date_from": date_from or "",
         "date_to": date_to or "",
+        "trend_chart": trend_chart,
+        "trend_range": (
+            f"{date_from} – {date_to}" if date_from and date_to else "Available history"
+        ),
     }
 
 

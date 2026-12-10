@@ -352,11 +352,15 @@ DOMAIN = DomainSOT(
         SOTService(
             name="support.ticket_lifecycle",
             module="app.services.support",
-            implementation_modules=("app.services.support_outage_resolution",),
+            implementation_modules=(
+                "app.services.support_outage_resolution",
+                "app.services.ticket_resolution_notes",
+            ),
             owns=(
                 "protected staff resolution request preview",
                 "ticket completion-basis confirmation gating",
                 "ticket immutable resolution requests and basis",
+                "ticket immutable resolution notes and closure cycles",
                 "ticket lifecycle mutations",
                 "ticket creation and identity",
                 "admin-created ticket customer email acknowledgement",
@@ -379,6 +383,7 @@ DOMAIN = DomainSOT(
                 "network.outage_completion_evidence",
                 "operations.work_order_commands",
                 "support.ticket_configuration",
+                "control.settings_spec",
                 "support.ticket_vocabulary",
                 "support.ticket_assignment_evaluation",
                 "network.infrastructure_ticket_selection",
@@ -442,6 +447,16 @@ DOMAIN = DomainSOT(
                                 "customer identity evidence",
                                 "assignment policy proposal",
                                 *(
+                                    ("resolution notes policy",)
+                                    if name
+                                    in {
+                                        "ticket lifecycle mutations",
+                                        "guarded ticket status transitions",
+                                        "ticket immutable resolution notes and closure cycles",
+                                    }
+                                    else ()
+                                ),
+                                *(
                                     ("infrastructure category policy",)
                                     if name == "ticket creation and identity"
                                     else ()
@@ -460,6 +475,7 @@ DOMAIN = DomainSOT(
                             canonical_writer="support.ticket_lifecycle",
                         )
                         for name in (
+                            "ticket immutable resolution notes and closure cycles",
                             "ticket lifecycle mutations",
                             "ticket creation and identity",
                             "support ticket human-readable number allocation",
@@ -517,6 +533,12 @@ DOMAIN = DomainSOT(
                 ),
                 authoritative_inputs=(
                     AuthorityInput(
+                        name="resolution notes policy",
+                        owner="control.settings_spec",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Registered workflow support_resolution_notes_max_length and support_resolution_notes_help_text settings; closure evidence itself is mandatory, not a deployment-specific status check.",
+                    ),
+                    AuthorityInput(
                         name="infrastructure category policy",
                         owner="network.infrastructure_ticket_selection",
                         kind=AuthorityKind.CONTROL_INPUT,
@@ -546,6 +568,7 @@ DOMAIN = DomainSOT(
                         kind=AuthorityKind.CONTROL_INPUT,
                         source=(
                             "typed TicketCreate, TicketUpdate, TicketMentionTarget, "
+                            "CloseTicketCommand and ResolutionNoteInput with canonical staff principal, "
                             "typed per-form TicketCommentCreate idempotency UUID, "
                             "AssignTicketServiceTeamFromAutomationCommand, "
                             "comment, merge, link, resolution, typed "
@@ -562,7 +585,7 @@ DOMAIN = DomainSOT(
                         owner="support.ticket_lifecycle",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source=(
-                            "Ticket, TicketAssignee, TicketComment, "
+                            "Ticket, TicketAssignee, TicketComment, TicketResolutionNote and current resolution cycle, "
                             "TicketCommentMention, TicketLink, TicketMerge, "
                             "relation-backed merged disposition, TicketAccessToken, and "
                             "transactional audit/event rows"
@@ -657,7 +680,7 @@ DOMAIN = DomainSOT(
                         "transaction-free session. Lifecycle helpers, SLA clocks, policy "
                         "evaluators, notifications, audit, and events are flush-only "
                         "participants. The unmatched-radio coordinator may request only the "
-                        "restricted silent-internal creation/observation participants; those "
+                        "restricted silent-internal creation/observation participants, including typed resolution observations that leave closure to staff; those "
                         "participants still allocate identity and stage audit/event evidence."
                         " Public comment invalidations register only after-commit callbacks; "
                         "the realtime transport never participates in or rejects the root "
@@ -694,6 +717,13 @@ DOMAIN = DomainSOT(
                 errors=ErrorContract(
                     domain_codes=(
                         "ticket_not_found",
+                        "resolution_notes_required",
+                        "resolution_notes_too_long",
+                        "resolution_notes_actor_required",
+                        "resolution_notes_conflict",
+                        "resolution_notes_stale",
+                        "resolution_notes_not_closing",
+                        "resolution_note_owner_required",
                         "comment_not_found",
                         "sla_event_not_found",
                         "lead_not_found",
@@ -725,6 +755,7 @@ DOMAIN = DomainSOT(
                         "invalid_grace_hours",
                         "resolution_forbidden",
                         "resolution_intent_required",
+                        "resolution_notes_too_short",
                         "ticket_inactive",
                         "invalid_command_scope",
                         "infrastructure_selection_required",
@@ -740,6 +771,7 @@ DOMAIN = DomainSOT(
                         "and CRM transport adapters"
                     ),
                     fail_closed_on=(
+                        "resolution notes shorter than 50 characters after trimming surrounding whitespace",
                         "invalid or stale lifecycle status",
                         "ambiguous customer identity",
                         "merged source",
@@ -805,6 +837,7 @@ DOMAIN = DomainSOT(
                 steward="support operations",
                 design_refs=(
                     "docs/designs/SUPPORT_COMPLETION_CONFIRMATION_GATE.md",
+                    "docs/runbooks/SUPPORT_TICKET_RESOLUTION_NOTES.md",
                     "docs/SOT_RELATIONSHIP_MAP.md",
                     "docs/designs/SUPPORT_TICKET_LIFECYCLE_SOT.md",
                     "docs/designs/SUPPORT_UX_POLISH_AUDIT.md",
@@ -812,6 +845,11 @@ DOMAIN = DomainSOT(
                     "mobile/README.md",
                 ),
                 test_refs=(
+                    "tests/test_ticket_resolution_notes.py",
+                    "tests/test_unmatched_radio_queue.py",
+                    "tests/test_radio_registration.py",
+                    "tests/integration/test_ticket_resolution_notes.py",
+                    "tests/architecture/test_ticket_resolution_notes_boundary.py",
                     "tests/test_support_resolution_owner_reads.py",
                     "tests/test_support_completion_gate.py",
                     "tests/test_failed_scope_replacement.py",

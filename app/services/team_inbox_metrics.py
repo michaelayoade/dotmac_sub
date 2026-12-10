@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from typing import cast as type_cast
 from uuid import UUID
@@ -41,6 +41,8 @@ from app.services import (
     team_inbox_assignment,
     team_inbox_reply_window,
 )
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 
 DEFAULT_PERFORMANCE_WINDOW_DAYS = 30
 MAX_PERFORMANCE_WINDOW_DAYS = 366
@@ -499,6 +501,53 @@ def _conversation_scope(
             InboxConversation.is_active.is_(True),
         )
     return statement.cte("inbox_metric_conversation_scope")
+
+
+def inbox_conversation_trend(
+    db: Session, *, query: InboxPerformanceQuery
+) -> ChartProjection:
+    """Count team conversation entries by their first active date."""
+    window = resolve_performance_window(query)
+    teams = _load_teams(
+        db,
+        include_inactive=query.include_inactive_teams,
+        service_team_id=query.service_team_id,
+        search=query.search,
+    )
+    if not teams:
+        return ChartProjection.empty("No teams are available in this period.")
+    buckets = report_trend_buckets(
+        date_from=window.start_at.date(),
+        date_to=(window.end_at - timedelta(microseconds=1)).date(),
+    )
+    scope = _conversation_scope(tuple(team.id for team in teams), window=window)
+    conversation_at = func.coalesce(
+        InboxConversation.first_message_at, InboxConversation.created_at
+    )
+    day_expression = func.date(conversation_at)
+    counts = {
+        date.fromisoformat(str(day)): int(count)
+        for day, count in db.execute(
+            select(day_expression, func.count())
+            .join(scope, scope.c.conversation_id == InboxConversation.id)
+            .group_by(day_expression)
+        )
+    }
+    values = tuple(
+        sum(
+            count
+            for day, count in counts.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in buckets
+    )
+    if not any(values):
+        return ChartProjection.empty("No conversations entered the selected teams.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(ChartSeries(label="Team conversation entries", values=values),),
+        as_of=window.observed_at,
+    )
 
 
 @dataclass(frozen=True, slots=True)

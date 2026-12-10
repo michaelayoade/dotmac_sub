@@ -1,7 +1,13 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, animation_styles %}
+{% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, animation_styles, report_date_filter, report_trend_card %}
 
 {% block title %}{{ title }} - Admin{% endblock %}
+
+{% block charts_js %}
+<script src="/static/js/vendor/echarts.min.js"></script>
+<script src="/static/js/echarts-charts.js"></script>
+<script src="/static/js/report-trends.js"></script>
+{% endblock %}
 
 {% block content %}
 {{ ambient_background("teal", "cyan") }}
@@ -16,27 +22,31 @@
         <a href="/admin/reports/sales/{{ report_kind }}/export?date_from={{ date_from }}&date_to={{ date_to }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">Export CSV</a>
     {% endcall %}
 
-    <form method="get" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <div><label for="date_from" class="block text-xs font-medium text-slate-500">From</label><input id="date_from" name="date_from" type="date" value="{{ date_from }}" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700"></div>
-        <div><label for="date_to" class="block text-xs font-medium text-slate-500">To</label><input id="date_to" name="date_to" type="date" value="{{ date_to }}" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700"></div>
-        <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white">Apply</button>
-        {% if date_from or date_to %}<a href="/admin/reports/sales/{{ report_kind }}" class="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">Clear</a>{% endif %}
-    </form>
+    {% call report_date_filter(
+        action="/admin/reports/sales/" ~ report_kind,
+        clear_url="/admin/reports/sales/" ~ report_kind,
+        date_from=date_from,
+        date_to=date_to,
+        id_prefix="sales-" ~ report_kind,
+        description="The default is the latest 30 days.",
+        range_label="Latest 30 days" if not date_from and not date_to else ""
+    ) %}{% endcall %}
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {% for metric in metrics %}
-        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <p class="text-sm font-medium text-slate-500 dark:text-slate-400">{{ metric.label }}</p>
-            <p class="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{{ metric.value }}</p>
-        </div>
+        {{ stats_card(metric.label, metric.value, color="teal", color2="cyan", href="#sales-agent-performance" if metric.label == "Agents" else "") }}
         {% endfor %}
     </div>
 
     <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ note }}</div>
 
+    {{ report_trend_card("Activity trend", trend_chart, "sales-" ~ report_kind ~ "-trend", range_label=trend_range, description=trend_note, color="teal") }}
+
+    <div id="sales-agent-performance" class="scroll-mt-6">
     {% call card(title, color="teal", padding=False) %}
     {% include "admin/reports/_sales_kpi_table.html" %}
     {% endcall %}
+    </div>
 
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p class="text-sm text-slate-500 dark:text-slate-400">

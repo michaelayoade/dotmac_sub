@@ -24,6 +24,7 @@ from app.services.field.completion_review_contracts import (
 )
 from app.services.owner_commands import CommandContext
 from app.services.support_resolution_contracts import SupportResolutionRequestCommand
+from tests.support_resolution_helpers import resolution_staff_id
 
 
 @dataclass(kw_only=True)
@@ -74,7 +75,11 @@ def rig(
 
 def request(rig: GateRig) -> TicketAccessToken:
     _, token = support.Tickets.request_resolution_confirmation(
-        rig.db, str(rig.ticket.id), grace_hours=24
+        rig.db,
+        str(rig.ticket.id),
+        grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=str(resolution_staff_id(rig.db)),
     )
     return token
 
@@ -108,9 +113,17 @@ def test_direct_terminal_status_refuses_any_enrollment(
     )
 
 
-def test_unenrolled_direct_close_keeps_legacy_behavior(rig: GateRig) -> None:
+def test_unenrolled_direct_close_requires_staff_resolution_evidence(
+    rig: GateRig,
+) -> None:
     result = support.Tickets.update(
-        rig.db, str(rig.ticket.id), TicketUpdate(status="closed")
+        rig.db,
+        str(rig.ticket.id),
+        TicketUpdate(
+            status="closed",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(rig.db)),
     )
     assert result.status == "closed"
 
@@ -238,7 +251,11 @@ def test_exact_request_retry_returns_active_receipt_without_extending_deadline(
         idempotency_key=str(uuid4()),
     )
     command = SupportResolutionRequestCommand(
-        context=context, ticket_id=rig.ticket.id, grace_hours=24
+        context=context,
+        ticket_id=rig.ticket.id,
+        grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=resolution_staff_id(rig.db),
     )
     _, first = support.Tickets.request_resolution_confirmation(
         rig.db, str(rig.ticket.id), command=command
@@ -273,6 +290,8 @@ def test_request_retry_cannot_resurrect_consumed_or_revoked_capability(
             idempotency_key=str(uuid4()),
         ),
         ticket_id=rig.ticket.id,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=resolution_staff_id(rig.db),
     )
     _, token = support.Tickets.request_resolution_confirmation(
         rig.db, str(rig.ticket.id), command=command
@@ -310,6 +329,8 @@ def test_expired_native_request_cannot_confirm_or_replay(rig: GateRig) -> None:
             idempotency_key=str(uuid4()),
         ),
         ticket_id=rig.ticket.id,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=resolution_staff_id(rig.db),
     )
     _, token = support.Tickets.request_resolution_confirmation(
         rig.db, str(rig.ticket.id), command=command

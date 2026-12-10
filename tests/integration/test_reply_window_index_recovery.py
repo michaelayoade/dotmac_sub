@@ -19,7 +19,7 @@ from scripts.ci import template_database
 ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR = "710_inbox_reply_window_projection"
 REPAIR = "711_repair_inbox_reply_window_index"
-CURRENT_LOCAL_HEAD = "714_ncc_filing_profiles"
+CURRENT_LOCAL_HEAD = "715_ticket_resolution_notes"
 INDEX = "public.ix_inbox_conversations_reply_window"
 CREATE = (
     "CREATE INDEX CONCURRENTLY ix_inbox_conversations_reply_window "

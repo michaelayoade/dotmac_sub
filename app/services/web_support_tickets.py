@@ -66,6 +66,7 @@ from app.services import (
 )
 from app.services import support as support_service
 from app.services import support_ticket_settings as support_ticket_settings_service
+from app.services import ticket_resolution_notes as resolution_notes_service
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.field.note_commands import (
@@ -75,6 +76,7 @@ from app.services.field.note_commands import (
     list_staff_field_work_order_notes,
 )
 from app.services.file_storage import file_uploads
+from app.services.form_contracts import SUPPORT_CLOSURE_FORM
 from app.services.list_query import (
     ListDefinition,
     ListFieldDefinition,
@@ -2349,6 +2351,11 @@ def build_ticket_detail_context(
     return {
         "ticket": ticket,
         "merged_into_ticket": merged_into_ticket,
+        "resolution_history": resolution_notes_service.history(db, ticket_id=ticket.id),
+        "resolution_notes_policy": resolution_notes_service.policy(db),
+        "closure_intent_id": str(uuid4()),
+        "closed_status_value": TicketStatus.closed.value,
+        "closure_form_contract": SUPPORT_CLOSURE_FORM,
         "comments": comments,
         "sla_events": support_service.ticket_sla_events.list(
             db, str(ticket.id), limit=200, offset=0

@@ -21,6 +21,7 @@ from app.services import support, support_csat, team_inbox_commands
 from app.services.domain_errors import DomainError
 from app.services.workqueue.permissions import WorkqueuePrincipal
 from app.web.admin import reports as report_routes
+from tests.support_resolution_helpers import resolution_staff_id
 
 
 def _admin_principal(actor_id) -> WorkqueuePrincipal:
@@ -59,8 +60,11 @@ def _close_ticket(db_session, ticket: Ticket) -> Ticket:
     return support.Tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status=TicketStatus.closed),
-        actor_id=str(uuid4()),
+        TicketUpdate(
+            status=TicketStatus.closed,
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
 
 
@@ -90,7 +94,8 @@ def test_resolution_confirmation_closure_creates_csat_request(db_session, subscr
     _pending, token = support.Tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(uuid4()),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     support.Tickets.confirm_resolution(db_session, token)
@@ -158,8 +163,11 @@ def test_reopened_ticket_reresolution_creates_second_csat_cycle(db_session, subs
     support.Tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status=TicketStatus.closed),
-        actor_id=str(uuid4()),
+        TicketUpdate(
+            status=TicketStatus.closed,
+            resolution_notes="A new repair was completed and stable service was verified again.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
 
     rows = (

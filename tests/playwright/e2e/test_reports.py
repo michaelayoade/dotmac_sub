@@ -114,10 +114,17 @@ class TestRevenueReports:
     def test_revenue_report_date_filter(self, admin_page: Page, settings):
         """Revenue report should have date filters."""
         _goto_report_page(admin_page, f"{settings.base_url}/admin/reports/revenue")
-        expect(admin_page.locator("#days")).to_be_visible()
+        expect(admin_page.locator("#revenue-date-from")).to_be_visible()
+        expect(admin_page.locator("#revenue-date-to")).to_be_visible()
         expect(
-            admin_page.get_by_role("button", name="Export", exact=True)
+            admin_page.get_by_role("link", name="Export", exact=True)
         ).to_be_visible()
+        admin_page.locator("#revenue-date-from").fill("2026-01-01")
+        admin_page.locator("#revenue-date-to").fill("2026-01-31")
+        admin_page.get_by_role("button", name="Apply", exact=True).click()
+        admin_page.wait_for_url(
+            "**/admin/reports/revenue?date_from=2026-01-01&date_to=2026-01-31"
+        )
 
 
 class TestSubscriberReports:

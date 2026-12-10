@@ -73,6 +73,7 @@ class TicketBase(BaseModel):
     due_at: datetime | None = None
     resolved_at: datetime | None = None
     closed_at: datetime | None = None
+    resolution_notes: str | None = None
 
     assignee_person_ids: list[UUID] = Field(default_factory=list)
     related_outage_ticket_id: UUID | None = None
@@ -136,6 +137,7 @@ class TicketUpdate(BaseModel):
     due_at: datetime | None = None
     resolved_at: datetime | None = None
     closed_at: datetime | None = None
+    resolution_notes: str | None = None
 
     assignee_person_ids: list[UUID] | None = None
 
