@@ -16,7 +16,7 @@
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2">
-        {{ stats_card("Tracked Accounts", tracked_count, color="rose", color2="pink") }}
+        {{ stats_card("Tracked Accounts", tracked_count, color="rose", color2="pink", href="#retention-risk-table") }}
         {{ stats_card("Revenue At Risk", "NGN " ~ "{:,.2f}".format(revenue_at_risk), color="slate", color2="gray") }}
     </div>
 
@@ -67,6 +67,7 @@
         <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Outreach creation is intentionally disabled here because campaign ownership remains in CRM.</p>
     </section>
 
+    <div id="retention-risk-table" class="scroll-mt-6">
     {% call data_table(title="Retention Queue", color="rose", count=total_count) %}
     <thead><tr>
         <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Customer</th>
@@ -89,6 +90,7 @@
     {% else %}{{ empty_state(title="No retention accounts", message="No billing-risk accounts matched the current search.", color="rose", color2="pink", colspan=6) }}{% endfor %}
     </tbody>
     {% endcall %}
+    </div>
 
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p class="text-sm text-slate-500 dark:text-slate-400">

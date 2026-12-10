@@ -49,7 +49,7 @@ from app.models.network import (
 from app.models.network_monitoring import CustomerOutageInterval, PopSite
 from app.models.project import Project, ProjectTask
 from app.models.provisioning import ServiceOrder, ServiceOrderStatus
-from app.models.subscriber import AccountStatus, Address, Subscriber
+from app.models.subscriber import AccountStatus, Address, AddressType, Subscriber
 from app.models.support import Ticket
 from app.models.team_inbox import InboxConversation, InboxConversationQueueEntry
 from app.models.work_order import WorkOrder
@@ -63,6 +63,8 @@ from app.services import (
 )
 from app.services import subscriber as subscriber_service
 from app.services.invoice_collectibility import open_invoice_filters
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 
 
 class CrmReportSlug(StrEnum):
@@ -393,7 +395,17 @@ class NetworkInfrastructureFacts:
 @dataclass(frozen=True, slots=True)
 class SubscriberSegmentFacts:
     plan_distribution: tuple[tuple[str, int], ...]
+    customer_counts_by_region: tuple[tuple[str, int], ...]
     ticket_counts_by_region: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriberSegmentQuery:
+    """The same persisted customer cohort used by the report list and KPIs."""
+
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    status: AccountStatus | None = None
 
 
 REPORT_DEFINITIONS: dict[CrmReportSlug, CrmReportDefinition] = {
@@ -668,6 +680,58 @@ def get_customer_retention_metrics(
             "before lifecycle evidence was introduced may be incomplete; the churn "
             "figure follows the existing churn report's legacy fallback."
         ),
+    )
+
+
+def customer_recovery_trend(
+    db: Session, *, query: CustomerRetentionMetricsQuery
+) -> ChartProjection:
+    """Verified inactive-to-active transitions by effective date."""
+    start, end = subscriber_growth.churn_window(
+        date_from=query.date_from.isoformat(), date_to=query.date_to.isoformat()
+    )
+    assert start is not None and end is not None
+    inactive = (
+        SubscriptionStatus.suspended,
+        SubscriptionStatus.paused,
+        SubscriptionStatus.disabled,
+    )
+    day_expression = func.date(SubscriptionLifecycleEvent.effective_at)
+    daily = {
+        date.fromisoformat(str(day)): int(count)
+        for day, count in db.execute(
+            select(day_expression, func.count(SubscriptionLifecycleEvent.id))
+            .join(
+                Subscription,
+                Subscription.id == SubscriptionLifecycleEvent.subscription_id,
+            )
+            .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
+            .where(
+                subscriber_service.visible_subscriber_clause(),
+                subscriber_growth.trusted_lifecycle_transition_clause(),
+                SubscriptionLifecycleEvent.effective_at >= start,
+                SubscriptionLifecycleEvent.effective_at < end,
+                SubscriptionLifecycleEvent.from_status.in_(inactive),
+                SubscriptionLifecycleEvent.to_status == SubscriptionStatus.active,
+            )
+            .group_by(day_expression)
+        )
+    }
+    buckets = report_trend_buckets(date_from=query.date_from, date_to=query.date_to)
+    values = tuple(
+        sum(
+            count
+            for day, count in daily.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in buckets
+    )
+    if not any(values):
+        return ChartProjection.empty("No verified recovery transitions in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(ChartSeries(label="Verified recovery transitions", values=values),),
+        as_of=datetime.now(UTC),
     )
 
 
@@ -1184,39 +1248,105 @@ def network_infrastructure_facts(
 
 
 def subscriber_segment_facts(
-    db: Session, *, subscriber_ids: tuple[UUID, ...]
+    db: Session, *, query: SubscriberSegmentQuery
 ) -> SubscriberSegmentFacts:
-    """Read plan and support-region facts for a subscriber report cohort."""
-    plan_distribution: tuple[tuple[str, int], ...] = ()
-    if subscriber_ids:
-        plan_distribution = tuple(
-            (plan_name or "Unspecified", int(count or 0))
-            for plan_name, count in db.execute(
-                select(
-                    CatalogOffer.name,
-                    func.count(func.distinct(Subscription.subscriber_id)),
-                )
-                .join(CatalogOffer, CatalogOffer.id == Subscription.offer_id)
-                .where(
-                    Subscription.subscriber_id.in_(subscriber_ids),
-                    Subscription.status.in_(
-                        (SubscriptionStatus.active, SubscriptionStatus.pending)
-                    ),
-                )
-                .group_by(CatalogOffer.name)
-                .order_by(func.count(func.distinct(Subscription.subscriber_id)).desc())
-            ).all()
+    """Aggregate plan, service region, and ticket facts in the selected cohort.
+
+    Grouping in SQL avoids materializing every customer and their addresses in
+    the report adapter. A ticket is counted once when any of its customer
+    references points into the cohort.
+    """
+    scope = [subscriber_service.visible_subscriber_clause()]
+    if query.start_at is not None:
+        scope.append(Subscriber.created_at >= query.start_at)
+    if query.end_at is not None:
+        scope.append(Subscriber.created_at < query.end_at)
+    if query.status is not None:
+        scope.append(Subscriber.status == query.status)
+    cohort_ids = select(Subscriber.id).where(*scope)
+
+    plan_distribution = tuple(
+        (plan_name or "Unspecified", int(count or 0))
+        for plan_name, count in db.execute(
+            select(
+                CatalogOffer.name,
+                func.count(func.distinct(Subscription.subscriber_id)),
+            )
+            .select_from(Subscription)
+            .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
+            .join(CatalogOffer, CatalogOffer.id == Subscription.offer_id)
+            .where(
+                *scope,
+                Subscription.status.in_(
+                    (SubscriptionStatus.active, SubscriptionStatus.pending)
+                ),
+            )
+            .group_by(CatalogOffer.name)
+            .order_by(func.count(func.distinct(Subscription.subscriber_id)).desc())
+        ).all()
+    )
+
+    # Match pick_service_address: primary first, then service address. The
+    # timestamp and ID make ties deterministic without loading ORM collections.
+    ranked_addresses = (
+        select(
+            Address.subscriber_id.label("subscriber_id"),
+            Address.region.label("region"),
+            func.row_number()
+            .over(
+                partition_by=Address.subscriber_id,
+                order_by=(
+                    case((Address.is_primary.is_(True), 0), else_=1),
+                    case((Address.address_type == AddressType.service, 0), else_=1),
+                    Address.created_at,
+                    Address.id,
+                ),
+            )
+            .label("rank"),
         )
+        .where(Address.subscriber_id.in_(cohort_ids))
+        .subquery()
+    )
+    region = case(
+        (
+            ranked_addresses.c.subscriber_id.is_not(None),
+            func.coalesce(func.nullif(ranked_addresses.c.region, ""), "Unspecified"),
+        ),
+        else_=func.coalesce(func.nullif(Subscriber.region, ""), "Unspecified"),
+    )
+    customer_counts_by_region = tuple(
+        (name, int(count or 0))
+        for name, count in db.execute(
+            select(region, func.count(Subscriber.id))
+            .select_from(Subscriber)
+            .outerjoin(
+                ranked_addresses,
+                (ranked_addresses.c.subscriber_id == Subscriber.id)
+                & (ranked_addresses.c.rank == 1),
+            )
+            .where(*scope)
+            .group_by(region)
+            .order_by(func.count(Subscriber.id).desc())
+        ).all()
+    )
     ticket_counts_by_region = tuple(
-        (region or "Unspecified", int(count or 0))
-        for region, count in db.execute(
+        (name or "Unspecified", int(count or 0))
+        for name, count in db.execute(
             select(Ticket.region, func.count(Ticket.id))
-            .where(Ticket.is_active.is_(True))
+            .where(
+                Ticket.is_active.is_(True),
+                or_(
+                    Ticket.subscriber_id.in_(cohort_ids),
+                    Ticket.customer_account_id.in_(cohort_ids),
+                    Ticket.customer_person_id.in_(cohort_ids),
+                ),
+            )
             .group_by(Ticket.region)
         ).all()
     )
     return SubscriberSegmentFacts(
         plan_distribution=plan_distribution,
+        customer_counts_by_region=customer_counts_by_region,
         ticket_counts_by_region=ticket_counts_by_region,
     )
 

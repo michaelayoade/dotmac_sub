@@ -10,7 +10,7 @@ from __future__ import annotations
 import calendar
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -47,7 +47,9 @@ from app.models.catalog import ServiceType, Subscription
 from app.models.domain_settings import SettingDomain
 from app.models.subscriber import Subscriber, SubscriberStatus
 from app.services import display_format, settings_spec
+from app.services.inclusive_date_range import InclusiveDateRange
 from app.services.invoice_classification import collectible_ar_invoice_filter
+from app.services.report_trend_periods import report_trend_buckets
 from app.services.subscription_lifecycle_policy import mrr_countable_service_filters
 
 logger = logging.getLogger(__name__)
@@ -2056,6 +2058,107 @@ class PaymentsRevenueSummary:
     current_month: Decimal
     previous_month: Decimal
     monthly: MonthlyPaymentsRevenueSeries
+
+
+@dataclass(frozen=True, slots=True)
+class CollectionsTrendSeries:
+    labels: tuple[str, ...]
+    values: tuple[float, ...]
+    observation_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodCollectionsSummary:
+    total: Decimal
+    trend: CollectionsTrendSeries
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodPaymentQuery:
+    window: InclusiveDateRange
+    status: PaymentStatus | None = None
+    limit: int | None = None
+
+
+def get_period_collections_summary(
+    db: Session, *, window: InclusiveDateRange
+) -> PeriodCollectionsSummary:
+    """Successful collections in adaptive calendar buckets for an inclusive range."""
+    if window.start_date is None or window.end_date is None:
+        raise ValueError("A collections report requires both dates")
+
+    day_expression = func.date(Payment.paid_at)
+    daily = {
+        date.fromisoformat(str(day)): (amount or Decimal("0"), int(count or 0))
+        for day, amount, count in db.execute(
+            select(
+                day_expression,
+                func.coalesce(func.sum(Payment.amount), 0),
+                func.count(Payment.id),
+            )
+            .where(
+                Payment.is_active.is_(True),
+                Payment.status == PaymentStatus.succeeded,
+                Payment.paid_at >= window.start_at,
+                Payment.paid_at < window.end_before,
+            )
+            .group_by(day_expression)
+        )
+    }
+    buckets = report_trend_buckets(date_from=window.start_date, date_to=window.end_date)
+    values = tuple(
+        float(
+            sum(
+                (
+                    amount
+                    for day, (amount, _) in daily.items()
+                    if bucket.start_at.date() <= day < bucket.end_before.date()
+                ),
+                Decimal("0"),
+            )
+        )
+        for bucket in buckets
+    )
+    total = sum((amount for amount, _ in daily.values()), Decimal("0"))
+    observation_count = sum(count for _, count in daily.values())
+
+    return PeriodCollectionsSummary(
+        total=total,
+        trend=CollectionsTrendSeries(
+            labels=tuple(bucket.label for bucket in buckets),
+            values=values,
+            observation_count=observation_count,
+        ),
+    )
+
+
+def list_period_payments(
+    db: Session, *, query: PeriodPaymentQuery
+) -> tuple[Payment, ...]:
+    """Active payments in the selected period, ordered for display and export."""
+    start_at = query.window.start_at
+    end_before = query.window.end_before
+    if start_at is None or end_before is None:
+        raise ValueError("A payment report requires both dates")
+    stmt = (
+        select(Payment)
+        .options(
+            joinedload(Payment.account),
+            joinedload(Payment.payment_method),
+            joinedload(Payment.provider),
+        )
+        .where(
+            Payment.is_active.is_(True),
+            Payment.paid_at >= start_at,
+            Payment.paid_at < end_before,
+        )
+        .order_by(Payment.paid_at.desc(), Payment.id.asc())
+    )
+    if query.status is not None:
+        stmt = stmt.where(Payment.status == query.status)
+    if query.limit is not None:
+        stmt = stmt.limit(query.limit)
+    return tuple(db.scalars(stmt).all())
 
 
 @dataclass(frozen=True, slots=True)

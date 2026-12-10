@@ -1,11 +1,12 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, status_badge, empty_state, action_button, metric_row, animation_styles %}
+{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, status_badge, empty_state, action_button, metric_row, animation_styles, report_date_filter %}
 
 {% block title %}Customer Report - Admin{% endblock %}
 
 {% block charts_js %}
 <script src="/static/js/vendor/chart.min.js"></script>
 <script src="/static/js/charts.js"></script>
+<script src="/static/js/report-trends.js"></script>
 {% endblock %}
 
 {% block content %}
@@ -15,7 +16,7 @@
     {# Page Header #}
     {% call page_header(
         title="Customer Report",
-        subtitle="Filter customers by date range and account status, with usage for the selected period",
+        subtitle="Created-date cohort and current account status; usage is calculated for the selected period on request",
         icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>',
         color="teal",
         color2="cyan"
@@ -31,31 +32,31 @@
         </form>
     {% endcall %}
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 animate-fade-in-up" style="animation-delay: 25ms;">
-        <form method="GET" action="/admin/reports/customers" class="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
-            <div>
-                <label for="date_from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label>
-                <input id="date_from" type="date" name="date_from" value="{{ date_from|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            </div>
-            <div>
-                <label for="date_to" class="block text-sm font-medium text-slate-700 dark:text-slate-300">To</label>
-                <input id="date_to" type="date" name="date_to" value="{{ date_to|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            </div>
+    {% call report_date_filter(
+        action="/admin/reports/customers",
+        clear_url="/admin/reports/customers",
+        date_from=date_from|default(""),
+        date_to=date_to|default(""),
+        id_prefix="customers",
+        description="Dates include customers created in the selected period. Usage is calculated on request for its stated window."
+    ) %}
+            <input type="hidden" name="per_page" value="{{ per_page }}">
+            <input type="hidden" name="sort" value="{{ sort }}">
+            <input type="hidden" name="dir" value="{{ dir }}">
+            {% if search %}<input type="hidden" name="search" value="{{ search }}">{% endif %}
+            {% if show_customers %}<input type="hidden" name="show_customers" value="true">{% endif %}
             <div>
                 <label for="status" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Status</label>
-                <select id="status" name="status" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                <select id="status" name="status" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     <option value="">All statuses</option>
                     {% for option in status_options|default([]) %}
                     <option value="{{ option }}" {% if status_filter == option %}selected{% endif %}>{{ option|title }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="flex items-end gap-2">
-                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-700">Filter</button>
-                <a href="/admin/reports/customers" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Clear</a>
-            </div>
-        </form>
-    </div>
+    {% endcall %}
+
+    <p class="text-sm text-slate-600 dark:text-slate-300">Dates filter customers by creation date. The calculated usage card shows its exact usage window.</p>
 
     {# KPI Cards #}
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-fade-in-up" style="animation-delay: 50ms;">
@@ -68,7 +69,7 @@
     {% if eager %}
     {% include "admin/reports/_subscribers_details.html" %}
     {% else %}
-    <div id="customer-report-details" class="space-y-8" hx-get="/admin/reports/customers/content?{{ request.query_params|string|e }}" hx-trigger="revealed once" hx-swap="outerHTML">
+    <div id="customer-report-details" class="space-y-8" hx-get="/admin/reports/customers/content?{{ request.query_params|string|e }}" hx-trigger="load" hx-swap="outerHTML">
         <div class="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800" role="status">Loading customer report details...</div>
         <a class="text-sm font-medium text-teal-700 underline" href="/admin/reports/customers?{{ request.query_params|string|e }}{% if request.query_params %}&amp;{% endif %}eager=true">Load report details</a>
     </div>
@@ -77,4 +78,12 @@
 </div>
 
 {{ animation_styles() }}
+<script>
+document.body.addEventListener('htmx:afterSwap', function (event) {
+    if (window.location.hash === '#matching-customers' &&
+        ['customer-report-details', 'matching-customers'].includes(event.detail.target.id)) {
+        document.getElementById('matching-customers')?.scrollIntoView();
+    }
+});
+</script>
 {% endblock %}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -24,6 +24,8 @@ from app.models.team_inbox import (
 )
 from app.services.common import apply_pagination
 from app.services.domain_errors import DomainError
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 
 logger = logging.getLogger(__name__)
 
@@ -665,6 +667,43 @@ def report_trend(db: Session, query: CsatReportQuery) -> tuple[CsatTrendPoint, .
             ),
         )
         for row in rows
+    )
+
+
+def report_trend_chart(
+    *, points: tuple[CsatTrendPoint, ...], query: CsatReportQuery
+) -> ChartProjection:
+    """Project request and rating counts without changing the report cohort."""
+    if not points:
+        return ChartProjection.empty("No CSAT requests were recorded in this period.")
+    point_days = {date.fromisoformat(point.period): point for point in points}
+    date_from = query.date_from.date() if query.date_from else min(point_days)
+    date_to = query.date_to.date() if query.date_to else max(point_days)
+    buckets = report_trend_buckets(date_from=date_from, date_to=date_to)
+    labels: list[str] = []
+    requested: list[int] = []
+    submitted: list[int] = []
+    positive: list[int] = []
+    for bucket in buckets:
+        values = [
+            point
+            for day, point in point_days.items()
+            if bucket.start_at
+            <= datetime.combine(day, time.min, UTC)
+            < bucket.end_before
+        ]
+        labels.append(bucket.label)
+        requested.append(sum(point.requested for point in values))
+        submitted.append(sum(point.submitted for point in values))
+        positive.append(sum(point.positive for point in values))
+    return ChartProjection.present(
+        labels=tuple(labels),
+        series=(
+            ChartSeries(label="Requests", values=tuple(requested)),
+            ChartSeries(label="Submitted ratings", values=tuple(submitted)),
+            ChartSeries(label="Positive ratings", values=tuple(positive)),
+        ),
+        as_of=datetime.now(UTC),
     )
 
 

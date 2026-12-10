@@ -2254,7 +2254,11 @@ projection, and events retain the existing lifecycle transaction boundary.
    canonical bases decided 2026-07-16 — figures labelled "Revenue" use the
    invoice settled-value basis, the payments basis is labelled Collections,
    and recurring revenue uses the MRR-countable basis. Report/web layers
-   compose these reads and own presentation only. The admin overview card
+   compose these reads and own presentation only. For the admin Revenue report,
+   this owner scopes successful active collections and the month series to the
+   selected inclusive UTC calendar dates; its payment listing and CSV use the
+   same window. Recurring revenue and outstanding receivables remain current
+   snapshots, while collection rate keeps its lifetime basis. The admin overview card
    named "Collections This Month" is a scoped exception: it sums settled
    value only on collectible paid and partially-paid invoices created in the
    current UTC month, not receipts dated in that month. The separate
@@ -3614,6 +3618,10 @@ network summary composition.
    cumulative signups. The derived-cancelled rule (explicit `canceled`, or NULL
    status on an inactive row) lives here; report pages compose it and never
    re-derive lifecycle in Python.
+   Churn trend rates divide each plotted period's distinct churn events by the
+   customer population at that period's opening boundary. The chart label
+   names this denominator; report presentation cannot substitute the current
+   population for historical points.
 12. `customer.data_completeness`
    (`app/services/subscriber_data_completeness.py`) owns the purpose-specific
    requirements, derived completeness/revalidation state, capture backlog, and

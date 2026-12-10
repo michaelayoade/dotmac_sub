@@ -1,0 +1,10 @@
+<div id="customer-report-usage" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h2 class="text-base font-semibold text-slate-900 dark:text-white">Period usage</h2>
+            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">{{ usage_report.usage_date_from }} to {{ usage_report.usage_date_to }} · selected customer cohort</p>
+        </div>
+        <p class="text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{{ (usage_report.total_usage_gb ~ ' GB') if usage_report.usage_has_data else 'No usage records' }}</p>
+    </div>
+    {% if usage_report.usage_includes_estimate %}<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Includes a bandwidth-sample estimate where recorded bytes were unavailable.</p>{% elif usage_report.usage_has_data %}<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">Uses recorded RADIUS or historical daily bytes.</p>{% endif %}
+</div>

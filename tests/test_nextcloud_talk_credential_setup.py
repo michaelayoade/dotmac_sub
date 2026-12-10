@@ -481,7 +481,7 @@ def _ui_client(db_session, monkeypatch, permissions, *, admin=False):
             "sidebar_stats": {},
         },
     )
-    monkeypatch.setattr(routes, "recent_activity_for_paths", lambda *args: [])
+    monkeypatch.setattr(routes, "recent_report_activity", lambda *args, **kwargs: [])
     return TestClient(app)
 
 

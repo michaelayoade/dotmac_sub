@@ -149,9 +149,13 @@ def customer_retention_metrics(
         db=db,
         query=crm_reporting.CustomerRetentionMetricsQuery(date_from=start, date_to=end),
     )
+    trend_chart = crm_reporting.customer_recovery_trend(
+        db=db,
+        query=crm_reporting.CustomerRetentionMetricsQuery(date_from=start, date_to=end),
+    )
     return templates.TemplateResponse(
         "admin/reports/_customer_retention_metrics.html",
-        {"request": request, "metrics": metrics},
+        {"request": request, "metrics": metrics, "trend_chart": trend_chart},
     )
 
 

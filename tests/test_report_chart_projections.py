@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,18 @@ def test_revenue_chart_distinguishes_zero_value_observation_from_no_observation(
     def project(observation_count: int) -> ChartProjection:
         monkeypatch.setattr(
             billing_reporting,
+            "get_period_collections_summary",
+            lambda *, db, window: billing_reporting.PeriodCollectionsSummary(
+                total=Decimal("0"),
+                trend=billing_reporting.CollectionsTrendSeries(
+                    labels=("Jan", "Feb"),
+                    values=(0.0, 0.0),
+                    observation_count=observation_count,
+                ),
+            ),
+        )
+        monkeypatch.setattr(
+            billing_reporting,
             "get_payments_revenue_summary",
             lambda *, db: billing_reporting.PaymentsRevenueSummary(
                 total=Decimal("0"),
@@ -58,9 +71,14 @@ def test_revenue_chart_distinguishes_zero_value_observation_from_no_observation(
             billing_reporting, "get_recurring_revenue", lambda *, db: Decimal("0")
         )
         monkeypatch.setattr(
-            web_reports.billing_service.payments, "list", lambda **_kwargs: []
+            billing_reporting, "list_period_payments", lambda *, db, query: ()
         )
-        return web_reports.get_revenue_report_data(object()).revenue_chart
+        return web_reports.get_revenue_report_data(
+            object(),
+            query=web_reports.RevenueReportQuery(
+                date_from=date(2026, 1, 1), date_to=date(2026, 2, 28)
+            ),
+        ).revenue_chart
 
     assert project(0).is_empty
     present = project(1)
@@ -73,7 +91,8 @@ def test_revenue_report_uses_compact_side_by_side_chart_and_payments() -> None:
 
     assert "data-revenue-overview-grid" in source
     assert "lg:grid-cols-2" in source
-    assert "min_height=240" in source
+    assert 'report_trend_card("Collections trend"' in source
+    assert 'mode="area"' in source
     assert "max-h-[288px] overflow-x-hidden overflow-y-auto" in source
     assert "w-full table-fixed" in source
     assert "{% call data_table() %}" not in source

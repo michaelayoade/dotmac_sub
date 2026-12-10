@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import status_badge, report_chart_card %}
+{% from "components/ui/macros.html" import status_badge, report_chart_card, report_date_filter %}
 
 {% block title %}Network Usage Report - Admin{% endblock %}
 
@@ -16,12 +16,6 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Review network utilization and infrastructure status</p>
         </div>
         <div class="flex flex-col gap-3">
-            <form method="GET" action="/admin/reports/network" class="flex flex-wrap items-end gap-2">
-                <div><label for="network-date-from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Start date</label><input id="network-date-from" name="date_from" type="date" value="{{ date_from }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-                <div><label for="network-date-to" class="block text-sm font-medium text-slate-700 dark:text-slate-300">End date</label><input id="network-date-to" name="date_to" type="date" value="{{ date_to }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Apply</button>
-                <a href="/admin/reports/network" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Clear</a>
-            </form>
             {% if can(request, "reports:network:export") %}
             <form method="GET" action="/admin/reports/network/export" class="flex justify-end">
                 <input type="hidden" name="date_from" value="{{ date_from }}">
@@ -34,6 +28,16 @@
             {% endif %}
         </div>
     </div>
+
+    {% call report_date_filter(
+        action="/admin/reports/network",
+        clear_url="/admin/reports/network",
+        date_from=date_from,
+        date_to=date_to,
+        id_prefix="network",
+        description="Dates filter ONT records by last update. Infrastructure cards remain a current snapshot.",
+        required=true
+    ) %}{% endcall %}
 
     <p class="text-sm text-slate-500 dark:text-slate-400">Current infrastructure snapshot{% if network_as_of %} as of {{ network_as_of | app_datetime('%b %d, %Y %H:%M') }}{% endif %}. The date range below applies to ONT records by last update.</p>
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -230,7 +234,7 @@
     </div>
 
     {% set activity_title = "Reports Activity" %}
-    {% set activity_link = "/admin/system/audit" %}
+    {% set activity_link = "/admin/system/audit" if can(request, "audit:read") else "" %}
     {% include "components/data/recent_activity_panel.html" %}
 </div>
 {% endblock %}

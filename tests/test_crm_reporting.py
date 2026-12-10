@@ -359,8 +359,11 @@ def test_network_route_wires_all_infrastructure_capacity_metrics(
     )
     monkeypatch.setattr(admin_web, "get_current_user", lambda _request: None)
     monkeypatch.setattr(admin_web, "get_sidebar_stats", lambda _db: {})
+    activity_scopes = []
     monkeypatch.setattr(
-        report_routes, "recent_activity_for_paths", lambda *_args, **_kwargs: []
+        report_routes,
+        "recent_report_activity",
+        lambda *_args, **kwargs: activity_scopes.append(kwargs["report"]) or [],
     )
     monkeypatch.setattr(
         report_routes.templates,
@@ -369,6 +372,8 @@ def test_network_route_wires_all_infrastructure_capacity_metrics(
     )
 
     context = report_routes.reports_network(SimpleNamespace(), db_session)
+
+    assert activity_scopes == [report_routes.ReportActivityScope.network]
 
     for key in (
         "pon_capacity",
@@ -551,13 +556,63 @@ def test_subscriber_overview_projects_plan_region_and_ticket_counts(
     subscription.status = SubscriptionStatus.active
     db_session.commit()
 
-    report = web_reports.get_subscribers_report_data(db_session, page=1, per_page=10)
+    report = web_reports.get_customer_report_details(
+        db_session, query=web_reports.CustomerReportOverviewQuery()
+    )
+    page = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=web_reports.CustomerReportOverviewQuery(), page=1, per_page=10
+        ),
+    )
 
-    assert report["plan_distribution"] == {catalog_offer.name: 1}
-    assert report["regional_breakdown"][0]["region"] == "Abuja"
-    assert report["regional_breakdown"][0]["subscribers"] == 1
-    assert report["page"] == 1
-    assert report["has_previous"] is False
+    assert report.plan_distribution == {catalog_offer.name: 1}
+    assert report.regional_breakdown[0]["region"] == "Abuja"
+    assert report.regional_breakdown[0]["subscribers"] == 1
+    assert page.page == 1
+    assert page.has_previous is False
+
+
+def test_customer_report_region_tickets_follow_selected_customer_cohort(
+    db_session, subscriber
+):
+    from uuid import uuid4
+
+    from app.models.subscriber import Subscriber, UserType
+    from app.models.support import Ticket
+
+    subscriber.status = SubscriberStatus.active
+    subscriber.user_type = UserType.customer
+    subscriber.region = "Abuja"
+    other = Subscriber(
+        first_name="Other",
+        last_name="Customer",
+        email=f"other-{uuid4()}@example.test",
+        status=SubscriberStatus.suspended,
+        user_type=UserType.customer,
+        region="Abuja",
+        reseller_id=subscriber.reseller_id,
+    )
+    db_session.add(other)
+    db_session.flush()
+    db_session.add_all(
+        [
+            Ticket(
+                title="Selected cohort ticket",
+                region="Abuja",
+                subscriber_id=subscriber.id,
+            ),
+            Ticket(title="Other cohort ticket", region="Abuja", subscriber_id=other.id),
+        ]
+    )
+    db_session.commit()
+
+    report = web_reports.get_customer_report_details(
+        db_session,
+        query=web_reports.CustomerReportOverviewQuery(status=SubscriberStatus.active),
+    )
+    assert report.regional_breakdown[0]["subscribers"] == 1
+    assert report.regional_breakdown[0]["tickets"] == 1
 
 
 def test_churn_reasons_come_from_native_subscription_cancellation(
@@ -701,7 +756,7 @@ def test_technician_route_wires_completion_metric_and_date_filters(
     monkeypatch.setattr(admin_web, "get_current_user", lambda _request: None)
     monkeypatch.setattr(admin_web, "get_sidebar_stats", lambda _db: {})
     monkeypatch.setattr(
-        report_routes, "recent_activity_for_paths", lambda *_args, **_kwargs: []
+        report_routes, "recent_report_activity", lambda *_args, **_kwargs: []
     )
     monkeypatch.setattr(
         report_routes.templates,

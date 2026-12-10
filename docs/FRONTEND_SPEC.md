@@ -1834,6 +1834,37 @@ The configuration context additionally supplies:
 
 ### Reports
 
+Core reports with historical date filtering reuse the
+`report_date_filter` macro in `templates/components/ui/macros.html`. It
+renders the padded filter card, visible inclusive From/To inputs, applied-range
+label, and Apply/Clear actions. Each report supplies its own action, default,
+limit, and any additional controls; the report owner decides which facts the
+dates affect. Inbox Escalations remains a current supervisor queue without a
+date range. Its filter controls use the same padding scale.
+
+Core reports with historical events reuse `report_trend_card` and
+`report-trends.js` on top of the existing `ChartProjection`, `card`, and
+`DotmacCharts` contracts. The report owner supplies event-time series and
+explicit empty states. The shared card supplies the title, applied range,
+description, chart, and an accessible data table. Inclusive date windows use
+daily buckets through 45 days, weekly buckets through 180 days, and monthly
+buckets thereafter. Revenue collections use the selected custom range; the
+range does not force a 30-day series. Regional collection points retain the
+region or POP allocation used by their totals. Network health and Inbox
+Escalations display current state and do not imply historical measurements.
+
+Core report KPI links use the existing `stats_card` link contract only when the
+destination lists the same cohort under the active filters. Report-local count
+cards may link to their matching work table. A card remains static when the
+available destination uses different event dates, status rules, or source
+records. Cross-module links require the destination's read permission.
+
+The visible Reports Activity panels read successful audit requests through
+`recent_report_activity` with exact paths for the current report and its export.
+The Customer Report includes its `/subscribers` aliases. Filtering happens in
+the audit query before the activity limit, so a busy report cannot hide older
+interactions for the report being viewed.
+
 #### `GET /admin/reports`
 **Template:** `admin/reports/index.html`
 
@@ -1866,10 +1897,20 @@ full cohort count.
 
 #### Revenue Report
 
+The page defaults to the latest 30 inclusive calendar days and accepts both
+`date_from` and `date_to` together, up to 366 days. The billing reporting
+owner uses successful active payments within the UTC half-open equivalent of
+that range for Total Collections, the monthly trend, and the recent-payment
+list. The CSV export uses the same selected dates and filters before returning
+rows; legacy `days` export URLs remain accepted. Recurring Revenue and
+Outstanding are current snapshots, and Lifetime Collection Rate keeps its
+lifetime payments-to-invoiced basis. These scopes are named on the page.
+
 ```python
 {
-    "total_revenue": Decimal,
-    "revenue_growth": float,
+    "date_from": str,                         # inclusive YYYY-MM-DD
+    "date_to": str,                           # inclusive YYYY-MM-DD
+    "total_collections": Decimal,             # selected period
     "recurring_revenue": Decimal,
     "outstanding_amount": Decimal,
     "outstanding_count": int,
@@ -1878,22 +1919,23 @@ full cohort count.
 }
 ```
 
+The revenue CSV uses the same inclusive date range and successful-payment
+eligibility as its collections total and displayed payment list.
+
 #### Subscribers Report
 
-```python
-{
-    "total_subscribers": int,
-    "subscriber_growth": float,
-    "new_this_month": int,
-    "active_subscribers": int,
-    "suspended_subscribers": int,
-    "active_rate": float,
-    "status_breakdown": dict[str, int],         # {status_name: count}
-    "recent_subscribers": list[Subscriber],
-}
-```
+The customer report page contract is in
+`docs/designs/CUSTOMER_REPORT_PAGE.md`. Its first response has the typed
+`CustomerReportOverview` KPI projection. `CustomerReportDetails` composes
+bounded status, recent-signup, growth, plan, and regional projections.
+`CustomerReportPage` holds one SQL-paginated customer page and per-row usage.
+`CustomerReportUsageDetails` is an explicit whole-cohort usage read. The CSV
+export remains a separate full-cohort operation.
 
 #### Churn Report
+
+Churn rate and retention rate cards return to the current report overview with
+its date, period, and event-type filters preserved.
 
 ```python
 {
