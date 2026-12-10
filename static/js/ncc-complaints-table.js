@@ -104,6 +104,38 @@
         root.querySelectorAll("[data-ncc-complaints-view]").forEach(initComplaintsView);
     }
 
+    // Delegate once so replaced HTMX views do not retain document listeners.
+    /** @param {MouseEvent} event */
+    function dismissColumnMenus(event) {
+        if (!(event.target instanceof Node)) {
+            return;
+        }
+        document.querySelectorAll("[data-ncc-column-menu][open]").forEach(function (menu) {
+            if (menu instanceof HTMLDetailsElement && !menu.contains(event.target)) {
+                menu.open = false;
+            }
+        });
+    }
+
+    /** @param {KeyboardEvent} event */
+    function dismissColumnMenusOnEscape(event) {
+        if (event.key !== "Escape") {
+            return;
+        }
+        document.querySelectorAll("[data-ncc-column-menu][open]").forEach(function (menu) {
+            if (menu instanceof HTMLDetailsElement) {
+                menu.open = false;
+                var summary = menu.querySelector("summary");
+                if (summary) {
+                    summary.focus();
+                }
+            }
+        });
+    }
+
+    document.addEventListener("click", dismissColumnMenus, true);
+    document.addEventListener("keydown", dismissColumnMenusOnEscape);
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", function () {
             initAll(document);
