@@ -3644,16 +3644,14 @@ class Tickets:
                 },
             )
         )
-        from app.models.audit import AuditActorType
-        from app.services.audit_adapter import stage_audit_event
+        from app.services.audit_adapter import AuditActor, stage_audit_event
 
         stage_audit_event(
             db,
             action="resolution_observed",
             entity_type="support_ticket",
             entity_id=str(ticket.id),
-            actor_type=AuditActorType.service,
-            actor_id=observation.source.value,
+            actor=AuditActor.service(observation.source.value),
             metadata={"resolution_cycle": ticket.resolution_cycle},
         )
         db.flush()

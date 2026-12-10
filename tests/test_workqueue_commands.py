@@ -29,7 +29,6 @@ from app.services.workqueue.commands import (
 )
 from app.services.workqueue.types import ActionKind, ItemKind
 from tests.staff_identity_fixtures import add_bound_staff_user
-from tests.support_resolution_helpers import resolution_staff_id
 from tests.team_inbox_presence_fixtures import add_active_presence_lease
 
 
@@ -172,7 +171,7 @@ def test_ticket_claim_uses_ticket_update_authority(db_session):
 
 
 def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_session):
-    actor_id = resolution_staff_id(db_session)
+    actor_id = uuid4()
     team = _team_member(db_session, actor_id)
     ticket = Ticket(
         title="Intermittent service",
