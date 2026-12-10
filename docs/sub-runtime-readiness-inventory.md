@@ -381,3 +381,12 @@ fixture sites. Both standalone histories above remain evidence of fixture
 authorship. The integrated ratchet records the complete measured population;
 production construction allowances and the per-file baseline are unchanged.
 Hosted acceptance must exercise this combined head and base.
+
+### Resolution-note fixture accounting — 2026-12-10
+
+The test-only construction census increases from809 to813: one fast SQLite
+engine/session pair exercises the typed notes participant; one migrated clone
+engine tests the frozen historical adoption contract; one migrated predecessor
+engine verifies the real715 expansion. Production constructor allowances are
+unchanged. SQLite is fast unit evidence only; PostgreSQL acceptance uses the
+real Alembic chain.

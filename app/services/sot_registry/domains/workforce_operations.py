@@ -1066,7 +1066,8 @@ DOMAIN = DomainSOT(
                 "state. Claim and complete are atomic coordinator commands: "
                 "Ticket and Team Inbox owners retain every underlying lifecycle "
                 "decision, while Work Orders remain open/snooze-only until their "
-                "native dispatch owner exposes an approved inline transition."
+                "native dispatch owner exposes an approved inline transition. "
+                "Ticket completion collects support-owned resolution notes and binds their digest to replay identity; the support owner retains the closure decision."
             ),
             contract=ServiceContract(
                 concerns=(

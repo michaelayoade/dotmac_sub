@@ -246,6 +246,14 @@ repeat observation repairs a legacy open queue item whose number is missing and
 records that repair in audit/event evidence. The per-radio advisory lock remains
 the deduplication authority; the Ticket owner remains the only identity writer.
 
+Automatic radio recovery is a typed `InternalResolutionObservation`, not staff
+resolution evidence. The lifecycle participant records an internal timeline
+comment and audit event, deduplicated by source, body and resolution cycle.
+Registration and matching still complete, while the ticket remains open until
+staff enter resolution notes and close it. Repeated observations do not spam
+the timeline. The hourly review returns `UnmatchedRadioReviewOutcome` with
+explicit counts awaiting notes; the task serializes those counts at its boundary.
+
 Customer-authored public replies have one staff-email consequence owned by the
 lifecycle command. After the comment is staged, the owner resolves active
 individual assignees from current Ticket assignment fields and queues one email

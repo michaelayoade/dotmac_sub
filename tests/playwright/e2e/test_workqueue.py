@@ -110,6 +110,9 @@ class TestNativeAgentWorkqueue:
         row.locator("summary").click()
         expect(row.get_by_role("button", name="Claim for me")).to_have_count(0)
         row.locator('input[name="confirmed"]').check()
+        row.locator('textarea[name="resolution_notes"]').fill(
+            "Repaired service and verified the connection."
+        )
         row.get_by_role("button", name="Complete through owner").click()
         admin_page.get_by_role("tab", name="Tickets").click()
         expect(

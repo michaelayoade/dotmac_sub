@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from app.models.team_inbox import (
     InboxConversationStatus,
 )
 from app.services.owner_commands import CommandContext
+from app.services.support import SupportTicketError
 from app.services.workqueue import WorkqueuePrincipal
 from app.services.workqueue.aggregator import build_workqueue
 from app.services.workqueue.commands import (
@@ -27,6 +29,7 @@ from app.services.workqueue.commands import (
 )
 from app.services.workqueue.types import ActionKind, ItemKind
 from tests.staff_identity_fixtures import add_bound_staff_user
+from tests.support_resolution_helpers import resolution_staff_id
 from tests.team_inbox_presence_fixtures import add_active_presence_lease
 
 
@@ -169,7 +172,7 @@ def test_ticket_claim_uses_ticket_update_authority(db_session):
 
 
 def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_session):
-    actor_id = uuid4()
+    actor_id = resolution_staff_id(db_session)
     team = _team_member(db_session, actor_id)
     ticket = Ticket(
         title="Intermittent service",
@@ -195,14 +198,29 @@ def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_sessio
             action=ActionKind.complete,
         ),
         confirmed=True,
+        resolution_notes="Repaired the connection and verified service.",
     )
 
+    with pytest.raises(SupportTicketError, match="resolution notes"):
+        execute_action(db_session, replace(command, resolution_notes=None))
+    db_session.refresh(ticket)
+    assert ticket.status == TicketStatus.open.value
+    assert (
+        db_session.query(IdempotencyKey)
+        .filter(IdempotencyKey.key == str(command.context.idempotency_key))
+        .count()
+        == 0
+    )
     first = execute_action(db_session, command)
     second = execute_action(db_session, command)
 
     assert first.result == "completed"
     assert second.replayed is True
     assert db_session.get(Ticket, ticket.id).status == TicketStatus.closed.value
+    with pytest.raises(WorkqueueActionError, match="idempotency key"):
+        execute_action(
+            db_session, replace(command, resolution_notes="Changed resolution.")
+        )
 
 
 def test_conversation_claim_participates_in_workqueue_root_transaction(db_session):

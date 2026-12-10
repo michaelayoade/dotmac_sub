@@ -127,6 +127,8 @@ from app.services.support_resolution_contracts import (
 from app.services.support_ticket_contracts import (
     AssignTicketServiceTeamFromAutomationCommand,
     InternalOperationalTicketSource,
+    InternalResolutionObservation,
+    InternalResolutionObservationOutcome,
     SetTicketPriorityFromAutomationCommand,
     SupportTicketCommentRealtimeChange,
     SupportTicketCommentRealtimeHint,
@@ -3593,6 +3595,69 @@ class Tickets:
             )
         db.flush()
         return ticket
+
+    @staticmethod
+    def stage_internal_resolution_observation_participant(
+        db: Session, *, observation: InternalResolutionObservation
+    ) -> InternalResolutionObservationOutcome:
+        """Stage machine evidence; staff still owns resolution notes and closure."""
+        if not db.in_transaction():
+            raise _ticket_error(
+                "internal_ticket_participant_requires_transaction",
+                "Internal ticket participants require a coordinating transaction.",
+            )
+        ticket = _lock_resolution_ticket(db, observation.ticket_id)
+        if ticket is None or not ticket.is_active:
+            raise _ticket_error("ticket_not_found", "Ticket not found")
+        metadata = dict(ticket.metadata_ or {})
+        if metadata.get("opened_by") != observation.source.value:
+            raise _ticket_error(
+                "internal_ticket_source_mismatch",
+                "Internal ticket evidence does not match its declared source.",
+            )
+        body = observation.body.strip()
+        previous = metadata.get("resolution_observation")
+        if isinstance(previous, dict) and (
+            previous.get("body") == body
+            and previous.get("source") == observation.source.value
+            and previous.get("cycle") == ticket.resolution_cycle
+        ):
+            return InternalResolutionObservationOutcome(
+                ticket_id=ticket.id, recorded=False
+            )
+        metadata["resolution_observation"] = {
+            "body": body,
+            "source": observation.source.value,
+            "observed_at": observation.observed_at.isoformat(),
+            "cycle": ticket.resolution_cycle,
+        }
+        ticket.metadata_ = metadata
+        db.add(
+            TicketComment(
+                ticket_id=ticket.id,
+                author_type=TicketCommentAuthorType.system.value,
+                body=f"Automatic resolution observation: {body}\nStaff must review this outcome and add resolution notes before closing the ticket.",
+                is_internal=True,
+                metadata_={
+                    "source": observation.source.value,
+                    "requires_resolution_notes": True,
+                },
+            )
+        )
+        from app.models.audit import AuditActorType
+        from app.services.audit_adapter import stage_audit_event
+
+        stage_audit_event(
+            db,
+            action="resolution_observed",
+            entity_type="support_ticket",
+            entity_id=str(ticket.id),
+            actor_type=AuditActorType.service,
+            actor_id=observation.source.value,
+            metadata={"resolution_cycle": ticket.resolution_cycle},
+        )
+        db.flush()
+        return InternalResolutionObservationOutcome(ticket_id=ticket.id, recorded=True)
 
     @staticmethod
     def get(db: Session, ticket_id: str) -> Ticket:

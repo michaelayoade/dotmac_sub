@@ -680,7 +680,7 @@ DOMAIN = DomainSOT(
                         "transaction-free session. Lifecycle helpers, SLA clocks, policy "
                         "evaluators, notifications, audit, and events are flush-only "
                         "participants. The unmatched-radio coordinator may request only the "
-                        "restricted silent-internal creation/observation participants; those "
+                        "restricted silent-internal creation/observation participants, including typed resolution observations that leave closure to staff; those "
                         "participants still allocate identity and stage audit/event evidence."
                         " Public comment invalidations register only after-commit callbacks; "
                         "the realtime transport never participates in or rejects the root "
@@ -844,6 +844,8 @@ DOMAIN = DomainSOT(
                 ),
                 test_refs=(
                     "tests/test_ticket_resolution_notes.py",
+                    "tests/test_unmatched_radio_queue.py",
+                    "tests/test_radio_registration.py",
                     "tests/integration/test_ticket_resolution_notes.py",
                     "tests/architecture/test_ticket_resolution_notes_boundary.py",
                     "tests/test_support_resolution_owner_reads.py",

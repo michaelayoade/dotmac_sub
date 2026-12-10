@@ -1,14 +1,92 @@
 """Resolution-note acceptance against PostgreSQL created by Alembic."""
 
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
 import pytest
-from sqlalchemy import select, text
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from alembic import command
+from app import config as app_config
 from app.models.support import Ticket, TicketResolutionNote, TicketStatus
 from app.schemas.support import TicketUpdate
 from app.services import support, ticket_resolution_notes
 from tests.support_resolution_helpers import resolution_staff_id
+
+
+@pytest.mark.parametrize("predecessor", ["001_squashed", "714_ncc_filing_profiles"])
+def test_real_chain_defers_notes_until715_and_preserves_historical_tickets(
+    cloned_database: Callable[[str], URL],
+    monkeypatch: pytest.MonkeyPatch,
+    predecessor: str,
+) -> None:
+    url = cloned_database(predecessor)
+    engine = create_engine(url)
+    ticket_ids = (uuid4(), uuid4())
+    try:
+        with engine.begin() as db:
+            assert not inspect(db).has_table("ticket_resolution_notes")
+            assert "resolution_note_id" not in {
+                c["name"]
+                for c in inspect(db).get_columns("support_resolution_requests")
+            }
+            assert "resolution_cycle" not in {
+                c["name"] for c in inspect(db).get_columns("support_tickets")
+            }
+            if predecessor == "714_ncc_filing_profiles":
+                for ticket_id, status in zip(
+                    ticket_ids,
+                    (TicketStatus.closed, TicketStatus.pending_confirmation),
+                    strict=True,
+                ):
+                    db.execute(
+                        text("""INSERT INTO support_tickets
+                        (id,title,status,priority,channel,description_is_internal,is_active,created_at,updated_at)
+                        VALUES (:id,'Historical resolution',:status,'normal','web',true,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                    """),
+                        {"id": ticket_id, "status": status.value},
+                    )
+        monkeypatch.setattr(
+            app_config,
+            "settings",
+            replace(
+                app_config.settings,
+                database_url=url.render_as_string(hide_password=False),
+                migration_database_url=url.render_as_string(hide_password=False),
+            ),
+        )
+        root = Path(__file__).resolve().parents[2]
+        config = Config(str(root / "alembic.ini"))
+        config.set_main_option("script_location", str(root / "alembic"))
+        command.upgrade(config, "heads")
+        with engine.connect() as db:
+            assert inspect(db).has_table("ticket_resolution_notes")
+            assert db.scalar(text("SELECT count(*) FROM ticket_resolution_notes")) == 0
+            assert "resolution_note_id" in {
+                c["name"]
+                for c in inspect(db).get_columns("support_resolution_requests")
+            }
+            if predecessor == "714_ncc_filing_profiles":
+                for ticket_id, status in zip(
+                    ticket_ids,
+                    (TicketStatus.closed, TicketStatus.pending_confirmation),
+                    strict=True,
+                ):
+                    row = db.execute(
+                        text(
+                            "SELECT status,resolution_cycle FROM support_tickets WHERE id=:id"
+                        ),
+                        {"id": ticket_id},
+                    ).one()
+                    assert tuple(row) == (status.value, 0)
+    finally:
+        engine.dispose()
 
 
 def test_resolution_and_closure_are_atomic_and_reopening_requires_new_evidence(

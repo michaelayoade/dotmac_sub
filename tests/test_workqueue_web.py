@@ -179,4 +179,6 @@ def test_web_projection_exposes_identity_state_urgency_owner_hint_and_next_actio
     assert claim_hidden["request_id"]
     assert claim_hidden["state_fingerprint"]
     assert row.complete_action.confirmation is not None
+    assert row.complete_action.fields[0].key == "resolution_notes"
+    assert row.complete_action.fields[0].required
     assert projection.generated_at_label.endswith("WAT")

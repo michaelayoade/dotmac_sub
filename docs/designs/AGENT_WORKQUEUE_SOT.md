@@ -231,3 +231,12 @@ to `retired` only when the shared ledger proves:
 
 Production cutover evidence is operational evidence, not a code assertion.
 Local worktrees and similarly named routes do not satisfy these gates.
+
+## Ticket closure evidence
+
+Ticket completion collects required resolution notes using the policy supplied
+by the support lifecycle owner. The typed workqueue command passes those notes
+through `TicketUpdate` in the same coordinator transaction. Blank or missing
+notes roll back the action and its idempotency reservation. Ticket-completion
+replay identity includes a digest of the normalized notes; changed evidence
+cannot replay a prior completion. Conversation completion is unchanged.

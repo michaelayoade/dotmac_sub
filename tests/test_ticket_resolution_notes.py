@@ -11,6 +11,7 @@ from app.models.support import (
     SupportResolutionRequest,
     Ticket,
     TicketAccessToken,
+    TicketComment,
     TicketResolutionNote,
     TicketStatus,
 )
@@ -18,6 +19,10 @@ from app.models.system_user import SystemUser
 from app.services import audit_adapter, owner_commands, support
 from app.services import ticket_resolution_notes as notes
 from app.services.owner_commands import CommandContext
+from app.services.support_ticket_contracts import (
+    InternalOperationalTicketSource,
+    InternalResolutionObservation,
+)
 
 
 @pytest.fixture
@@ -29,6 +34,7 @@ def resolution_rig(monkeypatch):
         TicketResolutionNote.__table__,
         TicketAccessToken.__table__,
         SupportResolutionRequest.__table__,
+        TicketComment.__table__,
     ):
         table.create(engine)
     context = CommandContext.system(
@@ -207,3 +213,44 @@ def test_inactive_staff_cannot_supply_resolution_evidence(resolution_rig):
         record(db, ticket, staff)
     assert error.value.code == "resolution_notes_actor_required"
     assert not notes.history(db, ticket_id=ticket.id)
+
+
+def test_machine_resolution_observations_preserve_staff_closure_and_deduplicate(
+    resolution_rig, monkeypatch
+):
+    db, ticket, _staff = resolution_rig
+    source = InternalOperationalTicketSource.unmatched_radio_queue
+    ticket.metadata_ = {"opened_by": source.value}
+    monkeypatch.setattr(
+        support,
+        "_lock_resolution_ticket",
+        lambda db, ticket_id: db.get(Ticket, ticket_id),
+    )
+    observation = InternalResolutionObservation(
+        ticket_id=ticket.id,
+        source=source,
+        body="Radio matching confirmed.",
+        observed_at=datetime.now(UTC),
+    )
+    first = support.Tickets.stage_internal_resolution_observation_participant(
+        db, observation=observation
+    )
+    retry = support.Tickets.stage_internal_resolution_observation_participant(
+        db, observation=observation
+    )
+    assert first.recorded and not retry.recorded
+    assert len(db.scalars(select(TicketComment)).all()) == 1
+    assert not notes.history(db, ticket_id=ticket.id)
+    assert ticket.status == TicketStatus.open.value
+    with pytest.raises(support.SupportTicketError, match="resolution notes"):
+        support._write_ticket_status(ticket, TicketStatus.closed, source="test")
+    support._write_ticket_status(
+        ticket, TicketStatus.pending_confirmation, source="test"
+    )
+    support._write_ticket_status(
+        ticket, TicketStatus.open, source="dispute", allow_reopen=True
+    )
+    assert support.Tickets.stage_internal_resolution_observation_participant(
+        db, observation=observation
+    ).recorded
+    assert len(db.scalars(select(TicketComment)).all()) == 2
