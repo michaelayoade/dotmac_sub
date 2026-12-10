@@ -633,6 +633,8 @@ def test_domain_sot_relationships_encode_cross_domain_dependencies() -> None:
         "service_intent.catalog_policy",
         "network.identity",
         "network.ip_assignment_lifecycle",
+        "network.radius_sessions",
+        "ui.status_presentation",
         "support.ticket_lifecycle",
         "gis.customer_regions",
     )
@@ -712,6 +714,7 @@ def test_domain_sot_relationships_encode_cross_domain_dependencies() -> None:
         "financial.payments",
         "network.device_state",
         "network.connection_health",
+        "network.radius_sessions",
         "network.outage_lifecycle",
         "network.access_path",
         "network.radio_signal",

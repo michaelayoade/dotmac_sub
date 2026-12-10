@@ -783,7 +783,7 @@ def customers_list(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     is_fragment = bool(request.headers.get("HX-Request"))
     if is_fragment or eager:
-        page_data: dict[str, Any] = (
+        page_data: dict[str, Any] = dict(
             web_customer_lists_service.build_customers_index_context(
                 db=db,
                 list_query=list_query,

@@ -732,6 +732,23 @@ Dashboard implementation notes:
 #### `GET /admin/customers`
 **Template:** `admin/customers/index.html`
 
+The list displays the existing account lifecycle `status` as **Billing Status**
+without changing its filter or sort keys. Its separate **Connectivity Status**
+column uses `ui.customer_list_projection` and the same subscription-scoped
+`network.radius_sessions.subscription_session_snapshots` evidence as the
+Customer 360 Network panel. For active services, a connected snapshot renders
+**Online** (positive/green), a stale open session renders **Away**
+(warning/amber), and no open session renders **Offline** (negative/red). A
+customer with no active service renders **No active service** (neutral/gray).
+When several active services exist, connected takes precedence over stale,
+then offline. The page batches the session read for its visible customers and
+shows only a colored dot and text, never an observation time. CSV export does
+not include this time-sensitive page indicator. The customer detail page's
+connection behavior is unchanged.
+
+Customer names link to their detail pages. The list has no Actions column,
+view/edit icon links, or per-row action menu.
+
 ```python
 {
     "customers": list[dict],            # Each:
@@ -1997,6 +2014,25 @@ The role editor submits role attributes and the complete visible permission
 policy to `auth.rbac_catalog` in one atomic command. Saving permissions preserves
 an unchanged legacy role name; only a genuine rename must satisfy the canonical
 lowercase identifier syntax.
+
+The permissions catalog defaults to 15 rows. Its server-owned query searches
+keys and descriptions, filters by domain across the complete catalog, counts
+active and inactive permissions, and sorts by key with a stable ID tie-breaker.
+The URL retains search, domain, page, and page size; changing filters starts at
+page one. Domain choices come from the complete catalog, not only the current
+page.
+
+The Bandwidth & Usage report paginates each already-loaded table independently
+at 15 rows. The existing top-consumer projection remains bounded to its top 20
+consumers; changing the visible table page does not alter report totals, the
+chart, or CSV export. The Walled Garden router-readiness card likewise shows
+10 rows at a time while status counts continue to cover the full router fleet.
+These read-only embedded tables show all rows if JavaScript is unavailable.
+
+The Ticket Settings ticket-type editor shows 15 matching types at a time.
+Search resets to the first page, and opening an editor moves to the page
+containing that type. Other pages remain mounted in the form so saving still
+submits the full ticket-type policy, including types outside the visible page.
 
 ---
 

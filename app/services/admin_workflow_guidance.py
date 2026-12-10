@@ -315,11 +315,13 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Locate and confirm a customer before acting.",
         (),
         "Search by name, phone, email, account number, business name, or known identifier.",
-        "Use filters to narrow the list, including Unassigned under Region when following a regional performance link, then open the matching customer.",
+        "Use filters to narrow the list, including Unassigned under Region when following a regional performance link, then select the matching customer's name to open their details.",
         "Confirm contact details, billing account, service address, active service, and recent history.",
         "For bulk deletion, review the preview and confirm the selected customers, eligible count, and skipped accounts before continuing. If the impact has changed, preview again before confirming.",
         "Review the bulk result for each customer. Earlier successful deletions remain complete when a later customer is skipped or blocked; repeated selections and unknown customer types do not count as deletions.",
         notes=(
+            "Billing Status shows the account lifecycle. Connectivity Status shows Online in green for a fresh active-service session, Away in amber for a stale open session, Offline in red when active services have no open session, and No active service in gray when none is active.",
+            "Open a customer by selecting their name; the list has no per-row action menu.",
             "If records are similar, stop and compare the billing account and subscription before changing anything.",
             "The customer table and totals load after the filters. If loading fails, use Load the list directly to retry the same filters.",
             "Before a filtered bulk action, confirm the region and status filters still describe the intended customers in the preview.",
@@ -1082,15 +1084,23 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Export NCC complaints",
         "Customer experience managers, compliance staff",
         "Prepare the weekly NCC complaints CSV for Box submission.",
-        ("/admin/reports/ncc-complaints", "/admin/reports/ncc-weekly-runs"),
+        (
+            "/admin/reports/ncc-complaints",
+            "/admin/reports/ncc-complaints/mappings",
+            "/admin/reports/ncc-weekly-runs",
+        ),
         "Use the default completed Monday-Sunday reporting week unless NCC has explicitly named another date range.",
         "Review the customer ticket values shown in the table and the Not yet filable count; resolve every FAIL before exporting.",
+        "Scan the compact table for filing status, ticket, customer, subject, category, opening date, complaint status, and SLA result. Open Details on a row to review its remaining NCC fields.",
+        "Use Choose columns to show the fields needed for this review. Show all reveals every table field, and Reset to default restores the compact view; these choices stay in this browser across pages and reporting weeks.",
         "Download the CSV and confirm the filename follows the required week format, such as 36_2026_COMPLAINTS_DOTMAC.csv.",
         "Upload exactly one CSV file to the provider folder in Box.",
         notes=(
             "Only tickets linked to a customer appear; shared infrastructure and other customerless tickets are excluded.",
             "Do not submit the validation workbook or any file with multiple sheets.",
             "Scheduled NCC delivery preserves the same single CSV artifact for the completed reporting week.",
+            "With NCC mapping write access, open Filing mappings and import both the NCC data dictionary and validated template as a draft.",
+            "Map Selfcare ticket values, then preview a completed Monday-Sunday week with complaints. Resolve all errors before publishing the mapping for its effective week.",
         ),
     ),
     _guide(
@@ -1365,6 +1375,8 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "For Upcoming Charges, choose the postpaid or prepaid view, narrow the cohort with the available filters, and use the optional month/year or summary view when you need a focused planning period.",
         "For Network Usage, select both dates to limit ONT records by their last update. The infrastructure totals remain a current snapshot; clear the dates to see the latest available records.",
         "For Customers, apply the date and status filters before comparing KPIs; reveal the detailed cohort to inspect usage, growth, and regional breakdown, then export the same scope if authorized.",
+        "For Online Activity, review the subscriber name beside its number and read Last activity in WAT; the relative hint updates while the page is open, and CSV retains the UTC timestamp.",
+        "For Agent Performance and My Performance, choose a preset period or Custom. From and To appear only for Custom and both dates are required before applying it; preset dates are calculated from the selected period.",
         route_templates=("/admin/reports",),
     ),
     _guide(
@@ -1520,6 +1532,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "For API keys, choose a clear purpose, narrow scopes and an expiry. System-owned keys are shared with permissioned administrators; subscriber-owned keys appear alongside those shared keys for their owner.",
             "Create and Rotate show the secret once in the submitted page. Copy it securely before leaving; it is never included in a redirect URL. Rotation replaces the old secret immediately; revocation disables the key.",
             "A failed save does not present a new secret or a successful change. Review current state and audit evidence before retrying an uncertain request. Creation limits guide web requests and can be exceeded by concurrent or other administration requests.",
+            "On Roles and Permissions, use the page controls to move through the complete list. Permission search and domain filters apply before paging; page links keep the selected scope.",
         ),
         excluded_route_prefixes=("/admin/system/email",),
     ),
@@ -2366,14 +2379,15 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
     ),
     "ncc-complaints-report": (
         _action("select-report-week", "Select the reporting week", 0),
-        _action("validate-complaints", "Validate complaint rows", 1),
+        _action("validate-complaints", "Validate complaint rows", 1, 2),
+        _action("choose-complaint-columns", "Choose table columns", 3),
         _action(
-            "export-ncc-csv", "Export the NCC CSV", 2, permission="reports:ncc:export"
+            "export-ncc-csv", "Export the NCC CSV", 4, permission="reports:ncc:export"
         ),
         _action(
             "submit-ncc-csv",
             "Submit the CSV to Box",
-            3,
+            5,
             permission="reports:ncc:export",
         ),
     ),
@@ -2621,6 +2635,8 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         ),
         _action("review-network-report", "Review network report scope", 5),
         _action("review-customer-report", "Review customer report details", 6),
+        _action("review-online-activity", "Review subscriber activity", 7),
+        _action("choose-agent-performance-period", "Choose a performance period", 8),
     ),
     "churn-report": (
         _action("choose-churn-window", "Choose the churn date range", 0),

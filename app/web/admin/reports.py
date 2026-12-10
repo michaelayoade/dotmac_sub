@@ -12,7 +12,16 @@ from urllib.parse import quote, quote_plus, urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +36,7 @@ from app.models.team_inbox import InboxConversation, InboxConversationStatus
 from app.services import crm_reporting as crm_reporting_service
 from app.services import (
     display_format,
+    ncc_filing,
     ncc_workbook,
     team_inbox_assignment,
     team_inbox_outbound,
@@ -53,6 +63,13 @@ from app.services.auth_dependencies import (
 from app.services.billing import reporting as billing_reporting
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
+from app.services.ncc_filing_profile import (
+    MAX_WORKBOOK_BYTES,
+    DateStyle,
+    IssueSource,
+    VerifiedFacts,
+)
+from app.services.owner_commands import CommandContext
 from app.services.sales import reports as sales_reports_service
 from app.timezone import APP_TIMEZONE
 
@@ -3088,7 +3105,6 @@ def reports_ncc_complaints(
         db=db,
         query=ncc_complaints_service.NccComplaintsReportQuery(start=start, end=end),
     )
-    report = snapshot.as_legacy_dict()
     requested_list_query = ncc_complaints_service.NCC_COMPLAINTS_LIST_DEFINITION.build_query(
         search=None,
         filters={"date_from": effective_date_from, "date_to": effective_date_to},
@@ -3104,26 +3120,17 @@ def reports_ncc_complaints(
         snapshot,
         list_query=requested_list_query,
     )
-    # Surface, per row, whether it is filable — the workbook's own validator
-    # is the authority, so the officer sees exactly what CRM's export would.
-    rows = []
-    for item in table_page.records:
-        display_record = item.as_mapping()
-        filing_record = ncc_workbook.template_export_rows([display_record])[0]
-        status = ncc_workbook.validation_status(filing_record)
-        display_record["VALIDATION STATUS"] = status
-        rows.append(
-            {
-                "record": display_record,
-                "validation": status,
-                "ok": status.startswith("[OK]"),
-            }
-        )
-    not_filable = sum(
-        1
-        for record in ncc_workbook.template_export_rows(report["records"])
-        if not ncc_workbook.validation_status(record).startswith("[OK]")
+    filing_error = ""
+    try:
+        active = ncc_filing.filing_for_report(db=db, snapshot=snapshot)
+    except ncc_filing.NccFilingError as exc:
+        active = None
+        filing_error = exc.message
+    filing = active.filing if active else None
+    table_view = ncc_complaints_service.project_complaints_table_page(
+        table_page=table_page, filing=filing, filing_error=filing_error
     )
+    not_filable = active.not_filable_count if active else snapshot.total_complaints
     weekly_configuration = ncc_weekly_delivery_service.get_configuration(db=db)
     weekly_runs = ncc_weekly_delivery_service.list_recent_runs(
         db=db,
@@ -3135,10 +3142,15 @@ def reports_ncc_complaints(
         "active_menu": "reports",
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
-        "report": report,
-        "columns": report["columns"],
-        "rows": rows,
+        "report": snapshot,
+        "table_view": table_view,
         "not_filable": not_filable,
+        "ncc_unclassified_count": filing.unclassified_count
+        if filing
+        else snapshot.unclassified_count,
+        "ncc_filing_error": filing_error,
+        "ncc_filing_version": active.version_id if active is not None else None,
+        "ncc_mapping_permission": ncc_filing.PERMISSION,
         "date_from": effective_date_from,
         "date_to": effective_date_to,
         "window": {"start": start.isoformat(), "end": end.isoformat()},
@@ -3162,15 +3174,266 @@ def reports_ncc_complaints_export(
     db: Session = Depends(get_db),
 ):
     start, end = _ncc_complaints_window(date_from, date_to)
-    report = ncc_complaints_service.build_report(db, start=start, end=end)
-    rows = ncc_workbook.template_export_rows(report["records"])
-    content = ncc_workbook.build_csv(rows, list(ncc_workbook.TEMPLATE_COLUMNS))
+    snapshot = ncc_complaints_service.query_report(
+        db=db,
+        query=ncc_complaints_service.NccComplaintsReportQuery(start=start, end=end),
+    )
+    try:
+        filing = ncc_filing.filing_for_report(db=db, snapshot=snapshot)
+    except ncc_filing.NccFilingError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    if filing.version_id is not None and (
+        filing.not_filable_count or not filing.row_count
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="This week has filing errors or no complaints. Review the NCC report before exporting.",
+        )
+    content = filing.csv
     filename = ncc_workbook.export_filename_for_window(start=start, end=end)
     return Response(
         content,
         media_type=ncc_workbook.CSV_CONTENT_TYPE,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+# ── NCC filing profile administration ────────────────────────────────────
+
+_NCC_MAPPING_PATH = "/admin/reports/ncc-complaints/mappings"
+
+
+def _ncc_profile_redirect(
+    version_id: UUID | None = None,
+    *,
+    week: date | None = None,
+    page: int = 1,
+    error: str = "",
+) -> RedirectResponse:
+    args = {"page": str(page)}
+    if week:
+        args["week"] = week.isoformat()
+    if error:
+        args["error"] = error
+    path = (
+        _NCC_MAPPING_PATH if version_id is None else f"{_NCC_MAPPING_PATH}/{version_id}"
+    )
+    return RedirectResponse(f"{path}?{urlencode(args)}", status_code=303)
+
+
+def _ncc_profile_context(request: Request) -> CommandContext:
+    from app.web.admin import get_current_user
+
+    user = get_current_user(request)
+    actor = user.get("actor_id") or user.get("id")
+    if not actor:
+        raise HTTPException(
+            status_code=403, detail="An identifiable administrator is required."
+        )
+    return CommandContext.system(
+        actor=str(actor),
+        scope=ncc_filing.OWNER,
+        reason="NCC filing mapping administration",
+    )
+
+
+@router.get(
+    "/ncc-complaints/mappings",
+    response_class=HTMLResponse,
+    dependencies=[
+        Depends(require_permission("reports:ncc:read")),
+        Depends(require_permission(ncc_filing.PERMISSION)),
+    ],
+)
+@router.get(
+    "/ncc-complaints/mappings/{version_id}",
+    response_class=HTMLResponse,
+    dependencies=[
+        Depends(require_permission("reports:ncc:read")),
+        Depends(require_permission(ncc_filing.PERMISSION)),
+    ],
+)
+def reports_ncc_mappings(
+    request: Request,
+    version_id: UUID | None = None,
+    week: date | None = None,
+    page: int = Query(1, ge=1),
+    db: Session = Depends(get_db),
+):
+    from app.web.admin import get_current_user, get_sidebar_stats
+
+    effective_week = week or ncc_filing.completed_week()
+    error = request.query_params.get("error", "")
+    preview = None
+    version = None
+    if version_id is not None:
+        try:
+            version = ncc_filing.get_version(db=db, version_id=version_id)
+            if week is not None:
+                preview = ncc_filing.preview_version(
+                    db=db, version_id=version_id, week=effective_week
+                )
+        except ncc_filing.NccFilingError as exc:
+            error = exc.message
+    return templates.TemplateResponse(
+        "admin/reports/ncc_filing_mappings.html",
+        {
+            "request": request,
+            "active_page": "reports-ncc-complaints",
+            "active_menu": "reports",
+            "current_user": get_current_user(request),
+            "sidebar_stats": get_sidebar_stats(db),
+            "versions": ncc_filing.list_versions(db=db),
+            "version": version,
+            "preview": preview,
+            "week": effective_week,
+            "error": error,
+            "base": _NCC_MAPPING_PATH,
+            "page": page,
+            "source_types": tuple(IssueSource),
+            "date_styles": tuple(DateStyle),
+        },
+    )
+
+
+@router.post(
+    "/ncc-complaints/mappings/upload",
+    dependencies=[
+        Depends(require_permission("reports:ncc:read")),
+        Depends(require_permission(ncc_filing.PERMISSION)),
+    ],
+)
+def reports_ncc_mapping_upload(
+    request: Request,
+    dictionary: UploadFile = File(...),
+    template: UploadFile = File(...),
+):
+    context = _ncc_profile_context(request)
+    limit = MAX_WORKBOOK_BYTES + 1
+    try:
+        with db_session_adapter.owner_command_session() as db:
+            version_id = ncc_filing.import_workbooks(
+                db=db,
+                command=ncc_filing.ImportWorkbooks(
+                    context=context,
+                    dictionary=dictionary.file.read(limit),
+                    template=template.file.read(limit),
+                ),
+            )
+    except ncc_filing.NccFilingError as exc:
+        return _ncc_profile_redirect(error=exc.message)
+    return _ncc_profile_redirect(version_id, week=ncc_filing.completed_week())
+
+
+@router.post(
+    "/ncc-complaints/mappings/{version_id}/edit",
+    dependencies=[
+        Depends(require_permission("reports:ncc:read")),
+        Depends(require_permission(ncc_filing.PERMISSION)),
+    ],
+)
+def reports_ncc_mapping_edit(
+    request: Request,
+    version_id: UUID,
+    revision: int = Form(...),
+    week: date = Form(...),
+    page: int = Form(1, ge=1),
+    action: Literal["settings", "issue", "intake", "verify"] = Form(...),
+    source_type: IssueSource = Form(IssueSource.ticket_type),
+    dates: DateStyle | None = Form(None),
+    source_value: str = Form("", max_length=120),
+    target: str = Form("", max_length=120),
+    ticket_id: UUID | None = Form(None),
+    language: str = Form("", max_length=80),
+    complaint_type: str = Form("", max_length=80),
+    escalation_reference: str = Form("", max_length=100),
+    device_id: str = Form("", max_length=15),
+    issue_code: str = Form("", max_length=20),
+    intake_source: str = Form("", max_length=80),
+    note: str = Form("", max_length=500),
+):
+    edit: ncc_filing.Edit
+    match action:
+        case "settings":
+            if dates is None:
+                return _ncc_profile_redirect(
+                    version_id,
+                    week=week,
+                    page=page,
+                    error="Choose the CAB date format before saving.",
+                )
+            edit = ncc_filing.MappingSettings(dates=dates, issue_source=source_type)
+        case "issue":
+            edit = ncc_filing.IssueMapping(source_value=source_value, code=target)
+        case "intake":
+            edit = ncc_filing.IntakeMapping(source_value=source_value, channel=target)
+        case "verify":
+            if ticket_id is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Choose the native support ticket to verify.",
+                )
+            edit = VerifiedFacts(
+                ticket_id=ticket_id,
+                language=language,
+                complaint_type=complaint_type,
+                note=note.strip(),
+                escalation_reference=escalation_reference.strip(),
+                device_id=device_id.strip(),
+                issue_code=issue_code,
+                intake_source=intake_source,
+            )
+
+    try:
+        with db_session_adapter.owner_command_session() as db:
+            ncc_filing.update_mapping(
+                db=db,
+                command=ncc_filing.UpdateMapping(
+                    context=_ncc_profile_context(request),
+                    version_id=version_id,
+                    revision=revision,
+                    edit=edit,
+                    week=week,
+                ),
+            )
+    except ncc_filing.NccFilingError as exc:
+        return _ncc_profile_redirect(
+            version_id, week=week, page=page, error=exc.message
+        )
+    return _ncc_profile_redirect(version_id, week=week, page=page)
+
+
+@router.post(
+    "/ncc-complaints/mappings/{version_id}/publish",
+    dependencies=[
+        Depends(require_permission("reports:ncc:read")),
+        Depends(require_permission(ncc_filing.PERMISSION)),
+    ],
+)
+def reports_ncc_mapping_publish(
+    request: Request,
+    version_id: UUID,
+    revision: int = Form(...),
+    week: date = Form(...),
+    effective_week: date = Form(...),
+    preview_digest: str = Form(..., min_length=64, max_length=64),
+):
+    try:
+        with db_session_adapter.owner_command_session() as db:
+            ncc_filing.publish_mapping(
+                db=db,
+                command=ncc_filing.PublishMapping(
+                    context=_ncc_profile_context(request),
+                    version_id=version_id,
+                    revision=revision,
+                    week=week,
+                    effective_week=effective_week,
+                    preview_digest=preview_digest,
+                ),
+            )
+    except ncc_filing.NccFilingError as exc:
+        return _ncc_profile_redirect(version_id, week=week, error=exc.message)
+    return _ncc_profile_redirect(version_id, week=week)
 
 
 # ── NCC Regulatory Pack (① + ② + ③) ──────────────────────────────────────────
@@ -3737,10 +4000,13 @@ def reports_operational_page(
     search: str | None = Query(default=None, max_length=120),
     service_team_id: str | None = None,
     page: int = Query(default=1, ge=1),
-    per_page: int = Query(default=50, ge=10, le=200),
+    per_page: int | None = Query(default=None, ge=10, le=200),
     db: Session = Depends(get_db),
 ):
     definition = _operational_definition(request, report_slug)
+    per_page = per_page or crm_reporting_service.operational_report_default_per_page(
+        definition.slug
+    )
     period = None
     if definition.slug in _LAZY_AGENT_REPORTS:
         period = _agent_performance_period(

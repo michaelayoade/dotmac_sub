@@ -268,15 +268,15 @@ def test_customer_whatsapp_template_lookup_fetch_handles_non_json_errors():
     )
 
 
-def test_customer_send_email_action_opens_template_modal_for_email_channel():
+def test_customer_email_modal_remains_on_detail_without_list_row_actions():
     table_template = (REPO_ROOT / "templates/admin/customers/_table.html").read_text()
     page_template = (REPO_ROOT / "templates/admin/customers/index.html").read_text()
     detail_template = (REPO_ROOT / "templates/admin/customers/detail.html").read_text()
 
     assert "mailto:" not in table_template
-    assert "customer-send-message" in table_template
-    assert "can_send_customer_messages" in table_template
-    assert "channel: 'email'" in table_template
+    assert "customer-send-message" not in table_template
+    assert "can_send_customer_messages" not in table_template
+    assert "channel: 'email'" not in table_template
     assert "const { id, type, channel } = e.detail;" in page_template
     assert "this.resetSendMessageForm(channel);" in page_template
     assert "can_send_customer_messages" in detail_template

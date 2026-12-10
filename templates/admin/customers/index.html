@@ -140,7 +140,7 @@
                         <span x-show="searchQuery" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Search: ${searchQuery}`"></span>
                         <span x-show="currentCustomerType" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Type: ${customerTypeLabel()}`"></span>
                         <span x-show="currentBillingMode" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Billing: ${billingModeLabel()}`"></span>
-                        <span x-show="currentStatus" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Status: ${titleCase(currentStatus)}`"></span>
+                        <span x-show="currentStatus" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`Billing Status: ${titleCase(currentStatus)}`"></span>
                         <span x-show="currentInfrastructureId" x-cloak class="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800" x-text="`${titleCase(currentInfrastructureType)} filtered`"></span>
                         <a x-show="activeFilterCount > 0" x-cloak href="{{ '/admin/customers?eager=true' if eager|default(false) else '/admin/customers' }}" class="font-semibold text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300">Clear filters</a>
                     </div>
@@ -189,7 +189,7 @@
                         </div>
                         <div>
                             {% set status_options = [
-                                {"value": "", "label": "All Status"},
+                                {"value": "", "label": "All Billing Statuses"},
                                 {"value": "active", "label": "Active"},
                                 {"value": "blocked", "label": "Blocked"},
                                 {"value": "suspended", "label": "Suspended"},
@@ -199,7 +199,7 @@
                                 {"value": "canceled", "label": "Canceled"},
                                 {"value": "inactive", "label": "Inactive"}
                             ] %}
-                            {{ filter_select("status", status_options, value=status or "", label="Status", color="amber", attrs=live_filter_attrs) }}
+                            {{ filter_select("status", status_options, value=status or "", label="Billing Status", color="amber", attrs=live_filter_attrs) }}
                         </div>
                         <div>
                             {{ filter_select("region_id", [{"value": "", "label": "All regions"}] + region_options, value=region_id or "", label="Region", color="amber", attrs=live_filter_attrs) }}

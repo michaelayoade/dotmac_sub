@@ -119,7 +119,7 @@
                 <h2 x-ref="ticketTypesHeading" tabindex="-1" class="text-lg font-semibold text-slate-900 dark:text-white">Ticket Types</h2>
                 <div class="flex flex-wrap items-end gap-3">
                     <label class="grid gap-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Search ticket types
-                        <input type="search" x-model="typeSearch" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <input type="search" x-model="typeSearch" @input="typePage = 1" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal normal-case text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     </label>
                     <button type="button" @click="addTicketType()" class="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600">Add ticket type</button>
                 </div>
@@ -138,7 +138,7 @@
                     </thead>
                     <tbody>
                         <template x-for="(value, index) in ticketTypeValues" :key="index">
-                            <tr x-show="index === editingType || matches(value, typeSearch)" class="border-b border-slate-200 last:border-0 dark:border-slate-700">
+                            <tr x-show="typeVisible(index)" class="border-b border-slate-200 last:border-0 dark:border-slate-700">
                                 <td class="break-words px-3 py-2">
                                     <span x-show="index !== editingType" x-text="value || 'New ticket type'"></span>
                                     <input x-show="index === editingType" type="text" name="ticket_type_values" x-model="ticketTypeValues[index]"
@@ -185,7 +185,15 @@
                         </template>
                     </tbody>
                 </table>
-                <p x-show="editingType === null && !ticketTypeValues.some(value => matches(value, typeSearch))" class="px-3 py-4 text-sm" role="status" x-text="typeSearch ? 'No matching ticket types.' : 'No ticket types configured.'"></p>
+                <p x-show="!matchingTypeIndices.length" class="px-3 py-4 text-sm" role="status" x-text="typeSearch ? 'No matching ticket types.' : 'No ticket types configured.'"></p>
+            </div>
+            <div x-show="matchingTypeIndices.length" class="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-300">
+                <p role="status" aria-live="polite" x-text="`Showing ${(activeTypePage - 1) * typePageSize + 1} to ${Math.min(activeTypePage * typePageSize, matchingTypeIndices.length)} of ${matchingTypeIndices.length} ticket types`"></p>
+                <nav class="flex items-center gap-2" aria-label="Ticket types pagination">
+                    <button type="button" @click="typePage = activeTypePage - 1" :disabled="activeTypePage === 1" class="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-50 dark:border-slate-600">Previous</button>
+                    <span class="tabular-nums" x-text="`Page ${activeTypePage} of ${typePageCount}`"></span>
+                    <button type="button" @click="typePage = activeTypePage + 1" :disabled="activeTypePage === typePageCount" class="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-50 dark:border-slate-600">Next</button>
+                </nav>
             </div>
         </section>
 
@@ -391,6 +399,8 @@ function ticketSettingsPage() {
     return {
         section: {{ selected_section|tojson }},
         typeSearch: '',
+        typePage: 1,
+        typePageSize: 15,
         editingType: null,
         overrideSearch: '',
         focusedOverride: null,
@@ -414,8 +424,24 @@ function ticketSettingsPage() {
         matches(value, search) {
             return value.toLowerCase().includes(search.trim().toLowerCase());
         },
+        get matchingTypeIndices() {
+            return this.ticketTypeValues
+                .map((value, index) => index)
+                .filter(index => index === this.editingType || this.matches(this.ticketTypeValues[index], this.typeSearch));
+        },
+        get typePageCount() {
+            return Math.max(1, Math.ceil(this.matchingTypeIndices.length / this.typePageSize));
+        },
+        get activeTypePage() {
+            return Math.min(this.typePage, this.typePageCount);
+        },
+        typeVisible(index) {
+            const position = this.matchingTypeIndices.indexOf(index);
+            return position >= 0 && Math.floor(position / this.typePageSize) + 1 === this.activeTypePage;
+        },
         editTicketType(index) {
             this.editingType = index;
+            this.typePage = Math.floor(this.matchingTypeIndices.indexOf(index) / this.typePageSize) + 1;
             this.$nextTick(() => document.getElementById('ticket-type-name-' + index).focus());
         },
         addTicketType() {

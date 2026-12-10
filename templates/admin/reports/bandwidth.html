@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card %}
+{% from "components/ui/list_macros.html" import client_table_pagination %}
 
 {% block title %}Bandwidth & Usage - Admin{% endblock %}
 
@@ -93,7 +94,7 @@
             <h2 class="mb-4 text-lg font-display font-bold text-slate-900 dark:text-white">Usage by Plan</h2>
             {% if usage_by_plan %}
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                <table id="bandwidth-plans" data-page-size="15" data-item-label="plans" class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
                     <thead>
                         <tr>
                             <th class="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Plan</th>
@@ -114,6 +115,7 @@
                     </tbody>
                 </table>
             </div>
+            {{ client_table_pagination('bandwidth-plans', 'Usage by plan') }}
             {% else %}
             <p class="text-sm text-slate-500 dark:text-slate-400">No bandwidth data available for this period.</p>
             {% endif %}
@@ -124,7 +126,7 @@
             <h2 class="mb-4 text-lg font-display font-bold text-slate-900 dark:text-white">Top Consumers</h2>
             {% if top_consumers %}
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                <table id="bandwidth-consumers" data-page-size="15" data-item-label="consumers" class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
                     <thead>
                         <tr>
                             <th class="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Subscriber</th>
@@ -145,6 +147,7 @@
                     </tbody>
                 </table>
             </div>
+            {{ client_table_pagination('bandwidth-consumers', 'Top consumers') }}
             {% else %}
             <p class="text-sm text-slate-500 dark:text-slate-400">No consumer data available for this period.</p>
             {% endif %}
@@ -183,4 +186,5 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endif %}
+<script defer src="/static/js/table_pagination.js"></script>
 {% endblock %}

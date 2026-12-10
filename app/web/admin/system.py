@@ -3045,15 +3045,30 @@ def role_delete(request: Request, role_id: str, db: Session = Depends(get_db)):
 )
 def permissions_list(
     request: Request,
+    search: str | None = None,
+    domain: str | None = None,
     page: int = Query(1, ge=1),
-    per_page: int = Query(25, ge=10, le=100),
+    per_page: int | None = Query(None, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    try:
+        query = web_system_roles_service.PERMISSIONS_LIST.build_query(
+            search=search,
+            filters={"domain": domain},
+            page=page,
+            per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     page_data = web_system_roles_service.get_permissions_page_data(
         db,
-        page=page,
-        per_page=per_page,
+        query=query,
     )
+    if page_data.page_meta.page != page:
+        return RedirectResponse(
+            url=page_data.list_query.url("/admin/system/permissions"),
+            status_code=303,
+        )
 
     from app.web.admin import get_current_user, get_sidebar_stats
 
@@ -3061,7 +3076,10 @@ def permissions_list(
         "admin/system/permissions.html",
         {
             "request": request,
-            **page_data,
+            "permissions": page_data.permissions,
+            "domains": page_data.domains,
+            "list_query": page_data.list_query,
+            "page_meta": page_data.page_meta,
             "active_page": "roles",
             "active_menu": "system",
             "current_user": get_current_user(request),

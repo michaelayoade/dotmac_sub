@@ -1397,6 +1397,12 @@ def get_permission(db: Session, permission_id: UUID) -> Permission | None:
     return db.get(Permission, permission_id)
 
 
+def list_permission_domains(*, db: Session) -> tuple[str, ...]:
+    """Return every current permission namespace for the catalog filter."""
+    keys = db.scalars(select(Permission.key))
+    return tuple(sorted({key.split(":", 1)[0] for key in keys}))
+
+
 def list_permissions(
     db: Session,
     *,

@@ -8,12 +8,14 @@ from app.services.sot_manifest import (
     AuthorityMigrationState,
     ConcernContract,
     ErrorContract,
+    EventContract,
     MigrationContract,
     OwnerRole,
     ServiceContract,
     SOTService,
     TransactionContract,
     TransactionMode,
+    owner_command_boundary_error_codes,
 )
 from app.services.sot_registry.model import DomainSOT
 
@@ -21,10 +23,123 @@ DOMAIN = DomainSOT(
     domain="regulatory_reporting",
     services=(
         SOTService(
+            name="compliance.ncc_filing_profiles",
+            module="app.services.ncc_filing",
+            owns=("NCC filing profile lifecycle", "NCC filing projection"),
+            depends_on=(
+                "compliance.ncc_complaints_reporting",
+                "events.dispatcher",
+                "observability.audit_log",
+                "tenancy.operator_tenant",
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="NCC filing profile lifecycle",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=(
+                            "NCC workbook evidence",
+                            "filing mapping commands",
+                            "operator tenant scope",
+                            "bounded complaints snapshot",
+                        ),
+                        canonical_writer="compliance.ncc_filing_profiles",
+                    ),
+                    ConcernContract(
+                        name="NCC filing projection",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "published and draft filing profiles",
+                            "operator tenant scope",
+                            "bounded complaints snapshot",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="NCC workbook evidence",
+                        owner="external:ncc",
+                        kind=AuthorityKind.EXTERNAL_OBSERVATION,
+                        source="uploaded validated template and data dictionary",
+                    ),
+                    AuthorityInput(
+                        name="filing mapping commands",
+                        owner="compliance.ncc_filing_profiles",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="typed import, mapping edit, verified case facts, and publication commands",
+                    ),
+                    AuthorityInput(
+                        name="bounded complaints snapshot",
+                        owner="compliance.ncc_complaints_reporting",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="completed week of native complaint facts and original intake provenance",
+                    ),
+                    AuthorityInput(
+                        name="operator tenant scope",
+                        owner="tenancy.operator_tenant",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Sub operator tenant identity and root transaction scope",
+                    ),
+                    AuthorityInput(
+                        name="published and draft filing profiles",
+                        owner="compliance.ncc_filing_profiles",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="workbook bytes, versioned draft decisions, published profiles and ticket verifications",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary="Each import, mapping edit, case verification or publication owns one atomic transaction.",
+                    locking="Draft rows lock for edits and publication; the database serializes publication and review upserts.",
+                    idempotency="Import command identifiers and published revision/preview evidence identify retries.",
+                    retries="Stale draft revisions and changed weekly projections require review before retrying.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        *owner_command_boundary_error_codes(
+                            "compliance.ncc_filing_profiles"
+                        ),
+                        "compliance.ncc_filing_profiles.invalid_profile",
+                    ),
+                    mapping_owner="NCC report, mapping editor and scheduled delivery adapters",
+                    fail_closed_on=(
+                        "invalid workbook",
+                        "stale evidence",
+                        "incomplete or invalid filing",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=("ncc.filing_profile_changed",),
+                    schema_version=1,
+                    delivery_owner="events.dispatcher",
+                    compatibility="Stable profile identifier, change type, revision and effective week.",
+                    replay="The event announces committed evidence; replay cannot edit a mapping or publish it.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="compliance.ncc_filing_profiles",
+                ),
+                steward="regulatory compliance",
+                design_refs=(
+                    "docs/designs/NCC_FILING_PROFILES.md",
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                ),
+                test_refs=(
+                    "tests/test_ncc_filing_profile.py",
+                    "tests/integration/test_ncc_weekly_delivery_migration.py",
+                    "tests/architecture/test_ncc_filing_profiles_boundary.py",
+                ),
+            ),
+        ),
+        SOTService(
             name="compliance.ncc_complaints_reporting",
             module="app.services.ncc_complaints_report",
             owns=("NCC complaints report projection",),
-            depends_on=("customer.accounts", "support.ticket_lifecycle"),
+            depends_on=(
+                "customer.accounts",
+                "support.ticket_lifecycle",
+                "communications.team_inbox_threads",
+            ),
             notes=(
                 "Projects native support and subscriber facts into the NCC filing "
                 "vocabulary. Only tickets linked to a native customer are in "
@@ -41,6 +156,7 @@ DOMAIN = DomainSOT(
                             "typed NCC report query",
                             "native customer-linked ticket facts and operational provenance",
                             "native subscriber facts",
+                            "original inbox intake",
                             "NCC filing vocabulary",
                         ),
                     ),
@@ -67,6 +183,12 @@ DOMAIN = DomainSOT(
                         owner="customer.accounts",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source="subscriber identity and captured NCC geography",
+                    ),
+                    AuthorityInput(
+                        name="original inbox intake",
+                        owner="communications.team_inbox_threads",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="channel on the native conversation linked by the support ticket",
                     ),
                     AuthorityInput(
                         name="NCC filing vocabulary",
