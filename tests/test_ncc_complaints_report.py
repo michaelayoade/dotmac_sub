@@ -295,8 +295,11 @@ def test_report_uses_ticket_settings_to_exclude_customer_linked_infrastructure(
     _ticket(db_session, subscriber, ticket_type=" Cabinet Disconnection ")
     complaint = _ticket(db_session, subscriber, ticket_type="AP/Air Fiber Realignment")
 
-    def configured_infrastructure_types(db: Session) -> dict[str, tuple[str, ...]]:
+    def configured_infrastructure_types(
+        db: Session, *, require_valid: bool
+    ) -> dict[str, tuple[str, ...]]:
         assert db is db_session
+        assert require_valid
         return {"cabinet disconnection": ("cabinet",), "ap/air fiber realignment": ()}
 
     monkeypatch.setattr(

@@ -229,7 +229,10 @@ DOMAIN = DomainSOT(
                     mapping_owner=(
                         "NCC report web, pack, and scheduled-delivery adapters"
                     ),
-                    fail_closed_on=("invalid or ambiguous reporting window",),
+                    fail_closed_on=(
+                        "invalid or ambiguous reporting window",
+                        "unavailable or invalid infrastructure configuration",
+                    ),
                 ),
                 migration=MigrationContract(
                     state=AuthorityMigrationState.CUT_OVER,

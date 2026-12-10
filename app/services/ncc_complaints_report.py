@@ -817,6 +817,12 @@ def _project_records(
 
     Windowed on ``created_at`` (when the complaint reached us), matching CRM.
     """
+    infrastructure_policy = support_ticket_settings.infrastructure_type_kinds(
+        db=db, require_valid=True
+    )
+    infrastructure_types = frozenset(
+        name for name, kinds in infrastructure_policy.items() if kinds
+    )
     tickets = (
         db.execute(
             select(Ticket)
@@ -861,11 +867,6 @@ def _project_records(
             db=db, query=ConversationIntakeQuery(origin_ids)
         )
     }
-    infrastructure_types = frozenset(
-        name
-        for name, kinds in support_ticket_settings.infrastructure_type_kinds(db).items()
-        if kinds
-    )
     records: list[NccComplaintRecord] = []
     for ticket in tickets:
         if _is_excluded(ticket, infrastructure_types=infrastructure_types):
