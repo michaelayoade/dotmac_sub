@@ -1368,6 +1368,24 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         route_templates=("/admin/reports",),
     ),
     _guide(
+        "usage-by-plan-report",
+        "Reports",
+        "Review subscriptions by plan",
+        "Authorized billing and reporting staff",
+        "Compare current subscription counts across plans using the selected filters.",
+        (),
+        "Search for a plan or choose subscription status, one or more plans, billing mode, service type, and plan category. Results update as the filters change.",
+        "Read Subscriptions as the number of subscription records on each plan. All statuses includes active, pending, suspended, canceled, and other retained statuses.",
+        "Wait for the loading message at the bottom of the filter card. If an error appears, the previous results remain visible; use Refresh results to retry.",
+        "Use Clear filters to return to all plans and statuses.",
+        "Export the report when authorized. The CSV uses the filters that produced the visible results.",
+        route_templates=("/admin/reports/usage-by-plan",),
+        notes=(
+            "This report is a current subscription count, not a historical bandwidth report. The date fields were removed because they did not affect these counts.",
+            "A selected status or billing mode can show zero for a plan with no matching subscriptions.",
+        ),
+    ),
+    _guide(
         "customer-retention-report",
         "Reports",
         "Review customer retention",
@@ -2622,6 +2640,17 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         _action("review-network-report", "Review network report scope", 5),
         _action("review-customer-report", "Review customer report details", 6),
     ),
+    "usage-by-plan-report": (
+        _action("filter-usage-by-plan", "Filter subscriptions by plan", 0, 3),
+        _action("review-usage-by-plan", "Review subscription counts", 1),
+        _action("retry-usage-by-plan", "Retry a failed report load", 2),
+        _action(
+            "export-usage-by-plan",
+            "Export filtered plan counts",
+            4,
+            permission="reports:billing:export",
+        ),
+    ),
     "churn-report": (
         _action("choose-churn-window", "Choose the churn date range", 0),
         _action("filter-churn-events", "Filter cancellation or suspension events", 1),
@@ -3006,6 +3035,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
         "Reports",
         (
             "reports-overview",
+            "usage-by-plan-report",
             "customer-retention-report",
             "churn-report",
             "regional-performance-report",
@@ -3089,6 +3119,7 @@ HELP_GUIDE_VIEW_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "core-device-inventory": ("network:device:read",),
     "ticket-sla-report": ("reports:support:read",),
     "churn-report": ("customer:read",),
+    "usage-by-plan-report": ("reports:billing:read",),
     "customer-retention-report": ("reports:billing:read",),
     "regional-performance-report": ("reports:billing:read",),
     "ncc-complaints-report": ("reports:ncc:read",),

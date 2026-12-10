@@ -79,6 +79,16 @@ with an unfiltered page. Historical rows without trusted lifecycle evidence are
 shown through the compatibility fallback and should be backfilled before being
 treated as a complete historical event record.
 
+## Usage by Plan
+
+Use `/admin/reports/usage-by-plan` to compare current subscription counts by
+plan. Search or choose subscription status, one or more plans, billing mode,
+service type, and plan category. The results update as filters change. Wait for
+the message at the bottom of the filter card; if the request fails, the prior
+results remain visible and Refresh results retries the selection. Clear filters
+returns to every plan and status. The CSV follows the successfully loaded
+filters. This report does not use a date range or show historical bandwidth.
+
 ## Automation Center authoring
 
 Use `/admin/automation` as the starting point. Choose the mechanism before
