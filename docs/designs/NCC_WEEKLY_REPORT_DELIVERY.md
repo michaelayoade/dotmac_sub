@@ -66,8 +66,8 @@ template-header projection, as do on-demand export and weekly email attachment
 generation.
 
 The complaints resolver requires a native subscriber, customer-account, or
-customer-person link. It excludes customerless infrastructure tickets, tickets
-with explicit infrastructure selections, and tickets carrying a source approved
+customer-person link. It excludes ticket types marked Infrastructure in Ticket
+Settings, tickets with explicit infrastructure selections, and tickets carrying a source approved
 by the support owner as internal operational work. Missing filing data on a
 customer-linked complaint remains visible and fails workbook validation.
 Nigerian customer phones in local,

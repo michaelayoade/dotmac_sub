@@ -14,15 +14,38 @@ gateway, it reads committed Self-Care records at request time. The module named
 REPORT: NCC Complaints
 Data source: Native support Tickets, TicketComments, Subscribers, addresses, assignees, and service teams.
 Backend query/service: typed `ncc_complaints_report.query_report`; compatibility adapters use `build_report`; scheduled delivery is owned by `communications.ncc_weekly_delivery`.
-Transformation/calculation: Filters the requested Ticket-created window to tickets linked by native subscriber, customer-account, or customer-person identity; excludes cancelled/merged/test records, explicit infrastructure selections, and approved internal operational provenance. It projects supported Nigerian phones into NCC's `234XXXXXXXXXX` format, maps stored category/channel/status into NCC vocabulary, derives SLA status only when authoritative timestamps exist, canonicalizes geography, and validates filing readiness. Customer-linked complaints with incomplete filing facts remain visible as validation failures. Customerless infrastructure and otherwise unlinked tickets are outside the report.
+Transformation/calculation: Filters the requested Ticket-created window to tickets linked by native subscriber, customer-account, or customer-person identity; excludes cancelled/merged/test records, ticket types marked Infrastructure in Ticket Settings, explicit infrastructure selections, and approved internal operational provenance. It projects supported Nigerian phones into NCC's `234XXXXXXXXXX` format, maps stored category/channel/status into NCC vocabulary, derives SLA status only when authoritative timestamps exist, canonicalizes geography, and validates filing readiness. Customer-linked complaints with incomplete filing facts remain visible as validation failures. Customerless infrastructure and otherwise unlinked tickets are outside the report.
 Route/API: `/admin/reports/ncc-complaints`; on-demand CSV at `/admin/reports/ncc-complaints/export`; preserved scheduled CSV at `/admin/reports/ncc-weekly-runs/{run_id}/download`.
 UI component/template: `templates/admin/reports/ncc_complaints.html`. The separate [NCC mapping editor](NCC_FILING_PROFILES.md) governs validated filing profiles for published weeks.
-Displayed as: Complaints, Not Yet Filable, and Unclassified cards, filing-readiness table, on-demand CSV, complete Tuesday delivery configuration, and recent run/delivery/artifact evidence.
+Displayed as: A decision overview with four ticket filters, weekly charts, the filing-readiness table, on-demand CSV, Tuesday delivery configuration, and recent delivery evidence.
 Page contract: Compliance staff review the selected week's filing readiness before downloading the return. The read owner is `compliance.ncc_complaints_reporting`, and the workbook validator supplies each row's filing status and reason. The table defaults to filing status, ticket ID, customer, subject, category, date opened, complaint status, and SLA result, with 20 rows per page. Details opens all NCC fields in grouped sections. Choose columns exposes every field, keeps filing status and ticket ID visible, and remembers the choice per staff account in that browser across date and page changes. Show all and Reset to default are available. Empty periods retain a clear table message; mobile keeps the detail action at the start of each row. The CSV and scheduled delivery always contain the complete filing contract regardless of visible columns.
 Permission: `reports:ncc:read`; on-demand CSV and scheduled artifact downloads require `reports:ncc:export`; notification-setting writes separately require `notification:write`.
 Ownership: Self-Care-owned.
 Data freshness/synchronization: Live request-time database read. The scheduler polls every five minutes; the owner admits one configured Tuesday occurrence after local delivery time and retries recorded failures. Scheduled delivery covers the completed Monday-Sunday reporting week.
 Plain-English flow: Self-Care support records are translated into the NCC filing contract without inventing missing classifications. On Tuesday, the delivery owner preserves the exact single CSV and queues it once to the configured To/CC/BCC recipients.
+
+### Weekly decision overview
+
+Compliance operators use the weekly overview to spot rising intake, prioritize
+unresolved complaints and late resolutions, and locate tickets blocking filing.
+The date window is an inclusive Africa/Lagos complaint-opening cohort. Pending
+status is live at request time. The SLA card counts resolved-late complaints
+over the measured resolved complaints. Filing review counts one ticket per
+blocking result from the same filing projection used by the table and CSV.
+An unavailable filing projection is explicit in the overview.
+
+The views compare daily openings with the preceding completed Monday–Sunday
+week. Category comparisons require the same filing profile version, or legacy
+classification in both weeks. The current category and filing state are
+resolved at request time, including captured case corrections. A zero prior
+denominator has no percentage. The browser can read the daily totals without
+the visual chart. Cards and category rows are link filters over the full typed
+cohort before pagination. The URL retains dates, selected filter and page size.
+The table identifies the active filter and provides a reset. Downloads and
+scheduled delivery continue to use the complete report window and say so
+beside the download when a table filter is applied. The existing permission,
+details, column controls and delivery evidence remain available. At narrow
+widths, cards wrap, charts stack and expanded details stay with the ticket.
 
 ## NCC regulatory pack
 

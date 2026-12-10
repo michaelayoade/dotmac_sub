@@ -138,14 +138,17 @@ DOMAIN = DomainSOT(
             depends_on=(
                 "customer.accounts",
                 "support.ticket_lifecycle",
+                "support.ticket_configuration",
                 "communications.team_inbox_threads",
             ),
             notes=(
                 "Projects native support and subscriber facts into the NCC filing "
                 "vocabulary. Only tickets linked to a native customer are in "
                 "scope; approved internal operational tickets and explicit "
-                "infrastructure selections are excluded. Missing filing facts "
-                "stay explicit."
+                "infrastructure selections are excluded alongside types marked "
+                "Infrastructure in Ticket Settings. Missing filing facts stay explicit. "
+                "The decision overview rebuilds from native records and the scores and "
+                "categories supplied by the same request's filing projection."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -155,6 +158,7 @@ DOMAIN = DomainSOT(
                         input_names=(
                             "typed NCC report query",
                             "native customer-linked ticket facts and operational provenance",
+                            "configured infrastructure ticket types",
                             "native subscriber facts",
                             "original inbox intake",
                             "NCC filing vocabulary",
@@ -177,6 +181,12 @@ DOMAIN = DomainSOT(
                             "classification, SLA timestamps, and operational-source "
                             "evidence"
                         ),
+                    ),
+                    AuthorityInput(
+                        name="configured infrastructure ticket types",
+                        owner="support.ticket_configuration",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="current Ticket Settings infrastructure target policy",
                     ),
                     AuthorityInput(
                         name="native subscriber facts",
@@ -208,8 +218,8 @@ DOMAIN = DomainSOT(
                     ),
                     locking="Committed native facts require no mutation lock.",
                     idempotency=(
-                        "The same committed facts and UTC window produce the same "
-                        "ordered rows."
+                        "The same committed facts, infrastructure settings, and "
+                        "UTC window produce the same ordered rows."
                     ),
                     retries=(
                         "Bounded read retries are safe; invalid windows fail before "
@@ -221,7 +231,10 @@ DOMAIN = DomainSOT(
                     mapping_owner=(
                         "NCC report web, pack, and scheduled-delivery adapters"
                     ),
-                    fail_closed_on=("invalid or ambiguous reporting window",),
+                    fail_closed_on=(
+                        "invalid or ambiguous reporting window",
+                        "unavailable or invalid infrastructure configuration",
+                    ),
                 ),
                 migration=MigrationContract(
                     state=AuthorityMigrationState.CUT_OVER,

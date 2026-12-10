@@ -3081,6 +3081,8 @@ def reports_ncc_complaints(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1),
     db: Session = Depends(get_db),
+    cohort: ncc_complaints_service.NccComplaintFilter | None = None,
+    category: str | None = None,
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
 
@@ -3090,9 +3092,19 @@ def reports_ncc_complaints(
         db=db,
         query=ncc_complaints_service.NccComplaintsReportQuery(start=start, end=end),
     )
+    category_name = (
+        (category or "")
+        if cohort is ncc_complaints_service.NccComplaintFilter.category
+        else ""
+    )
     requested_list_query = ncc_complaints_service.NCC_COMPLAINTS_LIST_DEFINITION.build_query(
         search=None,
-        filters={"date_from": effective_date_from, "date_to": effective_date_to},
+        filters={
+            "date_from": effective_date_from,
+            "date_to": effective_date_to,
+            "cohort": cohort.value if cohort else None,
+            "category": category_name,
+        },
         page=page,
         per_page=(
             per_page
@@ -3101,21 +3113,28 @@ def reports_ncc_complaints(
             else ncc_complaints_service.NCC_COMPLAINTS_LIST_DEFINITION.default_per_page
         ),
     )
-    table_page = ncc_complaints_service.paginate_report(
-        snapshot,
-        list_query=requested_list_query,
-    )
     filing_error = ""
     try:
         active = ncc_filing.filing_for_report(db=db, snapshot=snapshot)
     except ncc_filing.NccFilingError as exc:
         active = None
         filing_error = exc.message
+    overview = ncc_filing.overview_for_report(
+        db=db,
+        snapshot=snapshot,
+        active=active,
+        filing_error=filing_error,
+        cohort=cohort,
+        category=category_name,
+        observed_at=datetime.now(UTC),
+    )
+    table_page = ncc_complaints_service.paginate_report(
+        snapshot=snapshot, list_query=requested_list_query, records=overview.filtered
+    )
     filing = active.filing if active else None
     table_view = ncc_complaints_service.project_complaints_table_page(
         table_page=table_page, filing=filing, filing_error=filing_error
     )
-    not_filable = active.not_filable_count if active else snapshot.total_complaints
     weekly_configuration = ncc_weekly_delivery_service.get_configuration(db=db)
     weekly_runs = ncc_weekly_delivery_service.list_recent_runs(
         db=db,
@@ -3127,12 +3146,8 @@ def reports_ncc_complaints(
         "active_menu": "reports",
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
-        "report": snapshot,
+        "overview": overview,
         "table_view": table_view,
-        "not_filable": not_filable,
-        "ncc_unclassified_count": filing.unclassified_count
-        if filing
-        else snapshot.unclassified_count,
         "ncc_filing_error": filing_error,
         "ncc_filing_version": active.version_id if active is not None else None,
         "ncc_mapping_permission": ncc_filing.PERMISSION,

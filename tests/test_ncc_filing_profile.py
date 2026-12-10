@@ -8,9 +8,15 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy.orm import Session
 
+from app.models.domain_settings import DomainSetting
 from app.models.ncc_reporting import NccFilingProfileVersion
+from app.services import (
+    domain_settings,
+    ncc_filing,
+    ncc_report_email,
+    support_ticket_settings,
+)
 from app.services import ncc_complaints_report as complaints
-from app.services import ncc_filing, ncc_report_email
 from app.services.ncc_filing_profile import (
     DateStyle,
     Field,
@@ -26,6 +32,35 @@ from app.services.ncc_filing_profile import (
 )
 from app.services.ncc_workbook import COLUMNS
 from app.services.owner_commands import CommandContext
+
+
+@pytest.mark.parametrize("lookup_failed", (False, True))
+def test_ncc_scope_cannot_fall_back_to_unverified_infrastructure_settings(
+    monkeypatch: pytest.MonkeyPatch, lookup_failed: bool
+) -> None:
+    db = Mock(spec=Session)
+
+    def configured_setting(*, db: Session, key: str) -> DomainSetting:
+        assert db is not None
+        assert key == support_ticket_settings.INFRASTRUCTURE_TYPE_KINDS_KEY
+        if lookup_failed:
+            raise RuntimeError("Settings lookup unavailable")
+        return DomainSetting(value_json={"cabinet disconnection": ["unrecognized"]})
+
+    monkeypatch.setattr(
+        domain_settings.workflow_settings, "get_optional_by_key", configured_setting
+    )
+    error = (
+        RuntimeError
+        if lookup_failed
+        else support_ticket_settings.SupportTicketConfigurationError
+    )
+    day = datetime(2026, 11, 30, tzinfo=UTC)
+    with pytest.raises(error):
+        complaints.query_report(
+            db=db, query=complaints.NccComplaintsReportQuery(start=day, end=day)
+        )
+    db.execute.assert_not_called()
 
 
 def _profile() -> Profile:
@@ -87,7 +122,13 @@ def _record() -> dict[str, str]:
     }
 
 
-def _project(original: dict[str, str], *, include_review: bool = True):
+def _project(
+    original: dict[str, str],
+    *,
+    include_review: bool = True,
+    dates: DateStyle = DateStyle.template,
+    profile: Profile | None = None,
+):
     facts = ReportFacts(
         ticket_type="No connection",
         recorded_code="",
@@ -103,11 +144,11 @@ def _project(original: dict[str, str], *, include_review: bool = True):
                 facts=facts,
             ),
         ),
-        profile=_profile(),
+        profile=profile or _profile(),
         mapping=Mapping(
             issues={"No connection": "D2"},
             channels={"email": "Email"},
-            dates=DateStyle.template,
+            dates=dates,
         ),
         reviews={
             ticket_id: VerifiedFacts(
@@ -129,6 +170,57 @@ def test_mapped_filing_uses_the_imported_label_review_and_timestamp():
     assert b"First Level" in filing.to_csv()
     assert b"legacy default" not in filing.to_csv()
     assert b"Second Level" not in filing.to_csv()
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    (
+        ("23/11/2026 06:33:57", "23/11/2026 7:33"),
+        ("23-11-2026 09:18:00", "23/11/2026 10:18"),
+        ("22/11/2026 23:04:00", "23/11/2026 0:04"),
+    ),
+)
+def test_accepted_csv_dates_use_lagos_time_and_one_minute_precision(
+    original: str, expected: str
+) -> None:
+    filing = _project(
+        _record() | {"created date time": original}, dates=DateStyle.accepted_csv
+    )
+
+    assert filing.blocked == 0
+    assert filing.rows[0].values[filing.headers.index("created_date_time")] == expected
+
+
+def test_accepted_csv_checks_chronology_before_discarding_seconds() -> None:
+    base_profile = _profile()
+    profile = base_profile.model_copy(
+        update={
+            "fields": (
+                *base_profile.fields,
+                Field(
+                    key="resolved_date",
+                    header="resolved_date",
+                    requirement="OPTIONAL",
+                    kind="DateTime",
+                    guidance="",
+                ),
+            ),
+        }
+    )
+    filing = _project(
+        _record()
+        | {
+            "created date time": "23/11/2026 06:33:57",
+            "Resolved date": "23/11/2026 06:33:04",
+        },
+        dates=DateStyle.accepted_csv,
+        profile=profile,
+    )
+    row = filing.rows[0]
+
+    assert row.values[filing.headers.index("created_date_time")] == "23/11/2026 7:33"
+    assert row.values[filing.headers.index("resolved_date")] == "23/11/2026 7:33"
+    assert "Resolution cannot precede complaint creation." in row.errors
 
 
 def test_filing_rejects_unverified_facts_and_does_not_fill_missing_required_values():
