@@ -3223,6 +3223,8 @@ DOMAIN = DomainSOT(
                 "exact provider-scoped Party identity evidence",
                 "Inbox-origin Lead endpoint identity repair",
                 "reviewed Inbox identity correction requests",
+                "unverified claimed-account lookup for support identification",
+                "conversation-only sender-confirmed Customer association",
             ),
             depends_on=(
                 "party.registry",
@@ -3266,6 +3268,14 @@ DOMAIN = DomainSOT(
                     ),
                     (
                         "reviewed Inbox identity correction requests",
+                        OwnerRole.COMMAND_WRITER,
+                    ),
+                    (
+                        "unverified claimed-account lookup for support identification",
+                        OwnerRole.RESOLVER,
+                    ),
+                    (
+                        "conversation-only sender-confirmed Customer association",
                         OwnerRole.COMMAND_WRITER,
                     ),
                 ),
@@ -3344,11 +3354,13 @@ DOMAIN = DomainSOT(
                     "team_inbox.identity_correction_cleared.v1",
                     "team_inbox.identity_correction_resolved_existing.v1",
                     "team_inbox.incorrect_party_contact_removed.v1",
+                    "team_inbox.conversation_only_link_created.v1",
                 ),
                 projections=(
                     "InboxContactLink canonical contact-point projection",
                     "bounded lazy Customer link options",
                     "conversation-scoped represented Customer association",
+                    "conversation-only sender-confirmed Customer association",
                     "exact sender match review and open administrator correction worklist",
                 ),
                 design_refs=(
@@ -3362,6 +3374,7 @@ DOMAIN = DomainSOT(
                     "tests/test_team_inbox_contact_links.py",
                     "tests/test_team_inbox_admin_contact_links.py",
                     "tests/test_repair_team_inbox_subscriber_links.py",
+                    "tests/test_team_inbox_conversation_only_link.py",
                     "tests/architecture/test_team_inbox_sot_contracts.py",
                 ),
             ),

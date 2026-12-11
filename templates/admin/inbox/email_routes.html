@@ -430,10 +430,11 @@
                     <div class="lg:col-span-3">
                         <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">Permitted identifiers</p>
                         <div class="mt-2 grid gap-2 text-sm text-slate-700 dark:text-slate-200 sm:grid-cols-3">
+                            <label class="flex items-center gap-2"><input type="checkbox" name="request_portal_id" value="true" {% if 'portal_id' in permitted_identifiers %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> Portal ID</label>
                             <label class="flex items-center gap-2"><input type="checkbox" name="request_registered_phone" value="true" {% if 'registered_phone' in permitted_identifiers %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> Phone</label>
                             <label class="flex items-center gap-2"><input type="checkbox" name="request_registered_email" value="true" {% if 'registered_email' in permitted_identifiers %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> Email</label>
-                            <label class="flex items-center gap-2"><input type="checkbox" name="request_portal_id" value="true" {% if 'portal_id' in permitted_identifiers %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> Portal ID</label>
                         </div>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">The assistant asks for the first ticked identifier and offers the others in the same question. Resellers and shared numbers can only use the Portal ID.</p>
                     </div>
                     <div class="lg:col-span-3">
                         <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">Approved tools</p>
@@ -587,6 +588,10 @@
              </label>
              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Approved ISP information
                  <textarea name="approved_isp_information" maxlength="4000" rows="4" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">{{ ai_intake_edit_version.approved_isp_information if ai_intake_edit_version and ai_intake_edit_version.approved_isp_information else "" }}</textarea>
+             </label>
+             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Prospect guide
+                 <textarea name="prospect_guide" maxlength="4000" rows="4" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">{{ ai_intake_conversation_policy.get('prospect_guide', '') if ai_intake_conversation_policy else '' }}</textarea>
+                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Public information for people who are not customers yet: how to buy, sign up and check coverage. The assistant uses only this text for new-connection and coverage questions.</p>
              </label>
              {% set queue_templates = ai_intake_queue_templates %}
              <div class="lg:col-span-6"><h3 class="text-sm font-semibold text-slate-900 dark:text-white">Queue messaging</h3></div>

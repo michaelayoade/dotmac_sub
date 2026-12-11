@@ -199,28 +199,27 @@ def test_portal_id_requested_only_when_needed_and_not_repeated(db_session):
     )
     session = _session(db_session, conversation, version)
 
-    first = engine.run_conversational_turn(
-        db_session,
-        conversation=conversation,
-        session=session,
-        version=version,
-        latest_body="My internet is down.",
-        classification=_classification(),
-    )
-    engine.persist_state(session, first.state)
-    second = engine.run_conversational_turn(
-        db_session,
-        conversation=conversation,
-        session=session,
-        version=version,
-        latest_body="Still down.",
-        classification=_classification(),
-    )
+    turns = []
+    for body in ("My internet is down.", "Still down.", "Still down."):
+        decision = engine.run_conversational_turn(
+            db_session,
+            conversation=conversation,
+            session=session,
+            version=version,
+            latest_body=body,
+            classification=_classification(),
+        )
+        engine.persist_state(session, decision.state)
+        turns.append(decision)
+    first, second, third = turns
 
     assert first.action == "respond"
     assert "Portal ID" in (first.response_text or "")
-    assert "portal_id" in first.state.already_requested_fields
-    assert second.action == "handoff"
+    assert first.metadata["reason"] == "missing_customer_identifier"
+    assert second.action == "respond"
+    assert second.metadata["reason"] == "identifier_reply_missing_value"
+    assert third.action == "handoff"
+    assert third.metadata["reason"] == "customer_unidentified"
 
 
 def test_billing_issue_requests_account_identifier_before_handoff(db_session):
@@ -299,10 +298,12 @@ def test_identifier_prompt_retries_when_customer_replies_without_identifier(
     # order: the retry must name the first DECLARED identifier, not a fixed one.
     assert "registered phone number" in (second.response_text or "")
     assert second.state.handoff_status == "not_requested"
-    assert second.state.collected_facts["missing_identifier_retry_count"] == 1
+    assert second.state.identity_reply_retry_count == 1
 
 
-def test_unlinked_customer_portal_id_does_not_trigger_directory_search(db_session):
+def test_unlinked_customer_portal_id_is_confirmed_by_account_name(db_session):
+    """A typed Portal ID is an unverified claim: the name is confirmed first."""
+
     subscriber = _subscriber(db_session)
     subscriber.account_number = "12345"
     conversation = _conversation(db_session)
@@ -332,17 +333,23 @@ def test_unlinked_customer_portal_id_does_not_trigger_directory_search(db_sessio
 
     assert first.action == "respond"
     assert "Portal ID" in (first.response_text or "")
-    assert second.state.portal_id == "12345"
-    assert second.action == "handoff"
+    assert second.action == "respond"
+    assert second.metadata["question_key"] == "account_confirmation"
+    assert "Engine Customer" in (second.response_text or "")
+    assert second.metadata["verbatim_reply_purpose"] == (
+        engine.ACCOUNT_NAME_CONFIRMATION_PURPOSE
+    )
+    # Nothing is linked or treated as known until the sender confirms.
     assert second.state.subscriber_id is None
-    assert "portal_id" in second.state.already_requested_fields
+    assert second.state.portal_id is None
+    assert conversation.subscriber_id is None
     assert any(
-        item["tool"] == "customer_lookup" and item["status"] == "not_found"
+        item["tool"] == "customer_lookup" and item["status"] == "found"
         for item in second.state.tool_executions
     )
 
 
-def test_registered_email_lookup_only_verifies_linked_customer(db_session):
+def test_registered_email_lookup_returns_only_claim_fields(db_session):
     subscriber = _subscriber(db_session, email="lookup@example.test")
     conversation = _conversation(db_session, subscriber_id=subscriber.id)
     result = engine.execute_tool(
@@ -361,13 +368,14 @@ def test_registered_email_lookup_only_verifies_linked_customer(db_session):
     assert set(result) == {
         "status",
         "subscriber_id",
-        "display_name",
+        "account_name",
         "account_number",
+        "reseller_id",
         "subscriber_status",
     }
 
 
-def test_phone_email_and_portal_id_only_verify_linked_customer(db_session):
+def test_phone_email_and_portal_id_each_find_the_claimed_account(db_session):
     subscriber = _subscriber(
         db_session,
         email="verified@example.test",
@@ -540,7 +548,8 @@ def test_rich_first_message_extracts_existing_facts(db_session):
         classification=_classification(),
     )
 
-    assert decision.state.portal_id == "DM-12345"
+    # A typed Portal ID never replaces the linked account's own Portal ID.
+    assert decision.state.portal_id == subscriber.account_number
     assert decision.state.collected_facts["connectivity_problem"] is True
     assert decision.state.collected_facts["outage_context"] == "since yesterday"
     assert decision.state.collected_facts["router_restarted"] is True
@@ -787,7 +796,8 @@ def test_duplicate_customer_identifiers_are_not_a_directory_search(db_session):
         conversation=conversation,
     )
 
-    assert result == {"status": "not_found"}
+    # A shared email names no single account: nothing is claimed or shown.
+    assert result == {"status": "ambiguous"}
 
 
 def test_red_los_escalates(db_session):
@@ -1623,7 +1633,7 @@ def test_langgraph_topology_contains_expected_nodes_and_edges():
     assert topology["load_policy"] == ("load_state",)
     assert "handle_classifier_unavailable" in topology["determine_missing_information"]
     assert topology["handle_classifier_unavailable"] == ("decide_next_action",)
-    assert "request_identifier" in topology["determine_missing_information"]
+    assert "request_identifier" not in topology
     assert "execute_tool" in topology["select_tool"]
     assert "handoff" in topology["decide_next_action"]
     assert "resolved" in topology["decide_next_action"]

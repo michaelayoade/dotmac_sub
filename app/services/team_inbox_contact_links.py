@@ -12,6 +12,7 @@ from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.models.audit import AuditActorType
 from app.models.organization import Organization
 from app.models.party import (
     Party,
@@ -2004,6 +2005,152 @@ def associate_represented_customer(
         participant_id=participant.participant_id,
         subscriber_id=subscriber.id,
         already_linked=already_linked and participant.already_classified,
+    )
+
+
+class ConversationOnlyLinkProvenance(StrEnum):
+    """Why a conversation was linked without remembering the sender endpoint."""
+
+    customer_confirmed_in_chat = "customer_confirmed_in_chat"
+    reseller_represented_customer = "reseller_represented_customer"
+
+
+CONVERSATION_ONLY_LINK_STATUSES = frozenset(
+    provenance.value for provenance in ConversationOnlyLinkProvenance
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LinkConversationOnlyCommand:
+    """Link one conversation to a Customer the sender confirmed in chat.
+
+    ``reseller_id`` is required for ``reseller_represented_customer`` and must
+    be the reseller recorded by the trusted channel endpoint resolution.
+    """
+
+    context: CommandContext
+    conversation_id: UUID
+    subscriber_id: UUID
+    provenance: ConversationOnlyLinkProvenance
+    ai_session_id: UUID
+    reseller_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationOnlyLink:
+    conversation_id: UUID
+    subscriber_id: UUID
+    provenance: ConversationOnlyLinkProvenance
+    already_linked: bool
+
+
+def link_conversation_only(
+    db: Session, command: LinkConversationOnlyCommand
+) -> ConversationOnlyLink:
+    """Link only this conversation; never create a reusable contact route.
+
+    The sender proved knowledge of the account (confirmed its name) or is the
+    reseller that owns it, which is enough to help in *this* conversation but
+    not enough to bind the sender endpoint to the Customer for every future
+    conversation.  So, unlike ``link_conversation_contact``, this creates no
+    ``InboxContactLink`` and performs no historical repair.  It is flush-only
+    and runs inside the calling owner command.
+    """
+
+    if not owner_command_active(db):
+        raise ContactLinkError(
+            "Contact links require an active owner command.",
+            suffix="owner_command_required",
+        )
+    conversation = db.scalars(
+        select(InboxConversation)
+        .where(
+            InboxConversation.id == command.conversation_id,
+            InboxConversation.is_active.is_(True),
+        )
+        .with_for_update()
+    ).one_or_none()
+    if conversation is None:
+        raise ConversationContactLinkError("Conversation not found.")
+    subscriber = db.get(Subscriber, command.subscriber_id)
+    if subscriber is None or not subscriber.is_active:
+        raise ContactLinkError("Choose an active Customer.")
+    if (
+        conversation.subscriber_id is not None
+        and conversation.subscriber_id != subscriber.id
+    ):
+        raise ContactLinkError(
+            "This conversation is already linked to another Customer. Use the "
+            "reviewed identity correction workflow.",
+            suffix="stale_contact_link",
+        )
+    metadata = dict(conversation.metadata_ or {})
+    contact_resolution = dict(metadata.get("contact_resolution") or {})
+    if (
+        command.provenance
+        is ConversationOnlyLinkProvenance.reseller_represented_customer
+    ):
+        recorded_reseller_id = str(contact_resolution.get("reseller_id") or "")
+        if (
+            command.reseller_id is None
+            or recorded_reseller_id != str(command.reseller_id)
+            or subscriber.reseller_id != command.reseller_id
+        ):
+            raise ContactLinkError(
+                "The Customer does not belong to the reseller on this conversation.",
+                suffix="stale_contact_route",
+            )
+
+    already_linked = conversation.subscriber_id == subscriber.id
+    conversation.subscriber_id = subscriber.id
+    contact_resolution.update(
+        {
+            "status": command.provenance.value,
+            "subscriber_id": str(subscriber.id),
+            "reseller_id": (
+                str(subscriber.reseller_id) if subscriber.reseller_id else None
+            ),
+            "decision_source": "ai_intake_identity_confirmation",
+            "ai_session_id": str(command.ai_session_id),
+        }
+    )
+    metadata["contact_resolution"] = contact_resolution
+    conversation.metadata_ = metadata
+    db.flush()
+    if not already_linked:
+        stage_audit_event(
+            db,
+            action="inbox_contact_identity_decided",
+            entity_type="inbox_conversation",
+            entity_id=str(conversation.id),
+            actor=AuditActor(
+                actor_type=AuditActorType.service,
+                actor_id="communications.team_inbox_contact_resolution",
+            ),
+            metadata={
+                "decision_source": "ai_intake_identity_confirmation",
+                "provenance": command.provenance.value,
+                "selected_customer_id": str(subscriber.id),
+                "ai_session_id": str(command.ai_session_id),
+                "contact_route_created": False,
+            },
+        )
+        emit_event(
+            db,
+            EventType.custom,
+            {
+                "name": "team_inbox.conversation_only_link_created.v1",
+                "conversation_id": str(conversation.id),
+                "subscriber_id": str(subscriber.id),
+                "provenance": command.provenance.value,
+            },
+            actor=command.context.actor,
+        )
+    return ConversationOnlyLink(
+        conversation_id=conversation.id,
+        subscriber_id=subscriber.id,
+        provenance=command.provenance,
+        already_linked=already_linked,
     )
 
 

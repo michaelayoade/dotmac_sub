@@ -153,7 +153,15 @@ canonical response purpose. An unrelated action or unknown purpose still fails
 validation, and accepted responses still pass the full safety validator. Safe
 response reasons distinguish provider unavailability, parse
 failure, schema failure, and invalid purpose without retaining raw model output.
-The response-composition template version is `ai-intake-response/2`.
+The response-composition template version is `ai-intake-response/3`. Version 3
+adds two typed, backend-selected inputs: `portal_guide` (approved portal links
+and steps) and `connection_diagnosis` (the customer-safe headline, message,
+advice and `area_outage` flag from `ui.portal_account_health_projection`). The
+validator rejects any link that is not in the approved guide or approved
+instruction (`unapproved_link`), any currency amount (`unsupported_amount`: the
+portal shows balances and invoices, the assistant never states them), an outage
+unless a diagnosis reports `area_outage` or approved information mentions it,
+and a stated cause when no diagnosis was supplied.
 Internal notes are excluded. Customer content and obvious credentials are
 redacted before gateway calls; raw prompts and unredacted content are not stored
 in intake metadata.
@@ -292,10 +300,18 @@ Captioned media with usable text follows normal intake.
 
 The approved tool catalogue is backend-owned. Current tools are:
 
-- `customer_lookup`: read-only lookup by a policy-permitted Portal/account ID,
-  registered email or registered phone. It returns only support-relevant
-  subscriber fields and explicit statuses: `found`, `not_found`, `ambiguous`,
-  `unavailable` or `unauthorized`.
+- `customer_lookup`: read-only lookup of an *unverified claim* by a
+  policy-permitted Portal/account ID, registered email or registered phone,
+  answered by `communications.team_inbox_contact_resolution`
+  (`find_claimed_account`). It returns the claimed account's identifiers,
+  status and display name, and explicit statuses: `found`, `not_found`,
+  `ambiguous`, `not_reseller_customer`, `unavailable` or `unauthorized`. The
+  display name is used only for the confirmation prompt; it is never stored in
+  tool history or given to a model.
+- `subscriber_monitoring` also returns `connection_diagnosis`: the customer-safe
+  diagnosis per current subscription from
+  `ui.portal_account_health_projection`. It is the only source of a cause or
+  outage the reply may state.
 - `subscriber_monitoring`: read-only wrapper over the existing customer network
   context and ONT/RADIUS status projections. It reports bounded factual service
   state, live-session and equipment status where available. An unavailable
@@ -311,13 +327,64 @@ declared `permitted_identifiers` order is authoritative: it is preserved
 exactly, de-duplicated by first occurrence, and unsupported values are dropped
 without reordering the remaining ones. The engine never imposes a canonical
 order over a declared one. When a policy declares no identifiers, the default
-order is registered phone, then registered email, then Portal/account ID. AI
-intake asks the next identifier only when the previous one is absent or did not
-identify the account, and identification lookup attempts identifiers in that
-same declared order, so prompting and lookup can never disagree. The UI cannot
+order is Portal/account ID, then registered phone, then registered email (the
+settings page shows and saves them in that order). Prompting and lookup use the
+same declared order, so they can never disagree. The UI cannot
 create arbitrary tools or executable conditions. If a customer explicitly asks
 for a human, AI intake records `human_requested=true`, stops troubleshooting and
 requests handoff while preserving already collected facts.
+
+### Identifying an unlinked sender
+
+When a conversation is not linked to a Customer and the need is about an
+existing account, both engines run the same `identity_step`:
+
+1. The sender is classified from the trusted channel resolution
+   (`classify_conversation_sender`): a linked Customer, a reseller endpoint, a
+   shared number (ambiguous endpoint) or unknown.
+2. One question asks for the first permitted identifier and offers the others
+   in the same sentence. Resellers and shared numbers may use the Portal ID
+   only, because one phone number covers several Customers.
+3. Each supplied identifier is looked up as an unverified claim; at most two
+   lookups are made per conversation. Not found gives one retry, then a
+   handoff.
+4. For a reseller, the claim is accepted only when the Customer belongs to that
+   reseller (otherwise `reseller_customer_mismatch` handoff). For anyone else,
+   the assistant states the account's full name and asks "Is this your
+   account?". This confirmation is sent exactly as written: it never passes
+   through response composition, and its body is replaced by a neutral
+   placeholder whenever conversation history is given to a model. "No" allows
+   one more identifier; a second "no" hands off. An unclear answer is asked
+   once more, then hands off.
+5. On confirmation the engine records a link *request*; the AI intake owner asks
+   `communications.team_inbox_contact_resolution.link_conversation_only` to
+   link this conversation only (status `customer_confirmed_in_chat` or
+   `reseller_represented_customer`). No `InboxContactLink` is created, no other
+   conversation is touched, and NCC profile cleanup is never offered on such a
+   link. A refused link drops the claim and hands off.
+
+Identity prompts do not count towards the policy turn limit. A handoff note
+lists only identifiers that exist, the claimed account marked as not verified,
+and the identity status; the contact drawer offers staff a "Link this
+customer" action for the claimed account. An identified account that is
+`blocked` or `suspended` is routed as a billing need.
+
+The model never receives the sender's phone number, email address or the
+account name; it sees only the confirmed Portal ID's presence, the account
+status, billing/network tool results and the approved guides.
+
+### Portal guidance and prospects
+
+Billing and access needs that the portal answers (invoices, renewals, plan
+changes, login, account information) get one reply pointing to the right portal
+page with its steps, before any identification (`portal_guidance_step`, once
+per conversation). Links come only from `app/services/ai_intake_portal_guide.py`,
+whose paths are checked against the registered routes; the manager reviews its
+wording. Resellers get reseller-portal pages.
+
+Prospects (new connection, coverage) are never asked for an identifier. The
+policy's `conversation_policy.prospect_guide`, written by the manager on the
+settings page, is added to the approved information for those intents only.
 
 Policy versions may define bounded first-line/action playbooks and
 `conversation_policy.inquiry_plans`. An inquiry plan matches an intent and

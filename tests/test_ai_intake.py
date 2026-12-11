@@ -17,6 +17,7 @@ from app.schemas.ai_intake import (
     AiIntakeAffectAssessment,
     AiIntakeAffectLevel,
     AiIntakeCategory,
+    AiIntakeConnectionDiagnosisContext,
     AiIntakeContextMessage,
     AiIntakeExtractedFacts,
     AiIntakeIntent,
@@ -24,6 +25,7 @@ from app.schemas.ai_intake import (
     AiIntakeMonitoringContext,
     AiIntakeNextAction,
     AiIntakePlaybookStepContext,
+    AiIntakePortalGuideLink,
     AiIntakeReason,
     AiIntakeRequest,
     AiIntakeResponsePurpose,
@@ -675,6 +677,124 @@ def test_response_validator_accepts_every_advertised_purpose(action):
             follow_up_fact_key=step.key,
         )
         assert ai_intake._response_safety_reason(candidate, request) is None
+
+
+def _guidance_request(**updates) -> AiCustomerResponseCompositionRequest:
+    return _composition_request().model_copy(
+        update={
+            "playbook_step": AiIntakePlaybookStepContext(
+                action=AiIntakeNextAction.provide_guidance,
+                approved_instruction="Explain the connection status.",
+            ),
+            "missing_fact_keys": (),
+            **updates,
+        }
+    )
+
+
+def _guidance(text: str) -> AiProviderCustomerResponse:
+    return AiProviderCustomerResponse(
+        response_text=text, purpose=AiIntakeResponsePurpose.guidance
+    )
+
+
+_OUTAGE_DIAGNOSIS = AiIntakeConnectionDiagnosisContext(
+    headline="Service outage in your area",
+    message="Our engineers are restoring an outage affecting your area.",
+    advice="No action is needed on your side.",
+    area_outage=True,
+)
+_BILLING_GUIDE = AiIntakePortalGuideLink(
+    title="View your invoices",
+    link="https://portal.example.test/portal/billing/invoices",
+    steps=("Sign in to your portal.", "Open Billing, then Invoices."),
+)
+
+
+def test_validator_v3_allows_cause_and_outage_only_from_the_diagnosis():
+    with_diagnosis = _guidance_request(connection_diagnosis=(_OUTAGE_DIAGNOSIS,))
+    without = _guidance_request()
+    outage = "The cause is a service outage in your area; no action is needed."
+
+    assert ai_intake._response_safety_reason(_guidance(outage), with_diagnosis) is None
+    assert (
+        ai_intake._response_safety_reason(_guidance(outage), without)
+        == "invented_outage"
+    )
+    assert (
+        ai_intake._response_safety_reason(
+            _guidance("The cause is a problem on our side."), without
+        )
+        == "unsupported_diagnosis"
+    )
+    no_outage = _guidance_request(
+        connection_diagnosis=(
+            _OUTAGE_DIAGNOSIS.model_copy(update={"area_outage": False}),
+        )
+    )
+    assert (
+        ai_intake._response_safety_reason(
+            _guidance("There is an outage near you."), no_outage
+        )
+        == "invented_outage"
+    )
+
+
+def test_validator_v3_allows_only_approved_portal_links():
+    request = _guidance_request(portal_guide=(_BILLING_GUIDE,))
+
+    assert (
+        ai_intake._response_safety_reason(
+            _guidance(
+                "You can see your invoices at "
+                "https://portal.example.test/portal/billing/invoices."
+            ),
+            request,
+        )
+        is None
+    )
+    assert (
+        ai_intake._response_safety_reason(
+            _guidance("Pay here: https://pay.example.test/checkout"), request
+        )
+        == "unapproved_link"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "Your balance is ₦12,500.",
+        "You owe NGN 5000 for this month.",
+        "The renewal costs 15,000 naira.",
+    ),
+)
+def test_validator_v3_never_states_an_amount(text):
+    assert (
+        ai_intake._response_safety_reason(_guidance(text), _guidance_request())
+        == "unsupported_amount"
+    )
+
+
+def test_composition_prompt_carries_guide_and_diagnosis_but_no_identifiers():
+    request = _guidance_request(
+        portal_guide=(_BILLING_GUIDE,),
+        connection_diagnosis=(_OUTAGE_DIAGNOSIS,),
+        facts=AiIntakeExtractedFacts(
+            portal_id="100245",
+            registered_email="ada@example.test",
+            registered_phone="08030000000",
+        ),
+    )
+
+    projection = json.loads(ai_intake._composition_prompt(request))
+
+    assert projection["template_version"] == "ai-intake-response/3"
+    assert projection["portal_guide"][0]["link"] == _BILLING_GUIDE.link
+    assert projection["connection_diagnosis"][0]["area_outage"] is True
+    assert projection["known_facts"]["portal_id"] is None
+    assert projection["known_facts"]["registered_email"] is None
+    assert projection["known_facts"]["registered_phone"] is None
 
 
 @pytest.mark.parametrize(

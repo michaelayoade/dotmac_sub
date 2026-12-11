@@ -4242,6 +4242,7 @@ def team_inbox_ai_intake_policy_draft_update(
     generic_clarification_question: str = Form(default=""),
     customer_type_clarification_question: str = Form(default=""),
     business_tone: str | None = Form(default=None),
+    prospect_guide: str | None = Form(default=None),
     approved_isp_information: str | None = Form(default=None),
     queue_initial_template: str | None = Form(default=None),
     queue_position_update_template: str | None = Form(default=None),
@@ -4407,9 +4408,9 @@ def team_inbox_ai_intake_policy_draft_update(
         permitted_identifiers = tuple(
             item
             for item, enabled in (
+                ("portal_id", request_portal_id),
                 ("registered_phone", request_registered_phone),
                 ("registered_email", request_registered_email),
-                ("portal_id", request_portal_id),
             )
             if enabled
         )
@@ -4521,6 +4522,9 @@ def team_inbox_ai_intake_policy_draft_update(
         }
         if troubleshooting_rules is not None:
             conversation_policy["troubleshooting_rules"] = troubleshooting_rules
+        conversation_policy["prospect_guide"] = (prospect_guide or "").strip()[
+            : ai_conversation_intake.PROSPECT_GUIDE_MAX_CHARS
+        ]
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         return _routes_redirect(status="error", message=str(exc))
 

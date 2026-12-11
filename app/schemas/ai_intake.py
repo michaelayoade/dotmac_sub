@@ -471,6 +471,32 @@ class AiIntakeMonitoringContext(BaseModel):
     onts: tuple[AiIntakeOntContext, ...] = ()
 
 
+class AiIntakePortalGuideLink(BaseModel):
+    """One approved portal page the reply may point to, with its steps."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    title: str = Field(min_length=1, max_length=120)
+    link: str = Field(min_length=1, max_length=300)
+    steps: tuple[Annotated[str, Field(max_length=240)], ...] = Field(
+        default=(), max_length=6
+    )
+
+
+class AiIntakeConnectionDiagnosisContext(BaseModel):
+    """Customer-safe connection diagnosis from the portal health projection.
+
+    This is the only source of a cause or an outage the reply may state.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    headline: str | None = Field(default=None, max_length=160)
+    message: str | None = Field(default=None, max_length=400)
+    advice: str | None = Field(default=None, max_length=400)
+    area_outage: bool = False
+
+
 class AiIntakePlaybookStepContext(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -497,6 +523,10 @@ class AiCustomerResponseCompositionRequest(BaseModel):
     playbook_step: AiIntakePlaybookStepContext
     business_tone: str = Field(min_length=1, max_length=1000)
     approved_isp_information: str | None = Field(default=None, max_length=4000)
+    portal_guide: tuple[AiIntakePortalGuideLink, ...] = Field(default=(), max_length=3)
+    connection_diagnosis: tuple[AiIntakeConnectionDiagnosisContext, ...] = Field(
+        default=(), max_length=4
+    )
     affect: AiIntakeAffectAssessment = Field(default_factory=AiIntakeAffectAssessment)
     acknowledgement_required: bool = False
     issue_acknowledgement_required: bool = False

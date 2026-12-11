@@ -776,6 +776,7 @@ DOMAIN = DomainSOT(
                 "portal financial-position currency-lane projection",
                 "mobile account-health transport projection",
                 "pending service-change presentation",
+                "support-assistant connection diagnosis projection",
             ),
             depends_on=(
                 "access.subscription_lifecycle",
@@ -848,6 +849,15 @@ DOMAIN = DomainSOT(
                         input_names=(
                             "canonical account-health projection",
                             "UI projection vocabulary",
+                        ),
+                    ),
+                    ConcernContract(
+                        name="support-assistant connection diagnosis projection",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "canonical current subscriptions",
+                            "canonical live-session evidence",
+                            "canonical connection and outage diagnosis",
                         ),
                     ),
                 ),

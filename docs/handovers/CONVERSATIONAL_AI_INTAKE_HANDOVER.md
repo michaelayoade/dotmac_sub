@@ -204,6 +204,32 @@ Also run focused browser/admin checks for:
 - Cleanup prompt, gender public choices, DOB formats and support follow-up team.
 - Emergency disable/kill switch review.
 
+### Account confirmation, portal guidance and prospects (composition v3)
+
+After this change is deployed, a manager must:
+
+- Open the active policy on the settings page, check that the permitted
+  identifiers show Portal ID first (then phone, then email), save, and activate
+  the new version. The policy's saved order is authoritative, so an existing
+  policy keeps its old phone-first order until it is re-saved.
+- Write the **Prospect guide** (how to buy, sign up and check coverage). Only
+  this text is used for new-connection and coverage questions.
+- Review the portal guide wording in `app/services/ai_intake_portal_guide.py`
+  (links and steps for each customer and reseller portal page).
+- Keep the `subscriber_monitoring` tool enabled: the connection diagnosis the
+  assistant gives for technical problems comes from it.
+
+What staff will see:
+
+- Conversations linked after the sender confirmed the account name show
+  "Linked: confirmed by the customer in chat" (or "represented by the
+  reseller"). These links cover the one conversation only; the sender's number
+  is not linked to the account, and NCC profile cleanup is not asked.
+- Unlinked conversations with a claimed account show "Claimed account (not
+  verified)" with a **Link this customer** action, which uses the normal
+  reviewed contact link.
+- Identified accounts that are blocked or suspended are routed as billing.
+
 ## Staging Verification Plan
 
 1. Apply migrations only to a disposable/staging database.
