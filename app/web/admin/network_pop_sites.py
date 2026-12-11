@@ -189,7 +189,7 @@ def pop_site_save_nas_devices(
             status_code=303,
         )
     command_id = uuid4()
-    db_session_adapter.release_read_transaction(db)
+    db_session_adapter.db_session_adapter.release_read_transaction(db)
     try:
         pop_site_nas_links.save_pop_site_nas_links(
             db,
@@ -217,6 +217,48 @@ def pop_site_save_nas_devices(
         )
     return RedirectResponse(
         f"/admin/network/pop-sites/{pop_site_id}?tab=information", status_code=303
+    )
+
+
+@router.get(
+    "/pop-sites/{pop_site_id}/nas-devices",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("network:pop:read"))],
+)
+def pop_site_linked_nas_fragment(
+    request: Request,
+    pop_site_id: str,
+    nas_page: int = Query(1, ge=1),
+    nas_per_page: int = Query(5),
+    nas_search: str = Query("", max_length=120),
+    db: Session = Depends(get_db),
+):
+    if nas_per_page not in (5, 10, 50, 100):
+        raise HTTPException(status_code=422, detail="Unsupported NAS page size")
+    try:
+        site_id = UUID(pop_site_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="POP/BTS site not found") from None
+    site = web_network_pop_sites_service.get_pop_site(db, pop_site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="POP/BTS site not found")
+    page = pop_site_nas_links.page_linked_nas_devices(
+        db,
+        query=pop_site_nas_links.PopSiteNasListQuery(
+            site_id=site_id,
+            page=nas_page,
+            per_page=nas_per_page,
+            search=nas_search,
+        ),
+    )
+    return templates.TemplateResponse(
+        "admin/network/pop-sites/_nas_devices_results.html",
+        {
+            "request": request,
+            "pop_site": site,
+            "nas_devices": page.devices,
+            "nas_pagination": page,
+        },
     )
 
 
@@ -261,20 +303,11 @@ def pop_site_detail(
     tab: str = "information",
     nas_page: int = Query(1, ge=1),
     nas_per_page: int = Query(5),
+    nas_search: str = Query("", max_length=120),
     db: Session = Depends(get_db),
 ):
     if nas_per_page not in (5, 10, 50, 100):
         raise HTTPException(status_code=422, detail="Unsupported NAS page size")
-    page_data = web_network_pop_sites_service.detail_page_data(
-        db, pop_site_id, nas_page=nas_page, nas_per_page=nas_per_page
-    )
-    if not page_data:
-        return templates.TemplateResponse(
-            "admin/errors/404.html",
-            {"request": request, "message": "POP Site not found"},
-            status_code=404,
-        )
-
     if tab not in {
         "information",
         "hardware",
@@ -285,6 +318,20 @@ def pop_site_detail(
         "contacts",
     }:
         tab = "information"
+    page_data = web_network_pop_sites_service.detail_page_data(
+        db,
+        pop_site_id,
+        nas_page=nas_page,
+        nas_per_page=nas_per_page,
+        nas_search=nas_search,
+        tab=tab,
+    )
+    if not page_data:
+        return templates.TemplateResponse(
+            "admin/errors/404.html",
+            {"request": request, "message": "POP Site not found"},
+            status_code=404,
+        )
 
     activities = build_audit_activities(db, "pop_site", str(pop_site_id))
     context = _base_context(request, db, active_page="pop-sites")

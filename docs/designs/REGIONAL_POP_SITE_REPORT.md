@@ -14,7 +14,8 @@ including inactive ones.
 
 A customer belongs to every region reached by one of their subscriptions'
 provisioning NAS devices attached to a POP site. Customer status is counted
-once in each such region, using the canonical customer region assignment.
+once in each such region from that service's NAS link. A customer with both
+mapped and unmapped site-linked NAS services also appears in Unassigned.
 Each eligible customer-wide invoice or payment in the selected inclusive date window is
 split equally across the customer's distinct linked regions; multiple sites in
 one region do not multiply money. Invoice and payment eligibility follows the

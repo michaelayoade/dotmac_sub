@@ -1,0 +1,20 @@
+{% set nas_fragment_url = "/admin/network/pop-sites/" ~ pop_site.id ~ "/nas-devices" %}
+            <!-- Linked NAS devices -->
+            <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-700">
+                    <div>
+                        <h2 class="font-semibold text-slate-900 dark:text-white">NAS Devices</h2>
+                    </div>
+                    {% if can(request, 'network:pop:write') %}<a href="/admin/network/pop-sites/{{ pop_site.id }}/edit" class="text-sm text-primary-600 hover:text-primary-700 dark:text-primary-400">Edit NAS Devices</a>{% endif %}
+                </div>
+                <form method="get" action="/admin/network/pop-sites/{{ pop_site.id }}" hx-get="{{ nas_fragment_url }}" hx-trigger="input changed delay:300ms from:input[name='nas_search'], search from:input[name='nas_search'], submit" hx-include="#nas-per-page" hx-target="#pop-site-nas-results" hx-swap="outerHTML" hx-sync="this:replace" class="flex flex-wrap items-end gap-2 border-b border-slate-200 px-6 py-3 dark:border-slate-700" role="search">
+                    <input type="hidden" name="tab" value="information">
+                    <div class="min-w-56 flex-1">
+                        <label for="nas-search" class="block text-xs font-medium text-slate-600 dark:text-slate-300">Search linked NAS devices</label>
+                        <input id="nas-search" name="nas_search" type="search" value="{{ nas_pagination.search }}" placeholder="Name, code, or IP address" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                    </div>
+                    <button type="submit" class="rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700">Search</button>
+                    <a href="/admin/network/pop-sites/{{ pop_site.id }}?tab=information" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600">Clear</a>
+                </form>
+                {% include "admin/network/pop-sites/_nas_devices_results.html" %}
+            </div>
