@@ -2367,22 +2367,23 @@ def _usage_by_plan_query(
     search: str,
     status: str | None,
     offer_ids: list[UUID],
-    billing_mode: BillingMode | None,
-    service_type: ServiceType | None,
-    plan_category: PlanCategory | None,
+    billing_mode: str | None,
+    service_type: str | None,
+    plan_category: str | None,
 ) -> billing_reporting.UsageByPlanQuery:
     try:
-        selected_status = SubscriptionStatus(status) if status else None
+        return billing_reporting.UsageByPlanQuery(
+            search=search.strip(),
+            status=SubscriptionStatus(status) if status else None,
+            offer_ids=tuple(dict.fromkeys(offer_ids)),
+            billing_mode=BillingMode(billing_mode) if billing_mode else None,
+            service_type=ServiceType(service_type) if service_type else None,
+            plan_category=PlanCategory(plan_category) if plan_category else None,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Select a valid status.") from exc
-    return billing_reporting.UsageByPlanQuery(
-        search=search.strip(),
-        status=selected_status,
-        offer_ids=tuple(dict.fromkeys(offer_ids)),
-        billing_mode=billing_mode,
-        service_type=service_type,
-        plan_category=plan_category,
-    )
+        raise HTTPException(
+            status_code=422, detail="Select valid plan filters."
+        ) from exc
 
 
 @router.get(
@@ -2407,9 +2408,9 @@ def reports_extended_export(
     db: Session = Depends(get_db),
     search: str = Query(default="", max_length=160),
     offer_id: list[UUID] = Query(default=[]),
-    billing_mode: BillingMode | None = None,
-    service_type: ServiceType | None = None,
-    plan_category: PlanCategory | None = None,
+    billing_mode: str | None = None,
+    service_type: str | None = None,
+    plan_category: str | None = None,
 ):
     if not can(request, _EXTENDED_EXPORT_PERMISSIONS[report_kind]):
         raise HTTPException(status_code=403, detail="Forbidden")
@@ -2491,9 +2492,9 @@ def reports_usage_by_plan(
     search: str = Query(default="", max_length=160),
     status: str | None = None,
     offer_id: list[UUID] = Query(default=[]),
-    billing_mode: BillingMode | None = None,
-    service_type: ServiceType | None = None,
-    plan_category: PlanCategory | None = None,
+    billing_mode: str | None = None,
+    service_type: str | None = None,
+    plan_category: str | None = None,
 ):
     filters = _usage_by_plan_query(
         search=search,
@@ -2513,7 +2514,9 @@ def reports_usage_by_plan(
         "service_types": tuple(ServiceType),
         "plan_categories": tuple(PlanCategory),
     }
-    if request.headers.get("HX-Request"):
+    if request.headers.get("HX-Request") and not request.headers.get(
+        "HX-History-Restore-Request"
+    ):
         return templates.TemplateResponse(
             "admin/reports/_usage_by_plan_results.html",
             {"request": request, **report_context},

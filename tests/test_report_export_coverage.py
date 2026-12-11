@@ -54,7 +54,9 @@ def test_usage_by_plan_places_search_with_report_filters() -> None:
     assert 'id="usage-by-plan-results"' in results
 
 
-def test_usage_by_plan_async_request_returns_only_results(monkeypatch) -> None:
+def test_usage_by_plan_async_request_returns_only_results(
+    monkeypatch, db_session: Session
+) -> None:
     request = Request(
         {
             "type": "http",
@@ -81,13 +83,13 @@ def test_usage_by_plan_async_request_returns_only_results(monkeypatch) -> None:
     offer_id = uuid4()
     template_name, context = reports.reports_usage_by_plan(
         request=request,
-        db=Session(),
+        db=db_session,
         search="Home",
         status="active",
         offer_id=[offer_id],
-        billing_mode=None,
-        service_type=None,
-        plan_category=None,
+        billing_mode="",
+        service_type="",
+        plan_category="",
     )
 
     assert template_name == "admin/reports/_usage_by_plan_results.html"

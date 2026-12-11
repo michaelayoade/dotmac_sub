@@ -34,3 +34,10 @@ The report remains read-only and requires `reports:billing:read`; CSV export
 requires `reports:billing:export`. It reads committed subscription and catalog
 facts on each request. The layout wraps filters on smaller screens and lets
 the table scroll horizontally.
+
+
+The billing reporting owner shares one UTC month-start calculation for its
+collections and dashboard trends. Dashboard period comparisons use one set of
+inclusive start and exclusive end timestamps for payments, invoices and credit
+notes. This reuse retires duplicate calculations in the same owner while
+preserving each report’s existing cohort and period labels.
