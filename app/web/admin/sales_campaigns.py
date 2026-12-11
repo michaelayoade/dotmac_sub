@@ -456,7 +456,12 @@ def suppressions(
         rows=rows[:PAGE_SIZE],
         editor=editor,
         selected_channel=channel,
-        pager=_pager(f"{BASE}/suppressions", page, len(rows), channel=channel or ""),
+        pager=_pager(
+            f"{BASE}/suppressions",
+            page,
+            len(rows),
+            channel=channel.value if channel else "",
+        ),
     )
 
 
@@ -825,7 +830,7 @@ def campaign_action(
             )
         if action == "send":
             send = _payload(_BatchSend, form)
-            result = campaigns.send_campaign_batch_committed(
+            send_result = campaigns.send_campaign_batch_committed(
                 db=db,
                 campaign_id=campaign_id,
                 batch_size=send.batch_size,
@@ -833,7 +838,7 @@ def campaign_action(
                 require_review=True,
                 audit_actor=actor,
             )
-            return target, f"{result.queued} messages queued."
+            return target, f"{send_result.queued} messages queued."
         if action == "schedule":
             schedule = _payload(_Schedule, form)
             payload = CampaignUpdate(

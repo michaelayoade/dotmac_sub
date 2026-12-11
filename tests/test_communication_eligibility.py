@@ -332,9 +332,9 @@ def test_filter_eligible_agrees_with_may_send(db_session):
         got = eligibility.filter_eligible(
             db_session, channel=EMAIL, addresses=addresses, category=category
         )
-        assert sorted(got) == sorted(
-            expected
-        ), f"bulk and single disagree on {category}"
+        assert sorted(got) == sorted(expected), (
+            f"bulk and single disagree on {category}"
+        )
 
 
 def test_an_escalation_survives_without_a_commit(db_session):

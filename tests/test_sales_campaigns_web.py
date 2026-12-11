@@ -27,7 +27,9 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture()
-async def campaign_ui(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
+async def campaign_ui(
+    monkeypatch: pytest.MonkeyPatch, db_session: Session
+) -> AsyncIterator[AsyncClient]:
     from app.web.admin import sales
 
     install_brand_jinja_global()
@@ -48,8 +50,7 @@ async def campaign_ui(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncCli
 
     @contextmanager
     def session() -> Iterator[Session]:
-        with Session() as db:
-            yield db
+        yield db_session
 
     def get_session() -> Iterator[Session]:
         with session() as db:

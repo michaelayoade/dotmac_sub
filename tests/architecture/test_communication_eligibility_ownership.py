@@ -166,9 +166,9 @@ def test_no_new_module_calls_a_transport_directly() -> None:
 def test_the_delivery_point_actually_consults_the_ledger() -> None:
     """A gate that is not wired in is worse than no gate: it looks safe."""
     source = source_text(ROOT / DELIVERY_POINT)
-    assert (
-        "communication_eligibility" in source
-    ), f"{DELIVERY_POINT} must import the eligibility owner"
+    assert "communication_eligibility" in source, (
+        f"{DELIVERY_POINT} must import the eligibility owner"
+    )
     assert "may_send(" in source, (
         f"{DELIVERY_POINT} must gate every send on may_send() -- it is the only "
         "place all four transports are called, so it is the only place the "

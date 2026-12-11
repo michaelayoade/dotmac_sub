@@ -1552,7 +1552,9 @@
       "source_references": [
         "app/services/dotmac_erp/domain_sync.py:354",
         "app/services/integrations/erp_admin.py:175",
-        "app/tasks/bandwidth.py:65"
+        "app/tasks/bandwidth.py:65",
+        "app/web/admin/sales_campaigns.py:576",
+        "templates/admin/sales/campaigns.html:177"
       ]
     },
     {
@@ -7670,7 +7672,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/comms_campaigns.py:116"
+        "app/services/comms_campaigns.py:1335",
+        "app/services/comms_campaigns.py:167"
       ]
     },
     {
@@ -8560,7 +8563,7 @@
         "app/models/subscriber.py:599",
         "app/models/support.py:91",
         "app/models/team_inbox.py:29",
-        "app/schemas/campaigns.py:16",
+        "app/schemas/campaigns.py:17",
         "app/schemas/fiber_inquiry.py:113",
         "app/schemas/subscriber.py:601",
         "app/services/ai_intake_conversation_engine.py:2343",
@@ -8587,7 +8590,7 @@
         "app/services/billing_payment_receipts.py:92",
         "app/services/channel_health_contracts.py:29",
         "app/services/channel_health_contracts.py:52",
-        "app/services/comms_campaigns.py:923",
+        "app/services/comms_campaigns.py:1077",
         "app/services/control_relationships.py:106",
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",
@@ -8711,7 +8714,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:5694",
+        "app/services/sot_registry/domains/notifications_communications.py:5773",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8855,6 +8858,8 @@
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
+        "app/web/admin/sales_campaigns.py:226",
+        "app/web/admin/sales_campaigns.py:229",
         "app/web/admin/system.py:1067",
         "app/web/admin/system.py:654",
         "app/web/admin/system.py:690",
@@ -20104,7 +20109,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/api/deps.py:121"
+        "app/api/deps.py:160"
       ]
     },
     {
@@ -20131,7 +20136,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/api/deps.py:102"
+        "app/api/deps.py:141"
       ]
     },
     {
