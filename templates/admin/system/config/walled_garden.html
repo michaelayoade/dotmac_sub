@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, status_badge, animation_styles, icon_shield %}
+{% from "components/ui/list_macros.html" import client_table_pagination %}
 {% block title %}Walled Garden - Admin{% endblock %}
 {% block content %}
 {% set fleet = page.fleet %}
@@ -258,7 +259,7 @@
     <p class="border-t border-slate-100 px-5 py-6 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No active routers.</p>
     {% else %}
     <div class="overflow-x-auto border-t border-slate-100 dark:border-slate-700">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        <table id="router-readiness" data-page-size="10" data-item-label="routers" class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
             <thead class="bg-slate-50 dark:bg-slate-900/40">
                 <tr class="text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                     <th scope="col" class="px-5 py-3">Router</th>
@@ -283,8 +284,10 @@
             </tbody>
         </table>
     </div>
+    {{ client_table_pagination('router-readiness', 'Router readiness') }}
     {% endif %}
     {% endcall %}
 </div>
 {{ animation_styles() }}
+<script defer src="/static/js/table_pagination.js"></script>
 {% endblock %}

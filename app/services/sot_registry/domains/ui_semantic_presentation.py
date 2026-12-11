@@ -1848,6 +1848,7 @@ DOMAIN = DomainSOT(
                 "financial.payments",
                 "network.device_state",
                 "network.connection_health",
+                "network.radius_sessions",
                 "network.outage_lifecycle",
                 "network.access_path",
                 "network.radio_signal",

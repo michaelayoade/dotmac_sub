@@ -29,6 +29,26 @@ the same pull request. `scripts/architecture/workflow_guidance_gate.py` is run
 by the required **Workflow Guidance Gate** CI job and fails a PR that changes
 `app/web/admin` without changing the guidance registry.
 
+The System Overview guide explains Roles and Permissions pagination. Permission
+search and domain filters scope the complete catalog before paging, and page
+links preserve the selected scope.
+
+The NCC complaints report starts with a compact set of filing and ticket
+columns. Staff can open Details to review all NCC fields for a complaint, use
+Choose columns or Show all to change the table, and Reset to default to restore
+the compact view. The chosen columns persist in that browser across pages and
+reporting weeks; the CSV still contains all required NCC fields.
+
+Staff with NCC mapping write access can open Filing mappings, import the NCC
+data dictionary and validated template, and map Selfcare ticket values in the
+draft. Preview a completed Monday–Sunday week with complaints and resolve all
+validation errors before publishing the mapping for its effective week.
+
+The Reports guide explains that Online Activity shows a subscriber name and a
+WAT Last activity time, while its CSV retains UTC timestamps. On Agent
+Performance and My Performance, preset periods calculate their dates; From and
+To appear only for Custom and are required there.
+
 The Customer detail guide points staff to the Managed by row under Contact
 details. It distinguishes Main accounts from external reseller-managed
 customers and explains that opening the reseller detail requires reseller read

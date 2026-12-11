@@ -498,6 +498,7 @@ def test_online_subscribers_paginates_scalar_query_and_uses_latest_session(
     assert len(rows) == 3
     assert len({row["id"] for row in rows}) == 3
     latest_row = next(row for row in rows if row["id"] == latest_subscriber_id)
+    assert all(row["subscriber_name"] == "Ada Lovelace" for row in rows)
     assert latest_row["last_seen"] == crm_api.utc_iso(latest_seen)
     assert len(statements) == 4
     assert sum(" LIMIT " in statement.upper() for statement in statements) == 3

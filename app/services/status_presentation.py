@@ -47,6 +47,7 @@ from app.schemas.status_presentation import (
 )
 from app.services.action_readiness import ReadinessState
 from app.services.field.work_order_status import WorkOrderStatus
+from app.services.network.radius_sessions import SubscriptionSessionState
 from app.services.topology.connection_status import ConnectionHealthState
 from app.services.topology.outage import OutageStatus
 
@@ -419,6 +420,29 @@ _ACCESS_SESSION_PRESENTATIONS: dict[str, tuple[str, StatusTone, StatusIcon]] = {
     "stale": ("Last seen", StatusTone.warning, StatusIcon.clock),
     "offline": ("Not connected", StatusTone.neutral, StatusIcon.x),
     "inactive": ("Not connected", StatusTone.neutral, StatusIcon.minus),
+}
+
+_CUSTOMER_CONNECTIVITY_PRESENTATIONS: dict[str, tuple[str, StatusTone, StatusIcon]] = {
+    SubscriptionSessionState.connected.value: (
+        "Online",
+        StatusTone.positive,
+        StatusIcon.check,
+    ),
+    SubscriptionSessionState.stale.value: (
+        "Away",
+        StatusTone.warning,
+        StatusIcon.clock,
+    ),
+    SubscriptionSessionState.offline.value: (
+        "Offline",
+        StatusTone.negative,
+        StatusIcon.x,
+    ),
+    SubscriptionSessionState.inactive.value: (
+        "No active service",
+        StatusTone.neutral,
+        StatusIcon.minus,
+    ),
 }
 
 _SERVICE_ACCESS_PRESENTATIONS: dict[str, tuple[str, StatusTone, StatusIcon]] = {
@@ -833,6 +857,13 @@ def sla_verdict_presentation(verdict: object | None) -> StatusPresentation:
 def access_session_status_presentation(status: str | None) -> StatusPresentation:
     """Project the admin RADIUS-session observation without deriving health."""
     return _presentation(_status_value(status), _ACCESS_SESSION_PRESENTATIONS)
+
+
+def customer_connectivity_status_presentation(
+    state: SubscriptionSessionState,
+) -> StatusPresentation:
+    """Label the customer-list aggregation of canonical live RADIUS states."""
+    return _presentation(state.value, _CUSTOMER_CONNECTIVITY_PRESENTATIONS)
 
 
 def service_access_status_presentation(status: str | None) -> StatusPresentation:

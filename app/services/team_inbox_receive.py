@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.service_team import ServiceTeam
@@ -55,6 +56,34 @@ _AUTO_ASSIGN_METADATA_KEYS = (
     "auto_assign_to_online_agent",
     "inbox_auto_assign",
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationIntakeQuery:
+    conversation_ids: frozenset[UUID]
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationIntake:
+    conversation_id: UUID
+    channel: str
+
+
+def query_conversation_intake(
+    db: Session, *, query: ConversationIntakeQuery
+) -> tuple[ConversationIntake, ...]:
+    """Resolve the captured channel of linked conversations without modifying them."""
+    if not query.conversation_ids:
+        return ()
+    rows = db.execute(
+        select(InboxConversation.id, InboxConversation.channel_type).where(
+            InboxConversation.id.in_(query.conversation_ids)
+        )
+    )
+    return tuple(
+        ConversationIntake(conversation_id, channel)
+        for conversation_id, channel in rows
+    )
 
 
 @dataclass(frozen=True)
