@@ -458,7 +458,6 @@ def list_data(
     *,
     query: PaymentProofListQuery,
 ) -> PaymentProofListData:
-    """Build template context for the payment proofs list page (newest first)."""
     proofs_query = db.query(PaymentProof)
     if query.status is not None:
         proofs_query = proofs_query.filter(PaymentProof.status == query.status)
@@ -491,11 +490,12 @@ def list_data(
             query.submitted_to, time.max, tzinfo=APP_TIMEZONE
         ).astimezone(UTC)
         proofs_query = proofs_query.filter(PaymentProof.created_at <= upper)
-    counts = dict(
-        proofs_query.with_entities(PaymentProof.status, func.count(PaymentProof.id))
-        .group_by(PaymentProof.status)
-        .all()
-    )
+    counts = {
+        status: count
+        for status, count in proofs_query.with_entities(
+            PaymentProof.status, func.count(PaymentProof.id)
+        ).group_by(PaymentProof.status)
+    }
     meta = PageMeta.from_page(
         page=query.page, per_page=query.per_page, total_items=sum(counts.values())
     )
