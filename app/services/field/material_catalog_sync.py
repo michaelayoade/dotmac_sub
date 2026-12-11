@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -11,6 +12,7 @@ from app.services.field.material_catalog import (
     ApplyMaterialCatalogProjection,
     ErpMaterialItemObservation,
     ErpWarehouseObservation,
+    MaterialCatalogProjectionOutcome,
     apply_material_catalog_projection,
 )
 from app.services.integrations.erp_capability import capability_client
@@ -70,11 +72,20 @@ def _warehouse(row: dict[str, Any]) -> ErpWarehouseObservation:
     )
 
 
-def run_erp_material_catalog_sync() -> dict[str, int]:
+@dataclass(frozen=True, slots=True)
+class RefreshMaterialCatalog:
+    context: CommandContext
+    items_only: bool = False
+
+
+def refresh_erp_material_catalog(
+    command: RefreshMaterialCatalog,
+) -> MaterialCatalogProjectionOutcome:
+    """Fetch catalogue facts outside the projection owner's transaction."""
     observed_at = datetime.now(UTC)
     item_rows: list[dict[str, Any]] = []
     warehouses: list[dict[str, Any]] = []
-    with db_session_adapter.session() as read_db:
+    with db_session_adapter.read_session() as read_db:
         with capability_client(read_db) as client:
             offset = 0
             while True:
@@ -88,7 +99,24 @@ def run_erp_material_catalog_sync() -> dict[str, int]:
                 offset += len(rows)
                 if not rows:
                     break
-            warehouses = [dict(row) for row in client.list_inventory_warehouses()]
+            if not command.items_only:
+                warehouses = [dict(row) for row in client.list_inventory_warehouses()]
+    with db_session_adapter.owner_command_session() as write_db:
+        return apply_material_catalog_projection(
+            write_db,
+            ApplyMaterialCatalogProjection(
+                context=command.context,
+                observed_at=observed_at,
+                items=tuple(_item(row) for row in item_rows),
+                warehouses=tuple(_warehouse(row) for row in warehouses),
+                complete_scan=True,
+                refresh_warehouses=not command.items_only,
+            ),
+        )
+
+
+def run_erp_material_catalog_sync() -> dict[str, int]:
+    observed_at = datetime.now(UTC)
     command_id = uuid4()
     context = CommandContext(
         command_id=command_id,
@@ -98,17 +126,7 @@ def run_erp_material_catalog_sync() -> dict[str, int]:
         reason="Project ERP item and warehouse catalogues into Sub",
         idempotency_key=f"erp-material-catalog:{observed_at.isoformat()}",
     )
-    with db_session_adapter.owner_command_session() as write_db:
-        outcome = apply_material_catalog_projection(
-            write_db,
-            ApplyMaterialCatalogProjection(
-                context=context,
-                observed_at=observed_at,
-                items=tuple(_item(row) for row in item_rows),
-                warehouses=tuple(_warehouse(row) for row in warehouses),
-                complete_scan=True,
-            ),
-        )
+    outcome = refresh_erp_material_catalog(RefreshMaterialCatalog(context=context))
     return {
         "items_created": outcome.items_created,
         "items_updated": outcome.items_updated,

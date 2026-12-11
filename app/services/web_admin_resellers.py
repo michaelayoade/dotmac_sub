@@ -30,12 +30,12 @@ from app.services import catalog as catalog_service
 from app.services import rbac_catalog, reseller_onboarding
 from app.services import subscriber as subscriber_service
 from app.services.common import coerce_uuid
-from app.services.customer_support_links import ticket_customer_any_link_filter
+from app.services.customer_support_links import ticket_customer_any_link_select_filter
 from app.services.invoice_collectibility import (
+    invoice_balance_sum,
     invoice_balance_sum_by_currency,
-    open_invoice_balance_for_accounts,
-    open_invoice_filters_for_accounts,
-    overdue_debt_filters_for_accounts,
+    open_invoice_filters,
+    overdue_debt_filters,
 )
 from app.services.list_query import ListDefinition, ListFieldDefinition, ListQuery
 from app.services.owner_commands import CommandContext
@@ -493,14 +493,12 @@ def get_reseller_detail_context(
     if not reseller:
         return None
     reseller_uuid = coerce_uuid(reseller_id)
-    linked_subscriber_query = (
-        select(Subscriber.id, Subscriber.status)
+    linked_subscriber_ids = (
+        select(Subscriber.id)
         .where(Subscriber.reseller_id == reseller_uuid)
         .where(Subscriber.user_type != UserType.reseller)
         .where(Subscriber.user_type != UserType.system_user)
     )
-    linked_subscriber_rows = list(db.execute(linked_subscriber_query).all())
-    linked_subscriber_ids = [row[0] for row in linked_subscriber_rows]
     total_subscribers = count_reseller_subscribers(db, reseller_id)
     safe_per_page = max(10, min(per_page, 200))
     safe_page = max(1, page)
@@ -515,9 +513,13 @@ def get_reseller_detail_context(
         offset=offset,
     )
     subscriber_status_counts: dict[str, int] = {}
-    for _, status in linked_subscriber_rows:
+    for status, count in db.execute(
+        select(Subscriber.status, func.count(Subscriber.id))
+        .where(Subscriber.id.in_(linked_subscriber_ids))
+        .group_by(Subscriber.status)
+    ):
         key = getattr(status, "value", str(status))
-        subscriber_status_counts[key] = subscriber_status_counts.get(key, 0) + 1
+        subscriber_status_counts[key] = count
 
     portal_user_links = list(
         db.scalars(
@@ -620,7 +622,7 @@ def get_reseller_detail_context(
     payments_30d_count = 0
     open_tickets = 0
 
-    if linked_subscriber_ids:
+    if total_subscribers:
         subscriptions_total = int(
             db.scalar(
                 select(func.count(Subscription.id)).where(
@@ -664,19 +666,24 @@ def get_reseller_detail_context(
             .all()
         )
 
-        outstanding_balance = open_invoice_balance_for_accounts(
-            db, linked_subscriber_ids
+        outstanding_balance = invoice_balance_sum(
+            db, (Invoice.account_id.in_(linked_subscriber_ids), *open_invoice_filters())
         )
         outstanding_balance_by_currency = [
             {"currency": str(currency or ""), "amount": amount}
             for currency, amount in invoice_balance_sum_by_currency(
-                db, open_invoice_filters_for_accounts(linked_subscriber_ids)
+                db,
+                (
+                    Invoice.account_id.in_(linked_subscriber_ids),
+                    *open_invoice_filters(),
+                ),
             )
         ]
         overdue_invoices = int(
             db.scalar(
                 select(func.count(Invoice.id)).where(
-                    *overdue_debt_filters_for_accounts(linked_subscriber_ids)
+                    Invoice.account_id.in_(linked_subscriber_ids),
+                    *overdue_debt_filters(),
                 )
             )
             or 0
@@ -715,7 +722,9 @@ def get_reseller_detail_context(
             .all()
         )
 
-        ticket_scope = ticket_customer_any_link_filter(Ticket, linked_subscriber_ids)
+        ticket_scope = ticket_customer_any_link_select_filter(
+            Ticket, linked_subscriber_ids
+        )
         open_tickets = int(
             db.scalar(
                 select(func.count(Ticket.id))

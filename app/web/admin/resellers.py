@@ -190,14 +190,22 @@ def resellers_list(
     return templates.TemplateResponse("admin/resellers/index.html", context)
 
 
-@router.get("/new", response_class=HTMLResponse)
+@router.get(
+    "/new",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("reseller:write"))],
+)
 def reseller_new(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     context = _base_context(request, db, active_page="resellers")
     context.update(reseller_svc.new_form_context(db))
     return templates.TemplateResponse("admin/resellers/reseller_form.html", context)
 
 
-@router.get("/{reseller_id}/edit", response_class=HTMLResponse)
+@router.get(
+    "/{reseller_id}/edit",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("reseller:write"))],
+)
 def reseller_edit(
     reseller_id: str, request: Request, db: Session = Depends(get_db)
 ) -> HTMLResponse:
@@ -334,7 +342,11 @@ def reseller_status_update(
     )
 
 
-@router.get("/{reseller_id}", response_class=HTMLResponse)
+@router.get(
+    "/{reseller_id}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("reseller:read"))],
+)
 def reseller_detail(
     reseller_id: str,
     request: Request,

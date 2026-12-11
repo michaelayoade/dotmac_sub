@@ -747,10 +747,12 @@ def test_reverse_applied_extension_preserves_history_and_only_restores_exact_anc
     )
 
 
+@pytest.mark.parametrize("preserved_anchor", (False, True))
 def test_reversed_time_credit_requires_independent_review_before_reuse(
     db_session,
     subscriber,
     catalog_offer,
+    preserved_anchor: bool,
 ):
     subscription = _sub(
         db_session,
@@ -776,7 +778,21 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
     old_id = old.id
     old_entry_id = old_entry.id
     subscription_id = subscription.id
-    _reverse(db_session, old_id)
+    from app.models.system_user import SystemUser
+
+    reverser = SystemUser(
+        first_name="Test", last_name="Reverser", email="extension-reverser@example.test"
+    )
+    reviewer = SystemUser(
+        first_name="Test", last_name="Reviewer", email="extension-reviewer@example.test"
+    )
+    db_session.add_all((reverser, reviewer))
+    db_session.flush()
+    reverser_id, reviewer_id = str(reverser.id), str(reviewer.id)
+    if preserved_anchor:
+        subscription.next_billing_at = datetime(2026, 8, 1, tzinfo=UTC)
+        db_session.commit()
+    _reverse(db_session, old_id, actor_id=reverser_id)
     assert resolve_compensated_service_time(
         db_session, TimeCreditQuery(subscription_id)
     ).credited
@@ -806,16 +822,22 @@ def test_reversed_time_credit_requires_independent_review_before_reuse(
                 ),
                 extension_id=old_id,
                 extension_entry_id=old_entry_id,
-                supporting_ref=f"reversal:{old_id}",
             ),
         )
 
     key = str(uuid4())
     with pytest.raises(ServiceExtensionError, match="Another authorized staff"):
-        release("reverser-1", key)
-    result = release("reviewer-2", key)
+        release(reverser_id, key)
+    if preserved_anchor:
+        with pytest.raises(ServiceExtensionError, match="original date was restored"):
+            release(reviewer_id, key)
+        assert resolve_compensated_service_time(
+            db_session, TimeCreditQuery(subscription_id)
+        ).credited
+        return
+    result = release(reviewer_id, key)
     assert not result.replayed
-    assert release("reviewer-2", key).replayed
+    assert release(reviewer_id, key).replayed
     assert (
         db_session.scalar(
             select(ServiceExtensionTimeCreditRelease).where(

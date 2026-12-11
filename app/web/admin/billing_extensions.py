@@ -14,6 +14,14 @@ from app.models.service_extension import ServiceExtensionScope
 from app.services import service_extensions as service_extensions_service
 from app.services import web_admin as web_admin_service
 from app.services import web_billing_service_extensions
+from app.services.action_forms import (
+    ActionConfirmation,
+    ActionField,
+    ActionFieldKind,
+    ActionForm,
+    ActionHiddenValue,
+    ActionTone,
+)
 from app.services.auth_dependencies import require_permission
 from app.services.domain_errors import DomainError
 from app.services.owner_commands import CommandContext
@@ -734,13 +742,35 @@ def service_extension_time_credit_review(
         raise HTTPException(status_code=400, detail="Invalid review link.") from exc
     except DomainError as exc:
         raise _extension_http_error(exc) from exc
+    review_form = ActionForm(
+        key="service_extension.release_reversed_time_credit",
+        title="Confirm time was removed",
+        description="A different staff member must confirm the original billing date was restored.",
+        action_url=f"/admin/billing/service-extensions/{review.extension_id}/time-credit-review/{review.extension_entry_id}",
+        submit_label="Confirm credit removed",
+        fields=(
+            ActionField(
+                "reason",
+                "Why the extra time was removed",
+                ActionFieldKind.textarea,
+                required=True,
+                max_length=2000,
+            ),
+        ),
+        hidden_values=(ActionHiddenValue("idempotency_key", str(uuid.uuid4())),),
+        tone=ActionTone.negative,
+        confirmation=ActionConfirmation(
+            "Confirm the recorded reversal",
+            "This review is permanent and may allow the same outage period to be compensated again.",
+        ),
+        allowed=review.anchor_restored,
+        disabled_reason=None
+        if review.anchor_restored
+        else "The reversal did not restore the original billing date.",
+    )
     return templates.TemplateResponse(
         "admin/billing/service_extension_time_credit_review.html",
-        _context(
-            request,
-            db,
-            {"review": review, "idempotency_key": str(uuid.uuid4())},
-        ),
+        _context(request, db, {"review": review, "review_form": review_form}),
     )
 
 
@@ -753,10 +783,16 @@ def service_extension_time_credit_review_submit(
     extension_id: str,
     entry_id: str,
     reason: str = Form(..., min_length=10, max_length=2000),
-    supporting_ref: str = Form(..., min_length=1, max_length=200),
+    confirmed: str = Form(...),
     idempotency_key: str = Form(...),
     db: Session = Depends(get_db),
 ):
+    if confirmed != "yes":
+        raise HTTPException(status_code=422, detail="Confirm the recorded reversal.")
+    if not (getattr(request.state, "auth", None) or {}).get("principal_id"):
+        raise HTTPException(
+            status_code=403, detail="Authenticated staff identity is required."
+        )
     try:
         service_extensions_service.release_reversed_extension_time_credit(
             db,
@@ -769,7 +805,6 @@ def service_extension_time_credit_review_submit(
                 ),
                 extension_id=uuid.UUID(extension_id),
                 extension_entry_id=uuid.UUID(entry_id),
-                supporting_ref=supporting_ref,
             ),
         )
     except ValueError as exc:

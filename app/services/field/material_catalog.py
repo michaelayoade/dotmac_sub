@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.field_material import FieldInventoryItem, FieldInventoryWarehouse
@@ -51,6 +51,7 @@ class ApplyMaterialCatalogProjection:
     items: tuple[ErpMaterialItemObservation, ...]
     warehouses: tuple[ErpWarehouseObservation, ...]
     complete_scan: bool
+    refresh_warehouses: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,7 @@ class MaterialCatalogProjectionOutcome:
     warehouses_created: int
     warehouses_updated: int
     warehouses_deactivated: int
+    eligible_items: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +207,7 @@ def apply_material_catalog_projection(
                     source_item_id=item.source_item_id,
                     sku=item.sku.strip(),
                     name=item.name.strip(),
-                    field_request_eligible=False,
+                    field_request_eligible=True,
                 )
                 db.add(row)
                 created += 1
@@ -254,7 +256,7 @@ def apply_material_catalog_projection(
             warehouse_row.is_active = warehouse.source_is_active
             warehouse_row.last_synced_at = command.observed_at
             warehouse_row.source_payload_hash = _digest(warehouse)
-        if command.complete_scan:
+        if command.complete_scan and command.refresh_warehouses:
             for source_id, warehouse_row in existing_warehouses.items():
                 if source_id not in seen_warehouses and warehouse_row.source_is_active:
                     warehouse_row.source_is_active = False
@@ -263,7 +265,23 @@ def apply_material_catalog_projection(
                     wh_deactivated += 1
         db.flush()
         return MaterialCatalogProjectionOutcome(
-            created, updated, deactivated, wh_created, wh_updated, wh_deactivated
+            created,
+            updated,
+            deactivated,
+            wh_created,
+            wh_updated,
+            wh_deactivated,
+            int(
+                db.scalar(
+                    select(func.count(FieldInventoryItem.id)).where(
+                        FieldInventoryItem.source_system == SOURCE_SYSTEM,
+                        FieldInventoryItem.is_active.is_(True),
+                        FieldInventoryItem.source_is_active.is_(True),
+                        FieldInventoryItem.field_request_eligible.is_(True),
+                    )
+                )
+                or 0
+            ),
         )
 
     return execute_owner_command(

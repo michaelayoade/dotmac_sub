@@ -51,6 +51,7 @@ from app.models.service_extension import (
 )
 from app.models.service_period_purchase import CompensatedServiceTime
 from app.models.subscriber import Subscriber
+from app.models.system_user import SystemUser, SystemUserType
 from app.schemas.audit import AuditEventCreate
 from app.services import settings_spec
 from app.services.account_lifecycle import (
@@ -231,7 +232,6 @@ class ReleaseReversedExtensionTimeCreditCommand:
     context: CommandContext
     extension_id: uuid.UUID
     extension_entry_id: uuid.UUID
-    supporting_ref: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -2497,22 +2497,33 @@ def release_reversed_extension_time_credit(
     def operation() -> ReleaseReversedExtensionTimeCreditOutcome:
         key = _require_command_context(command.context, expected_scope=REVERSE_SCOPE)
         actor_type, reviewer_id = _actor(command.context)
-        if actor_type is not AuditActorType.user:
-            _error(
-                "time_credit_review_requires_staff",
-                "A staff reviewer is required to release reversed time credit.",
-            )
-        reason = command.context.reason.strip()
-        supporting_ref = command.supporting_ref.strip()
+        try:
+            reviewer_uuid = uuid.UUID(reviewer_id)
+        except ValueError:
+            reviewer_uuid = None
+        reviewer = (
+            db.get(SystemUser, reviewer_uuid)
+            if actor_type is AuditActorType.user and reviewer_uuid is not None
+            else None
+        )
         if (
-            len(reason) < 10
-            or len(reason) > 2000
-            or not supporting_ref
-            or len(supporting_ref) > 200
+            reviewer is None
+            or not reviewer.is_active
+            or reviewer.user_type is not SystemUserType.system_user
+            or not (
+                reviewer.display_name or f"{reviewer.first_name} {reviewer.last_name}"
+            ).strip()
         ):
             _error(
+                "time_credit_review_requires_staff",
+                "An active canonical staff reviewer is required.",
+            )
+        reviewer_id = str(reviewer.id)
+        reason = command.context.reason.strip()
+        if not 10 <= len(reason) <= 2000:
+            _error(
                 "time_credit_review_evidence_incomplete",
-                "A review reason and supporting record reference are required.",
+                "A review reason is required.",
             )
         extension = get_extension(db, command.extension_id, lock=True)
         if extension.status is not ServiceExtensionStatus.reversed:
@@ -2557,14 +2568,16 @@ def release_reversed_extension_time_credit(
                 "time_credit_review_self_approval_forbidden",
                 "Another authorized staff member must review the reversed credit.",
             )
-        db.scalar(
+        subscription = db.scalar(
             select(Subscription)
             .where(Subscription.id == entry.subscription_id)
             .with_for_update()
         )
+        supporting_ref = f"reversal:{reversal.id}"
         fingerprint = _sha256(
             json.dumps(
                 {
+                    "reviewer_id": reviewer_id,
                     "extension_entry_id": str(entry.id),
                     "reversal_entry_id": str(reversal_entry.id),
                     "reason": reason,
@@ -2591,6 +2604,22 @@ def release_reversed_extension_time_credit(
                 extension_entry_id=entry.id,
                 release_id=existing.id,
                 replayed=True,
+            )
+        if (
+            subscription is None
+            or reversal_entry.disposition
+            is not ServiceExtensionReversalAnchorDisposition.restored_previous_anchor
+            or entry.previous_next_billing_at is None
+            or not _same_datetime(
+                reversal_entry.resulting_next_billing_at, entry.previous_next_billing_at
+            )
+            or not _same_datetime(
+                subscription.next_billing_at, entry.previous_next_billing_at
+            )
+        ):
+            _error(
+                "time_credit_review_evidence_incomplete",
+                "The recorded reversal and current billing date must both prove the original date was restored.",
             )
         now = _now_utc()
         release = ServiceExtensionTimeCreditRelease(
@@ -2806,6 +2835,7 @@ def apply_service_extension(
                 StageTimeCreditCommand,
                 TimeCreditQuery,
                 TimeCreditSource,
+                released_extension_entry_ids,
                 resolve_compensated_service_time,
                 stage_compensated_service_time,
             )
@@ -2826,23 +2856,8 @@ def apply_service_extension(
                 intersect_seconds(clock, (item.interval,))
                 for item in history.unresolved
             ):
-                released_entry_ids = set(
-                    db.scalars(
-                        select(ServiceExtensionTimeCreditRelease.extension_entry_id)
-                        .join(
-                            ServiceExtensionEntry,
-                            ServiceExtensionEntry.id
-                            == ServiceExtensionTimeCreditRelease.extension_entry_id,
-                        )
-                        .join(
-                            ServiceExtension,
-                            ServiceExtension.id == ServiceExtensionEntry.extension_id,
-                        )
-                        .where(
-                            ServiceExtensionEntry.subscription_id == subscription.id,
-                            ServiceExtension.status == ServiceExtensionStatus.reversed,
-                        )
-                    ).all()
+                released_entry_ids = released_extension_entry_ids(
+                    db, subscription_id=subscription.id
                 )
                 credited_row = next(
                     (

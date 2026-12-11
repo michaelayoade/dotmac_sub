@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, stats_card %}
+{% from "components/ui/macros.html" import ambient_background, page_header %}
 {% from "components/ui/list_macros.html" import list_pagination %}
 
 {% block title %}NCC Complaints - Reports{% endblock %}
@@ -10,12 +10,17 @@
 <div class="relative space-y-8">
   {% call page_header(
       title="NCC Complaints (Weekly)",
-      subtitle="Complaint records, categories, SLA outcome and the filing CSV",
+      subtitle="Customer complaints, categories, SLA outcome and the filing CSV",
       icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
       color="amber",
       color2="orange"
   ) %}{% endcall %}
 
+  {% if can(request, ncc_mapping_permission) %}
+  <a class="inline-flex rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-600"
+     href="/admin/reports/ncc-complaints/mappings{% if ncc_filing_version %}/{{ ncc_filing_version }}?week={{ date_from }}{% endif %}">Manage filing mappings</a>
+  {% endif %}
+  {% if ncc_filing_error %}<p role="alert" class="text-sm text-rose-700 dark:text-rose-300">{{ ncc_filing_error }}</p>{% endif %}
   {% if request.query_params.get("saved") %}
   <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/10 dark:text-emerald-300">
     Email settings saved.
@@ -30,6 +35,10 @@
   <form method="GET" action="/admin/reports/ncc-complaints"
         class="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
     <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
+    {% if list_query.filter_value('cohort') %}
+    <input type="hidden" name="cohort" value="{{ list_query.filter_value('cohort') }}">
+    {% if list_query.filter_value('category') %}<input type="hidden" name="category" value="{{ list_query.filter_value('category') }}">{% endif %}
+    {% endif %}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <label class="text-sm">From
         <input type="date" name="date_from" value="{{ date_from }}"
@@ -43,57 +52,15 @@
         <button type="submit" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white">Apply</button>
         {% if can(request, "reports:ncc:export") %}
         <a href="/admin/reports/ncc-complaints/export?date_from={{ date_from }}&date_to={{ date_to }}"
-           class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">Download CSV</a>
+           class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">{{ "Download full CSV" if overview.filter_label else "Download CSV" }}</a>
         {% endif %}
       </div>
     </div>
   </form>
 
-  <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-    {{ stats_card("Complaints", report.total_complaints, color="amber") }}
-    {{ stats_card("Not yet filable", not_filable, color="red" if not_filable else "emerald") }}
-    {{ stats_card("Unclassified", report.unclassified_count, color="amber") }}
-  </div>
+  {% include "admin/reports/_ncc_complaints_overview.html" %}
 
-  {% if not_filable %}
-  <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/10 dark:text-red-300">
-    <strong>{{ not_filable }}</strong> of {{ report.total_complaints }} rows are not yet filable
-    (missing required fields such as LGA/Town). Capture the missing data before submitting to the NCC.
-  </div>
-  {% endif %}
-
-  <div id="complaints-table" class="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
-    <div class="overflow-x-auto">
-      <table class="min-w-full text-left text-sm">
-      <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-700">
-        <tr>
-          <th class="px-3 py-2">Status</th>
-          {% for col in columns %}<th class="px-3 py-2 whitespace-nowrap">{{ col }}</th>{% endfor %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}
-        <tr class="border-b border-slate-100 dark:border-slate-700/50 {{ 'bg-red-50 dark:bg-red-900/10' if not row.ok }}">
-          <td class="px-3 py-2 text-xs">
-            {% if row.ok %}<span class="text-emerald-600">OK</span>
-            {% else %}<span class="text-red-600" title="{{ row.validation }}">FAIL</span>{% endif %}
-          </td>
-          {% for col in columns %}<td class="px-3 py-2 whitespace-nowrap">{{ row.record.get(col, "") }}</td>{% endfor %}
-        </tr>
-        {% else %}
-        <tr><td colspan="{{ columns|length + 1 }}" class="px-3 py-6 text-center text-slate-500">No complaints in this window.</td></tr>
-        {% endfor %}
-      </tbody>
-      </table>
-    </div>
-    {{ list_pagination(
-        list_query,
-        page_meta,
-        '/admin/reports/ncc-complaints',
-        entity='complaints',
-        anchor='complaints-table'
-    ) }}
-  </div>
+  {% include "admin/reports/_ncc_complaints_table.html" %}
 
   {# ── Weekly email digest settings ─────────────────────────── #}
   <form method="POST" action="/admin/reports/ncc-email-settings"
@@ -179,4 +146,10 @@
     </div>
   </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/ncc-complaints-table.js?v=20261210a"></script>
+<script src="/static/js/ncc-complaints-overview.js" defer></script>
 {% endblock %}

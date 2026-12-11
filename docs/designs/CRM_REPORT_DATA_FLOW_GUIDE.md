@@ -14,14 +14,38 @@ gateway, it reads committed Self-Care records at request time. The module named
 REPORT: NCC Complaints
 Data source: Native support Tickets, TicketComments, Subscribers, addresses, assignees, and service teams.
 Backend query/service: typed `ncc_complaints_report.query_report`; compatibility adapters use `build_report`; scheduled delivery is owned by `communications.ncc_weekly_delivery`.
-Transformation/calculation: Filters the requested Ticket-created window, excludes cancelled/merged/test records and tickets with approved internal operational provenance, projects supported Nigerian phones into NCC's `234XXXXXXXXXX` format, maps stored category/channel/status into NCC vocabulary, derives SLA status only when authoritative timestamps exist, canonicalizes geography, and validates filing readiness. Incomplete customer complaints remain visible as validation failures.
+Transformation/calculation: Filters the requested Ticket-created window to tickets linked by native subscriber, customer-account, or customer-person identity; excludes cancelled/merged/test records, ticket types marked Infrastructure in Ticket Settings, explicit infrastructure selections, and approved internal operational provenance. It projects supported Nigerian phones into NCC's `234XXXXXXXXXX` format, maps stored category/channel/status into NCC vocabulary, derives SLA status only when authoritative timestamps exist, canonicalizes geography, and validates filing readiness. Customer-linked complaints with incomplete filing facts remain visible as validation failures. Customerless infrastructure and otherwise unlinked tickets are outside the report.
 Route/API: `/admin/reports/ncc-complaints`; on-demand CSV at `/admin/reports/ncc-complaints/export`; preserved scheduled CSV at `/admin/reports/ncc-weekly-runs/{run_id}/download`.
-UI component/template: `templates/admin/reports/ncc_complaints.html`.
-Displayed as: Complaints, Not Yet Filable, and Unclassified cards, filing-readiness table, on-demand CSV, complete Tuesday delivery configuration, and recent run/delivery/artifact evidence.
+UI component/template: `templates/admin/reports/ncc_complaints.html`. The separate [NCC mapping editor](NCC_FILING_PROFILES.md) governs validated filing profiles for published weeks.
+Displayed as: A decision overview with four ticket filters, weekly charts, the filing-readiness table, on-demand CSV, Tuesday delivery configuration, and recent delivery evidence.
+Page contract: Compliance staff review the selected week's filing readiness before downloading the return. The read owner is `compliance.ncc_complaints_reporting`, and the workbook validator supplies each row's filing status and reason. The table defaults to filing status, ticket ID, customer, subject, category, date opened, complaint status, and SLA result, with 20 rows per page. Details opens all NCC fields in grouped sections. Choose columns exposes every field, keeps filing status and ticket ID visible, and remembers the choice per staff account in that browser across date and page changes. Show all and Reset to default are available. Empty periods retain a clear table message; mobile keeps the detail action at the start of each row. The CSV and scheduled delivery always contain the complete filing contract regardless of visible columns.
 Permission: `reports:ncc:read`; on-demand CSV and scheduled artifact downloads require `reports:ncc:export`; notification-setting writes separately require `notification:write`.
 Ownership: Self-Care-owned.
 Data freshness/synchronization: Live request-time database read. The scheduler polls every five minutes; the owner admits one configured Tuesday occurrence after local delivery time and retries recorded failures. Scheduled delivery covers the completed Monday-Sunday reporting week.
 Plain-English flow: Self-Care support records are translated into the NCC filing contract without inventing missing classifications. On Tuesday, the delivery owner preserves the exact single CSV and queues it once to the configured To/CC/BCC recipients.
+
+### Weekly decision overview
+
+Compliance operators use the weekly overview to spot rising intake, prioritize
+unresolved complaints and late resolutions, and locate tickets blocking filing.
+The date window is an inclusive Africa/Lagos complaint-opening cohort. Pending
+status is live at request time. The SLA card counts resolved-late complaints
+over the measured resolved complaints. Filing review counts one ticket per
+blocking result from the same filing projection used by the table and CSV.
+An unavailable filing projection is explicit in the overview.
+
+The views compare daily openings with the preceding completed Monday–Sunday
+week. Category comparisons require the same filing profile version, or legacy
+classification in both weeks. The current category and filing state are
+resolved at request time, including captured case corrections. A zero prior
+denominator has no percentage. The browser can read the daily totals without
+the visual chart. Cards and category rows are link filters over the full typed
+cohort before pagination. The URL retains dates, selected filter and page size.
+The table identifies the active filter and provides a reset. Downloads and
+scheduled delivery continue to use the complete report window and say so
+beside the download when a table filter is applied. The existing permission,
+details, column controls and delivery evidence remain available. At narrow
+widths, cards wrap, charts stack and expanded details stay with the ticket.
 
 ## NCC regulatory pack
 
@@ -109,12 +133,12 @@ Plain-English flow: The provisioning owner calculates field-work statistics and 
 ## Online activity
 
 REPORT: Online Activity
-Data source: Subscriber, active Subscription, and RadiusAccountingSession.
+Data source: Subscriber identity, active Subscription, and RadiusAccountingSession.
 Backend query/service: Internal `crm_api.online_subscribers`, mapped by `crm_reporting`.
 Transformation/calculation: Uses the newest non-stopped, non-ended session per subscriber where coalesced last-update/session-start/creation time is within 24 hours.
 Route/API: `/admin/reports/operational/online-activity`; CSV under `/export`.
 UI component/template: `templates/admin/reports/operational.html`.
-Displayed as: Online Customers card and subscriber-number/status/last-activity table.
+Displayed as: Online Customers card and a 30-row default table with subscriber number, canonical subscriber name, status, and last activity. The page shows last activity in WAT with a relative hint; CSV retains the UTC timestamp.
 Permission: `customer:read`.
 Ownership: RADIUS observations are external facts projected into Self-Care.
 Data freshness/synchronization: Live query with a 24-hour freshness threshold; effective freshness follows interim accounting updates.
@@ -195,7 +219,7 @@ Ownership: Self-Care-owned team-inbox projection.
 Data freshness/synchronization: Live on-demand query; no cached value is treated as authority. Read failure renders unavailable and never estimates values.
 Plain-English flow: The page shell returns before analytics run. HTMX then fetches one bounded page whose totals and rows are grouped in the database from authoritative Inbox evidence.
 
-Page contract: The audience is CX/support leadership comparing agent workload and response outcomes. The default view is the current Africa/Lagos calendar month; Today, Current week, and an inclusive custom interval resolve to UTC half-open instants. The first viewport contains the period/search controls, loading state, and six KPI placeholders. The work surface contains Agent, Team, Assigned, Resolved, Active now, Avg resolution, and Avg first response. Search, period, page size, pagination, and export preserve the same cohort. Loading, authoritative empty, timing unavailable (`â€”`), read error with retry, unauthorized, and personal-scope failure are distinct. Desktop uses a seven-column table; mobile retains horizontal access without suppressing identity or metric semantics.
+Page contract: The audience is CX/support leadership comparing agent workload and response outcomes. The default view is the current Africa/Lagos calendar month; Today, Current week, and an inclusive custom interval resolve to UTC half-open instants. The shared administrative and personal report form shows From and To only for Custom and requires them there; preset dates come from the report owner. The first viewport contains the period/search controls, loading state, and six KPI placeholders. The work surface contains Agent, Team, Assigned, Resolved, Active now, Avg resolution, and Avg first response. Search, period, page size, pagination, and export preserve the same cohort. Loading, authoritative empty, timing unavailable (`â€”`), read error with retry, unauthorized, and personal-scope failure are distinct. Desktop uses a seven-column table; mobile retains horizontal access without suppressing identity or metric semantics.
 
 Performance/index contract: The query pages active team-member identities before returning rows and performs assignment, resolution, and first-response aggregation in SQL. `567_inbox_agent_analytics_indexes` adds covering indexes for the conversation first-message cohort, assignment event time, resolved-status event time/actor, and message direction/chronology. PostgreSQL builds them concurrently with a five-second lock budget and fifteen-minute statement budget. No backfill is required; verification compares typed report results with raw records. Retry is idempotent and downgrade removes only the four read indexes.
 

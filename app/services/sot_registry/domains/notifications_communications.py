@@ -506,6 +506,7 @@ DOMAIN = DomainSOT(
             ),
             depends_on=(
                 "compliance.ncc_complaints_reporting",
+                "compliance.ncc_filing_profiles",
                 "communications.intents",
                 "control.settings_spec",
                 "events.dispatcher",
@@ -534,6 +535,7 @@ DOMAIN = DomainSOT(
                         input_names=(
                             "registered NCC delivery settings",
                             "typed NCC complaints snapshot",
+                            "published NCC filing projection",
                             "scheduled evaluation time",
                             "durable communication intent outcome",
                         ),
@@ -555,6 +557,12 @@ DOMAIN = DomainSOT(
                             "database-authoritative notification settings with "
                             "Tuesday default"
                         ),
+                    ),
+                    AuthorityInput(
+                        name="published NCC filing projection",
+                        owner="compliance.ncc_filing_profiles",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="versioned filing rows, validation decisions, and exact CSV bytes",
                     ),
                     AuthorityInput(
                         name="typed NCC complaints snapshot",

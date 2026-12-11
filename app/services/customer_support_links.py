@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from uuid import UUID
 
 from sqlalchemy import and_, false, or_
+from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
+
+from app.models.support import Ticket
 
 CUSTOMER_TICKET_LINK_FIELDS = (
     "subscriber_id",
@@ -37,6 +41,17 @@ def ticket_customer_any_link_filter(
     if len(ids) == 1:
         return ticket_customer_link_filter(ticket_model, ids[0])
     return or_(*(ticket_customer_link_filter(ticket_model, item) for item in ids))
+
+
+def ticket_customer_any_link_select_filter(
+    ticket_model: type[Ticket], customer_ids: Select[tuple[UUID]]
+) -> ColumnElement[bool]:
+    """Match any customer link against a database-scoped customer ID query."""
+    return or_(
+        ticket_model.subscriber_id.in_(customer_ids),
+        ticket_model.customer_account_id.in_(customer_ids),
+        ticket_model.customer_person_id.in_(customer_ids),
+    )
 
 
 def ticket_unlinked_customer_filter(ticket_model) -> ColumnElement[bool]:

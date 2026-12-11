@@ -146,14 +146,16 @@ Reversal is a linked correction, never deletion or historical rewriting:
 The original outage-clock compensation claim remains after reversal. Another
 extension for overlapping time is blocked until a staff member other than the
 reverser confirms, per affected subscription, that the former benefit was
-removed. The reviewer records a reason and a reversal or adjustment reference.
+removed. The reviewer records a reason. The writer derives the reference from
+the persisted reversal and requires both the reversal result and the locked current
+subscription to have the original billing date.
 The owner locks the old extension and subscription, records one immutable
 `ServiceExtensionTimeCreditRelease` per original entry, and stages an audit and
 event. Exact retries return the same decision. The history resolver excludes
 only a reviewed claim belonging to a still-reversed extension. Applied claims
-and unresolved or other compensation remain blocking. If reversal preserved a
-later billing date, staff first verifies the separate adjustment that removed
-the earlier benefit.
+and unresolved or other compensation remain blocking. A preserved or subsequently
+changed billing date stays blocked. No adjustment route releases the claim without
+a separate authoritative adjustment contract.
 
 The admin credit-review page at
 `/admin/billing/service-extensions/{extension_id}/time-credit-review/{entry_id}`
@@ -161,7 +163,7 @@ supports a billing operator's per-customer release decision. Its read owner is
 `ui.service_extension_detail_projection`; its command owner is
 `financial.service_extensions`. It shows the customer, outage period, billing
 date observed at reversal, resulting date, and whether the reversal restored
-the earlier date. It accepts a supporting record reference and reason from a
+the earlier date. The shared action form accepts a reason and confirmation from a
 different staff reviewer with `billing:extension:reverse`. Missing reversal
 evidence or unclear benefit removal stays blocked. The page shows an already
 released result on replay, and the extension activity records the reviewer.

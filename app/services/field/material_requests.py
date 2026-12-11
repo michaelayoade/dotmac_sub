@@ -127,6 +127,7 @@ class MaterialLineFulfillment:
     issued_qty: Decimal
     out_of_stock: bool = False
     serial_numbers: tuple[str, ...] = ()
+    removed_qty: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +155,7 @@ class MaterialRequestItemView:
     issued_quantity: Decimal | None = None
     outstanding_quantity: Decimal | None = None
     out_of_stock: bool = False
+    removed_quantity: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +197,20 @@ class MaterialRequestView:
         ):
             return "partially_issued"
         return self.status.value
+
+    @property
+    def status_variant(self) -> str:
+        return {
+            "issued": "success",
+            "fulfilled": "success",
+            "canceled": "error",
+            "rejected": "error",
+            "sync_failed": "error",
+            "partially_issued": "warning",
+            "pending_stock": "warning",
+            "cancellation_pending": "warning",
+            "draft": "neutral",
+        }.get(self.fulfillment_status, "info")
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +362,29 @@ def _issued_quantity(line: FieldMaterialRequestItem) -> Decimal | None:
 
 def _outstanding_quantity(line: FieldMaterialRequestItem) -> Decimal | None:
     issued = _issued_quantity(line)
-    return Decimal(line.quantity) - issued if issued is not None else None
+    if issued is None:
+        return None
+    return Decimal(line.quantity) - issued - (_removed_quantity(line) or Decimal("0"))
+
+
+def _removed_quantity(line: FieldMaterialRequestItem) -> Decimal | None:
+    progress = (line.metadata_ or {}).get("erp_fulfillment")
+    if progress is None:
+        return None
+    try:
+        removed = Decimal(str(progress.get("removed_qty", "0")))
+        issued = _issued_quantity(line)
+        if (
+            issued is None
+            or not removed.is_finite()
+            or not 0 <= removed <= line.quantity - issued
+        ):
+            raise ValueError("Invalid removed quantity")
+        return removed
+    except (TypeError, ValueError, InvalidOperation) as exc:
+        raise _material_error(
+            "invalid_request", "Recorded ERP removed quantities require reconciliation."
+        ) from exc
 
 
 def _line_out_of_stock(line: FieldMaterialRequestItem) -> bool:
@@ -424,6 +462,7 @@ def _request_view(request: FieldMaterialRequest) -> MaterialRequestView:
                 ),
                 issued_quantity=_issued_quantity(line),
                 outstanding_quantity=_outstanding_quantity(line),
+                removed_quantity=_removed_quantity(line),
                 out_of_stock=_line_out_of_stock(line),
             )
             for line in request.items
@@ -458,6 +497,7 @@ def list_staff_material_requests(
     scope: MaterialRequestScope | None = None,
     page: int = 1,
     per_page: int = 25,
+    search: str | None = None,
 ) -> MaterialRequestPage:
     query = _staff_request_query(db)
     if status is not None:
@@ -465,6 +505,43 @@ def list_staff_material_requests(
     if work_order_public_id:
         query = query.join(FieldMaterialRequest.work_order_mirror).filter(
             WorkOrder.public_id == work_order_public_id.strip()
+        )
+    term = (search or "").strip()
+    if term:
+        ticket_term = (
+            term[7:].strip() if term.casefold().startswith("ticket ") else term
+        )
+
+        # Escape SQL wildcards so references are searched as literal text.
+        def pattern(value: str) -> str:
+            return (
+                "%"
+                + value.replace("/", "//").replace("%", "/%").replace("_", "/_")
+                + "%"
+            )
+
+        project_match = or_(
+            Project.number.ilike(pattern(term), escape="/"),
+            Project.code.ilike(pattern(term), escape="/"),
+        )
+        ticket_match = Ticket.number.ilike(pattern(ticket_term), escape="/")
+        task_match = or_(
+            ProjectTask.project.has(project_match), ProjectTask.ticket.has(ticket_match)
+        )
+        query = query.filter(
+            or_(
+                FieldMaterialRequest.project.has(project_match),
+                FieldMaterialRequest.ticket.has(ticket_match),
+                FieldMaterialRequest.project_task.has(task_match),
+                FieldMaterialRequest.work_order_mirror.has(
+                    or_(
+                        WorkOrder.public_id.ilike(pattern(term), escape="/"),
+                        WorkOrder.project.has(project_match),
+                        WorkOrder.origin_ticket.has(ticket_match),
+                        WorkOrder.project_task.has(task_match),
+                    )
+                ),
+            )
         )
     if scope is not None and any(
         (scope.ticket_id, scope.project_id, scope.project_task_id)
@@ -502,10 +579,12 @@ def list_staff_material_requests(
                 )
             )
     total = int(query.with_entities(func.count(FieldMaterialRequest.id)).scalar() or 0)
-    safe_page = max(1, page)
-    safe_per_page = min(100, max(10, per_page))
+    safe_per_page = per_page if per_page in (10, 25, 50, 100) else 25
+    safe_page = min(max(1, page), max(1, (total + safe_per_page - 1) // safe_per_page))
     rows = (
-        query.order_by(FieldMaterialRequest.created_at.desc())
+        query.order_by(
+            FieldMaterialRequest.created_at.desc(), FieldMaterialRequest.id.desc()
+        )
         .offset((safe_page - 1) * safe_per_page)
         .limit(safe_per_page)
         .all()
@@ -1357,6 +1436,9 @@ def serialize_material_request(request: FieldMaterialRequest) -> dict:
                 "outstanding_quantity": str(_outstanding_quantity(item))
                 if _outstanding_quantity(item) is not None
                 else None,
+                "removed_quantity": str(_removed_quantity(item))
+                if _removed_quantity(item) is not None
+                else None,
                 "out_of_stock": _line_out_of_stock(item),
                 "notes": item.notes,
                 "serial_numbers": item.serial_numbers or [],
@@ -1652,6 +1734,10 @@ class FieldMaterialRequests:
                 "issued_qty": str(progress.issued_qty),
                 "out_of_stock": progress.out_of_stock,
             }
+            if progress.removed_qty > 0 or "removed_qty" in (
+                metadata.get("erp_fulfillment") or {}
+            ):
+                observed["removed_qty"] = str(progress.removed_qty)
             changed = changed or metadata.get("erp_fulfillment") != observed
             metadata["erp_fulfillment"] = observed
             line.metadata_ = metadata
@@ -1779,7 +1865,9 @@ def _fulfillment_plan(
     Existing requests without the new projection remain unknown until observed.
     """
     if progress is not None and any(
-        not row.requested_qty.is_finite() or not row.issued_qty.is_finite()
+        not row.requested_qty.is_finite()
+        or not row.issued_qty.is_finite()
+        or not row.removed_qty.is_finite()
         for row in progress
     ):
         raise _material_error(
@@ -1854,8 +1942,11 @@ def _fulfillment_plan(
         if (
             not observed.requested_qty.is_finite()
             or not observed.issued_qty.is_finite()
+            or not observed.removed_qty.is_finite()
             or observed.requested_qty != Decimal(line.quantity)
-            or not 0 <= observed.issued_qty <= observed.requested_qty
+            or observed.issued_qty < 0
+            or observed.removed_qty < 0
+            or observed.issued_qty + observed.removed_qty > observed.requested_qty
         ):
             raise _material_error(
                 "invalid_request",
@@ -1866,6 +1957,12 @@ def _fulfillment_plan(
             raise _material_error(
                 "invalid_request",
                 "ERP issued quantities regressed; reconcile before applying this observation.",
+            )
+        previous_removed = _removed_quantity(line)
+        if previous_removed is not None and observed.removed_qty < previous_removed:
+            raise _material_error(
+                "invalid_request",
+                "ERP removed quantities regressed; reconcile before applying this observation.",
             )
         if observed.out_of_stock and observed.issued_qty == observed.requested_qty:
             raise _material_error(
@@ -1883,11 +1980,13 @@ def _fulfillment_plan(
             )
         plan.append((line, observed))
     any_issued = any(row.issued_qty > 0 for row in progress)
-    all_issued = all(row.issued_qty == row.requested_qty for row in progress)
+    all_closed = all(
+        row.issued_qty + row.removed_qty == row.requested_qty for row in progress
+    )
     if status == "partially_issued":
-        valid = any_issued and not all_issued
+        valid = any_issued and not all_closed
     elif status in _BACKOFFICE_ISSUED_STATUSES:
-        valid = all_issued
+        valid = any_issued and all_closed
     else:
         valid = not any_issued
     if not valid:
@@ -1985,6 +2084,9 @@ def _legacy_material_request_view(view: MaterialRequestView) -> dict[str, object
                 "outstanding_quantity": str(item.outstanding_quantity)
                 if item.outstanding_quantity is not None
                 else None,
+                "removed_quantity": str(item.removed_quantity)
+                if item.removed_quantity is not None
+                else None,
                 "out_of_stock": item.out_of_stock,
                 "notes": item.notes,
                 "serial_numbers": list(item.serial_numbers),
@@ -2053,12 +2155,23 @@ def _sync_work_order_materials(
         .all()
     }
     for requested_item in request.items:
+        issued = _issued_quantity(requested_item)
+        if issued is not None and issued != issued.to_integral_value():
+            raise _material_error(
+                "invalid_request",
+                "ERP issued quantity cannot be allocated in whole units.",
+            )
+        allocated_quantity = (
+            int(issued) if issued is not None else requested_item.quantity
+        )
+        if allocated_quantity <= 0:
+            continue
         row = existing.get(requested_item.item_id)
         if row is None:
             row = FieldWorkOrderMaterial(
                 work_order_mirror_id=request.work_order_mirror_id,
                 item_id=requested_item.item_id,
-                allocated_quantity=requested_item.quantity,
+                allocated_quantity=allocated_quantity,
                 consumed_quantity=0,
                 status=status,
                 notes=requested_item.notes,
@@ -2066,7 +2179,7 @@ def _sync_work_order_materials(
             )
             db.add(row)
             continue
-        row.allocated_quantity = max(row.allocated_quantity, requested_item.quantity)
+        row.allocated_quantity = max(row.allocated_quantity, allocated_quantity)
         row.status = (
             "used" if row.consumed_quantity >= row.allocated_quantity else status
         )

@@ -258,6 +258,18 @@
                 });
         }
 
+        container.addEventListener("typeahead:refresh", function () {
+            abortActiveRequest();
+            activeRequestId += 1;
+            lastQuery = "";
+            initialItems = null;
+            clearResults();
+            var query = input.value.trim();
+            if (!hidden.value && query.length >= minChars) {
+                fetchResults(query);
+                lastQuery = query;
+            }
+        });
         input.addEventListener("focus", fetchInitialResults);
 
         input.addEventListener("input", function () {

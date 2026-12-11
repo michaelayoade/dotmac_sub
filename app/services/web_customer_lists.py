@@ -5,13 +5,13 @@ from __future__ import annotations
 import csv
 import io
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from ipaddress import IPv4Address as ParsedIPv4Address
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypedDict, cast
 from uuid import UUID
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ from app.schemas.infrastructure import (
     InfrastructureSearch,
     InfrastructureType,
 )
+from app.schemas.status_presentation import StatusPresentation
 from app.services import customer_regions, infrastructure_catalogue
 from app.services import support as support_service
 from app.services.billing_profile import effective_billing_mode_clause
@@ -75,7 +76,15 @@ from app.services.list_query import (
     PageMeta,
     SortDirection,
 )
-from app.services.status_presentation import account_status_presentation
+from app.services.network.radius_sessions import (
+    SubscriptionSessionSnapshot,
+    SubscriptionSessionState,
+    subscription_session_snapshots,
+)
+from app.services.status_presentation import (
+    account_status_presentation,
+    customer_connectivity_status_presentation,
+)
 
 _SUBSCRIBER_CATEGORY_COL: Any = Subscriber.metadata_["subscriber_category"].as_string()
 _UNSPECIFIED_IPV4 = ParsedIPv4Address(0)
@@ -105,7 +114,7 @@ CUSTOMER_LIST_DEFINITION = ListDefinition(
         ListFieldDefinition("ipv4", "IPv4 address", searchable=True),
         ListFieldDefinition("customer_type", "Customer type", filterable=True),
         ListFieldDefinition("billing_mode", "Billing", filterable=True),
-        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("status", "Billing Status", filterable=True, sortable=True),
         ListFieldDefinition("nas_id", "NAS device", filterable=True),
         ListFieldDefinition("pop_site_id", "Location", filterable=True),
         ListFieldDefinition(
@@ -192,6 +201,130 @@ class CustomerNamePresentation:
     full_text: str
     display_text: str
     is_truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerConnectivityIndicator:
+    """One customer-level presentation derived from subscription session facts."""
+
+    state: SubscriptionSessionState
+    presentation: StatusPresentation
+
+
+class CustomerListRegion(TypedDict):
+    id: str
+    name: str
+    color: str
+
+
+class CustomerListRow(TypedDict):
+    id: str
+    type: Literal["business", "person"]
+    name: str | None
+    name_presentation: CustomerNamePresentation
+    subscriber_number: str | None
+    account_number: str | None
+    account_label: str | None
+    display_identifier: str | None
+    pppoe_login: str | None
+    active_subscription_count: int
+    suspended_subscription_count: int
+    ipv4: str | None
+    ipv4_label: str | None
+    nas_name: str | None
+    pop_site_name: str | None
+    email: str | None
+    phone: str | None
+    is_active: bool
+    status: str
+    status_presentation: StatusPresentation
+    connectivity: CustomerConnectivityIndicator
+    is_business: bool
+    business_name: str | None
+    created_at: datetime
+    raw: Subscriber
+    chargeability: CustomerChargeability | None
+    chargeability_label: str
+    chargeability_detail: str
+    chargeability_badge_classes: str
+    regions: list[CustomerListRegion]
+
+
+class CustomerListStats(TypedDict):
+    total_customers: int
+    total_people: int
+    total_organizations: int
+
+
+class CustomerRegionOption(TypedDict):
+    value: str
+    label: str
+    color: str
+
+
+class CustomerSelectedRegion(TypedDict):
+    id: str
+    label: str
+    color: str
+
+
+class CustomerSelectedInfrastructure(TypedDict):
+    id: str
+    label: str
+    context: str | None
+
+
+class CustomerListIndexContext(TypedDict):
+    customers: list[CustomerListRow]
+    list_definition: ListDefinition
+    list_query: ListQuery
+    page_meta: PageMeta
+    stats: CustomerListStats
+    page: int
+    per_page: int
+    total: int
+    total_pages: int
+    search: str | None
+    status: str
+    customer_type: str | None
+    billing_mode: str
+    nas_id: str
+    pop_site_id: str
+    infrastructure_type: str
+    infrastructure_id: str
+    region_id: str
+    region_options: list[CustomerRegionOption]
+    selected_region: CustomerSelectedRegion | None
+    selected_infrastructure: CustomerSelectedInfrastructure | None
+    active_filter_count: int
+
+
+def _customer_connectivity_indicator(
+    subscriptions: Sequence[Subscription],
+    snapshots: Mapping[object, SubscriptionSessionSnapshot],
+) -> CustomerConnectivityIndicator:
+    """Prefer a connected service, then a stale one, across active services."""
+    active = [sub for sub in subscriptions if sub.status == SubscriptionStatus.active]
+    if not active:
+        state = SubscriptionSessionState.inactive
+    else:
+        states = {snapshots[sub.id].state for sub in active}
+        state = next(
+            (
+                candidate
+                for candidate in (
+                    SubscriptionSessionState.connected,
+                    SubscriptionSessionState.stale,
+                    SubscriptionSessionState.offline,
+                )
+                if candidate in states
+            ),
+            SubscriptionSessionState.offline,
+        )
+    return CustomerConnectivityIndicator(
+        state=state,
+        presentation=customer_connectivity_status_presentation(state),
+    )
 
 
 def customer_name_presentation(name: str) -> CustomerNamePresentation:
@@ -685,8 +818,9 @@ def _individual_customer_clause():
 def _build_customer_dict(
     person: Subscriber,
     *,
+    connectivity: CustomerConnectivityIndicator,
     chargeability: CustomerChargeability | None = None,
-) -> dict[str, Any]:
+) -> CustomerListRow:
     """Build a customer dict from a subscriber, including subscription info."""
     pppoe_login = None
     ipv4 = None
@@ -794,6 +928,7 @@ def _build_customer_dict(
         "is_active": person.is_active,
         "status": status_presentation.value,
         "status_presentation": status_presentation,
+        "connectivity": connectivity,
         "is_business": person.is_business,
         "business_name": person.legal_name if person.is_business else None,
         "created_at": person.created_at,
@@ -838,6 +973,7 @@ def _build_customer_dict(
             if chargeability is not None
             else "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
         ),
+        "regions": [],
     }
 
 
@@ -1620,7 +1756,7 @@ def build_customers_index_context(
     db: Session,
     *,
     list_query: ListQuery,
-) -> dict[str, Any]:
+) -> CustomerListIndexContext:
     """Build the customer list projection from its normalized query contract."""
 
     page = build_customer_list_page(
@@ -1640,13 +1776,23 @@ def build_customers_index_context(
     infrastructure_id = list_query.filter_value("infrastructure_id")
     region_id = list_query.filter_value("region_id")
     people = page.query.all()
+    active_subscriptions = tuple(
+        subscription
+        for person in people
+        for subscription in person.subscriptions
+        if subscription.status == SubscriptionStatus.active
+    )
+    session_snapshots = subscription_session_snapshots(db, active_subscriptions)
     chargeability_by_account = resolve_customer_chargeability(
         db,
         tuple(person.id for person in people),
     )
-    customers: list[dict[str, Any]] = [
+    customers: list[CustomerListRow] = [
         _build_customer_dict(
             person,
+            connectivity=_customer_connectivity_indicator(
+                person.subscriptions, session_snapshots
+            ),
             chargeability=chargeability_by_account.get(person.id),
         )
         for person in people
@@ -1692,6 +1838,18 @@ def build_customers_index_context(
             for region in region_assignments.get(UUID(customer["id"]), ())
         ]
 
+    region_filter_options: list[CustomerRegionOption] = [
+        {"value": str(option.id), "label": option.name, "color": option.color}
+        for option in region_options
+    ]
+    region_filter_options.append(
+        {
+            "value": customer_regions.UNASSIGNED_REGION_FILTER,
+            "label": "Unassigned",
+            "color": "#94a3b8",
+        }
+    )
+
     return {
         "customers": customers,
         "list_definition": CUSTOMER_LIST_DEFINITION,
@@ -1717,17 +1875,7 @@ def build_customers_index_context(
         "infrastructure_type": infrastructure_type or "",
         "infrastructure_id": infrastructure_id or "",
         "region_id": region_id or "",
-        "region_options": [
-            {"value": str(option.id), "label": option.name, "color": option.color}
-            for option in region_options
-        ]
-        + [
-            {
-                "value": customer_regions.UNASSIGNED_REGION_FILTER,
-                "label": "Unassigned",
-                "color": "#94a3b8",
-            }
-        ],
+        "region_options": region_filter_options,
         "selected_region": (
             {
                 "id": str(selected_region.id),

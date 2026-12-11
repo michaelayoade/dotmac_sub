@@ -7,7 +7,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import quote_plus
 from uuid import UUID, uuid4
 
@@ -32,7 +32,7 @@ from app.adapters.customer_account_deletion import customer_deletion_actor
 from app.csrf import require_browser_csrf_header
 from app.db import get_db
 from app.models.party import PartyType
-from app.models.subscriber import Reseller, SubscriberCategory, UserType
+from app.models.subscriber import SubscriberCategory, UserType
 from app.services import (
     conversation_lead_relationships,
     customer_portal,
@@ -111,19 +111,29 @@ _BULK_MESSAGE_MATERIALIZE_TASK = (
 )
 
 
+class _ResellerFormContext(TypedDict):
+    reseller_attribution: web_customer_details_service.CustomerResellerAttribution
+    managed_by_reseller: bool
+    selected_reseller_id: str
+    selected_reseller_label: str
+
+
 def _reseller_form_context(
-    db: Session, reseller_id: object | None
-) -> dict[str, object]:
-    reseller = db.get(Reseller, reseller_id) if reseller_id else None
-    managed = bool(reseller and not reseller.is_house)
-    return {
-        "managed_by_reseller": managed,
-        "selected_reseller_id": str(reseller.id) if managed and reseller else "",
-        "selected_reseller_label": (
-            f"{reseller.name} ({reseller.contact_email})"
-            if managed and reseller and reseller.contact_email
-            else (reseller.name if managed and reseller else "")
+    db: Session, reseller_id: UUID | None
+) -> _ResellerFormContext:
+    attribution = web_customer_details_service.resolve_customer_reseller_attribution(
+        db,
+        query=web_customer_details_service.CustomerResellerAttributionQuery(
+            reseller_id=reseller_id
         ),
+    )
+    return {
+        "reseller_attribution": attribution,
+        "managed_by_reseller": attribution.reseller_id is not None,
+        "selected_reseller_id": (
+            str(attribution.reseller_id) if attribution.reseller_id else ""
+        ),
+        "selected_reseller_label": attribution.search_label,
     }
 
 
@@ -773,7 +783,7 @@ def customers_list(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     is_fragment = bool(request.headers.get("HX-Request"))
     if is_fragment or eager:
-        page_data: dict[str, Any] = (
+        page_data: dict[str, Any] = dict(
             web_customer_lists_service.build_customers_index_context(
                 db=db,
                 list_query=list_query,

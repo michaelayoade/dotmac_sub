@@ -13,11 +13,12 @@ import zipfile
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.models.subscriber import Gender, Subscriber
 from app.models.support import Ticket, TicketChannel
 from app.schemas.support import TicketCreate, TicketUpdate
-from app.services import ncc_categorisation, ncc_workbook
+from app.services import ncc_categorisation, ncc_workbook, support_ticket_settings
 from app.services import ncc_complaints_report as report
 from app.services import support as support_service
 
@@ -207,9 +208,10 @@ def test_canceled_and_merged_are_excluded_as_non_complaints(db_session):
 
 
 def test_explicit_internal_operational_ticket_is_excluded(db_session):
+    subscriber = _subscriber(db_session)
     internal = _ticket(
         db_session,
-        None,
+        subscriber,
         title="Unmatched radio queue item",
         metadata_={
             "opened_by": support_service.InternalOperationalTicketSource.unmatched_radio_queue.value
@@ -217,8 +219,8 @@ def test_explicit_internal_operational_ticket_is_excluded(db_session):
     )
     customer_complaint = _ticket(
         db_session,
-        None,
-        title="Customer complaint with incomplete identity",
+        subscriber,
+        title="Customer complaint",
     )
 
     start, end = _window()
@@ -231,12 +233,99 @@ def test_explicit_internal_operational_ticket_is_excluded(db_session):
     assert not records[0]["Ticket ID"].endswith(str(internal.number or internal.id))
 
 
+def test_customerless_infrastructure_tickets_do_not_enter_the_report(db_session):
+    subscriber = _subscriber(db_session)
+    customer = _ticket(db_session, subscriber, title="Customer complaint")
+    infrastructure = _ticket(
+        db_session,
+        None,
+        title="Shared cabinet outage",
+        metadata_={"infrastructure_selection": {"mode": "manual", "name": "FDH 12"}},
+    )
+    legacy_infrastructure = _ticket(
+        db_session, None, title="Legacy shared outage without selection"
+    )
+
+    start, end = _window()
+    snapshot = report.query_report(
+        db_session, report.NccComplaintsReportQuery(start=start, end=end)
+    )
+
+    assert snapshot.total_complaints == 1
+    assert (
+        snapshot.records[0]
+        .as_mapping()["Ticket ID"]
+        .endswith(str(customer.number or customer.id))
+    )
+    for excluded in (infrastructure, legacy_infrastructure):
+        assert not any(
+            row.as_mapping()["Ticket ID"].endswith(str(excluded.number or excluded.id))
+            for row in snapshot.records
+        )
+
+
+@pytest.mark.parametrize("customer_link", ("customer_account_id", "customer_person_id"))
+def test_customer_account_and_person_links_remain_in_scope(db_session, customer_link):
+    subscriber = _subscriber(db_session)
+    ticket = _ticket(db_session, None, **{customer_link: subscriber.id})
+
+    record = _record_for(db_session, ticket)
+
+    assert record is not None
+    assert record["MSISDN"] == "2348030000000"
+
+
+def test_explicit_infrastructure_selection_excludes_conflicting_customer_link(
+    db_session,
+):
+    subscriber = _subscriber(db_session)
+    ticket = _ticket(
+        db_session,
+        subscriber,
+        metadata_={"infrastructure_selection": {"mode": "manual", "name": "FDH 12"}},
+    )
+
+    assert _record_for(db_session, ticket) is None
+
+
+def test_report_uses_ticket_settings_to_exclude_customer_linked_infrastructure(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subscriber = _subscriber(db_session)
+    _ticket(db_session, subscriber, ticket_type=" Cabinet Disconnection ")
+    complaint = _ticket(db_session, subscriber, ticket_type="AP/Air Fiber Realignment")
+
+    def configured_infrastructure_types(
+        db: Session, *, require_valid: bool
+    ) -> dict[str, tuple[str, ...]]:
+        assert db is db_session
+        assert require_valid
+        return {"cabinet disconnection": ("cabinet",), "ap/air fiber realignment": ()}
+
+    monkeypatch.setattr(
+        support_ticket_settings,
+        "infrastructure_type_kinds",
+        configured_infrastructure_types,
+    )
+    start, end = _window()
+    snapshot = report.query_report(
+        db_session, report.NccComplaintsReportQuery(start=start, end=end)
+    )
+
+    assert tuple(
+        row.filing_input.ticket_id
+        for row in snapshot.records
+        if row.filing_input is not None
+    ) == (complaint.id,)
+
+
 def test_incomplete_customer_complaint_remains_visible_and_fails_validation(
     db_session,
 ):
+    subscriber = _subscriber(db_session, phone="")
     ticket = _ticket(
         db_session,
-        None,
+        subscriber,
         title="Customer complaint with missing captured facts",
         metadata_={"opened_by": "manual_customer_entry"},
         ncc_category=None,
@@ -393,10 +482,11 @@ def test_age_and_gender_come_from_the_subscriber_or_report_na(db_session):
     assert known_record["Age"].isdigit()
     assert known_record["Gender"] == "Female"
 
-    unlinked_ticket = _ticket(db_session, None)
-    unlinked_record = _record_for(db_session, unlinked_ticket)
-    assert unlinked_record["Age"] == "N/A"
-    assert unlinked_record["Gender"] == "N/A"
+    incomplete_subscriber = _subscriber(db_session)
+    incomplete_ticket = _ticket(db_session, incomplete_subscriber)
+    incomplete_record = _record_for(db_session, incomplete_ticket)
+    assert incomplete_record["Age"] == "N/A"
+    assert incomplete_record["Gender"] == "N/A"
 
 
 # ── the record must survive the workbook ────────────────────────────────────
@@ -469,6 +559,27 @@ def test_screen_pagination_defaults_to_twenty_without_truncating_snapshot(
     assert len(first_page.records) == 20
     assert first_page.page_meta.total_pages == 2
     assert len(second_page.records) == 1
+
+    table_view = report.project_complaints_table_page(table_page=first_page)
+    assert [
+        column.label for column in table_view.columns if column.default_visible
+    ] == [
+        "Filing status",
+        "Ticket ID",
+        "Customer",
+        "Subject",
+        "Category",
+        "Date opened",
+        "Complaint status",
+        "SLA result",
+    ]
+    assert len(table_view.columns) == len(ncc_workbook.COLUMNS) + 2
+    assert [
+        field.label
+        for group in table_view.rows[0].detail_groups
+        for field in group.fields
+    ] == ncc_workbook.COLUMNS
+    assert len(table_view.rows) == 20
 
 
 # ── LGA: captured, validated against its state, never derived ───────────────

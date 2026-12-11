@@ -1,7 +1,7 @@
 """Record reviewed release of reversed service-extension time credit.
 
-Revision ID: 714_extension_credit_release
-Revises: 713_customer_region_nas_membership
+Revision ID: 715_extension_credit_release
+Revises: 714_ncc_filing_profiles
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "714_extension_credit_release"
-down_revision: str = "713_customer_region_nas_membership"
+revision: str = "715_extension_credit_release"
+down_revision: str = "714_ncc_filing_profiles"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -50,6 +50,17 @@ def upgrade() -> None:
         ),
     )
 
+    op.execute("""
+        CREATE FUNCTION refuse_extension_credit_release_mutation() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Service extension credit releases are immutable'; END $$;
+    """)
+    op.execute("""
+        CREATE TRIGGER extension_credit_release_immutable BEFORE UPDATE OR DELETE
+        ON service_extension_time_credit_releases FOR EACH ROW
+        EXECUTE FUNCTION refuse_extension_credit_release_mutation();
+    """)
+
 
 def downgrade() -> None:
     if op.get_bind().scalar(
@@ -59,3 +70,4 @@ def downgrade() -> None:
             "Review recorded time-credit releases before removing their table."
         )
     op.drop_table("service_extension_time_credit_releases")
+    op.execute("DROP FUNCTION refuse_extension_credit_release_mutation()")

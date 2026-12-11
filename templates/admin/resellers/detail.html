@@ -11,6 +11,7 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Reseller 360 view across customers, billing, services, support, and catalog access.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            {% if can(request, 'reseller:impersonate') %}
             <form method="post" action="/admin/resellers/{{ reseller.id }}/impersonate" class="inline-flex"
                   onsubmit="return confirm('Open a live reseller portal session as {{ reseller.name }}?');">
                 {% include "components/forms/csrf_input.html" %}
@@ -22,6 +23,7 @@
                     View as reseller
                 </button>
             </form>
+            {% endif %}
             <a href="{{ reseller_urls.billing_overview }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Billing</a>
             <a href="{{ reseller_urls.provisioning }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Provisioning</a>
             <a href="/admin/resellers" class="text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">Back to Resellers</a>
@@ -78,6 +80,7 @@
         <div id="reseller-details" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:col-span-1">
             <div class="flex items-center justify-between gap-4">
                 <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Reseller Details</h2>
+                {% if can(request, 'reseller:write') and can(request, 'rbac:assign') %}
                 <button type="button"
                         class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:text-primary-400 dark:hover:text-primary-300 dark:focus:ring-offset-slate-800"
                         @click="showInviteUserModal = true; $nextTick(() => $refs.inviteUserFirstName.focus())"
@@ -88,6 +91,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 17L17 7M7 7h10v10"/>
                     </svg>
                 </button>
+                {% endif %}
             </div>
             <dl class="mt-4 space-y-3 text-sm">
                 <div>
@@ -187,6 +191,7 @@
                 <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Linked Subscribers</h2>
                 <span class="text-xs text-slate-400">{{ reseller_subscribers_total|default(reseller_subscribers|length) }} total</span>
             </div>
+            {% if can(request, 'reseller:write') %}
             <button type="button"
                     class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:text-primary-400 dark:hover:text-primary-300 dark:focus:ring-offset-slate-800"
                     @click="showLinkCustomerModal = true; $nextTick(() => $refs.subscriberSearch.focus())"
@@ -197,6 +202,7 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 17L17 7M7 7h10v10"/>
                 </svg>
             </button>
+            {% endif %}
             <div class="mt-4 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
                 <table class="w-full text-sm">
                     <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
@@ -421,6 +427,7 @@
         </div>
     </div>
 
+    {% if can(request, 'reseller:write') %}
     <div id="link-customer-modal"
          x-cloak
          x-show="showLinkCustomerModal"
@@ -477,6 +484,8 @@
         </div>
     </div>
 
+    {% endif %}
+    {% if can(request, 'reseller:write') and can(request, 'rbac:assign') %}
     <div id="invite-reseller-user-modal"
          x-cloak
          x-show="showInviteUserModal"
@@ -538,5 +547,6 @@
             </form>
         </div>
     </div>
+    {% endif %}
 </div>
 {% endblock %}

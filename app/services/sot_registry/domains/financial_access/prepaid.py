@@ -194,7 +194,7 @@ SERVICES: tuple[SOTService, ...] = (
                     name="reviewed reversed extension credit releases",
                     owner="financial.service_extensions",
                     kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                    source="Immutable per-entry staff review releasing a reversed extension claim only after separate reversal evidence and a supporting record reference.",
+                    source="Immutable per-entry staff review releasing a reversed extension claim only while the canonical reversal and locked current anchor both prove the original date was restored.",
                 ),
             ),
             transaction=TransactionContract(
@@ -1106,7 +1106,7 @@ SERVICES: tuple[SOTService, ...] = (
                     name="reviewed reversed extension credit release evidence",
                     owner="financial.service_extensions",
                     kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                    source="Unique ServiceExtensionTimeCreditRelease for one reversed entry, reviewed by staff other than the reverser with reason and supporting record reference.",
+                    source="Unique ServiceExtensionTimeCreditRelease for one reversed entry, reviewed by active staff other than the reverser, with reason and the canonical reversal reference.",
                 ),
             ),
             transaction=TransactionContract(

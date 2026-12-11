@@ -2795,8 +2795,8 @@
       "source_references": [
         "app/services/web_catalog_subscriptions.py:317",
         "app/services/web_catalog_subscriptions.py:331",
-        "app/services/web_customer_details.py:275",
-        "app/services/web_customer_details.py:289",
+        "app/services/web_customer_details.py:314",
+        "app/services/web_customer_details.py:328",
         "app/services/web_system_config.py:223",
         "app/services/web_system_config.py:262",
         "app/services/web_system_config.py:416",
@@ -2967,11 +2967,11 @@
         "app/services/web_customer_actions.py:298",
         "app/services/web_customer_actions.py:320",
         "app/services/web_customer_actions.py:974",
-        "app/services/web_customer_details.py:260",
-        "app/services/web_customer_details.py:263",
-        "app/services/web_customer_details.py:288",
-        "app/services/web_customer_details.py:313",
-        "app/services/web_customer_details.py:409",
+        "app/services/web_customer_details.py:299",
+        "app/services/web_customer_details.py:302",
+        "app/services/web_customer_details.py:327",
+        "app/services/web_customer_details.py:352",
+        "app/services/web_customer_details.py:448",
         "app/services/web_subscriber_actions.py:140",
         "app/services/web_subscriber_actions.py:161",
         "app/services/web_subscriber_details.py:981",
@@ -2979,9 +2979,9 @@
         "app/services/web_system_config.py:253",
         "app/services/web_system_config.py:254",
         "app/services/web_system_config.py:402",
-        "templates/admin/customers/form.html:554",
-        "templates/admin/customers/form.html:555",
-        "templates/admin/customers/form.html:735",
+        "templates/admin/customers/form.html:559",
+        "templates/admin/customers/form.html:560",
+        "templates/admin/customers/form.html:740",
         "templates/admin/system/config/billing.html:48"
       ]
     },
@@ -7496,7 +7496,7 @@
       "source_references": [
         "app/services/brand_profiles.py:114",
         "app/services/web_system_settings_views.py:204",
-        "app/web/admin/system.py:4183",
+        "app/web/admin/system.py:4201",
         "templates/admin/system/branding.html:119",
         "templates/admin/system/branding.html:125"
       ]
@@ -7524,7 +7524,7 @@
       "source_references": [
         "app/services/brand_profiles.py:115",
         "app/services/web_system_settings_views.py:212",
-        "app/web/admin/system.py:4193",
+        "app/web/admin/system.py:4211",
         "templates/admin/system/branding.html:135",
         "templates/admin/system/branding.html:141"
       ]
@@ -7751,7 +7751,7 @@
         "app/services/sales/quote_documents.py:218",
         "app/services/web_admin.py:214",
         "app/services/web_system_settings_views.py:25",
-        "app/web/admin/system.py:4230",
+        "app/web/admin/system.py:4248",
         "app/web/customer/branding.py:162",
         "app/web/customer/branding.py:170",
         "app/web/customer/branding.py:210",
@@ -7965,7 +7965,7 @@
         "key": "inbox_widget_message_placeholder",
         "env_var": "INBOX_WIDGET_MESSAGE_PLACEHOLDER",
         "value_type": "string",
-        "default": "Type a message\u2026",
+        "default": "Type a message…",
         "label": "Public Inbox widget message placeholder",
         "owner_command_only": "True",
         "setting_domain_owner": "notifications_communications",
@@ -8207,7 +8207,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/web/admin/system.py:4142"
+        "app/web/admin/system.py:4160"
       ]
     },
     {
@@ -8231,7 +8231,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/web/admin/system.py:4126"
+        "app/web/admin/system.py:4144"
       ]
     },
     {
@@ -8255,7 +8255,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/web/admin/system.py:4134"
+        "app/web/admin/system.py:4152"
       ]
     },
     {
@@ -8592,15 +8592,15 @@
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",
         "app/services/crm_api.py:1030",
-        "app/services/crm_api.py:1609",
-        "app/services/crm_api.py:1704",
+        "app/services/crm_api.py:1623",
+        "app/services/crm_api.py:1718",
         "app/services/crm_api.py:353",
         "app/services/crm_api.py:367",
         "app/services/crm_api.py:887",
-        "app/services/crm_reporting.py:852",
-        "app/services/crm_reporting.py:903",
-        "app/services/crm_reporting.py:928",
-        "app/services/crm_reporting.py:946",
+        "app/services/crm_reporting.py:864",
+        "app/services/crm_reporting.py:915",
+        "app/services/crm_reporting.py:940",
+        "app/services/crm_reporting.py:958",
         "app/services/customer_bulk_message_contracts.py:41",
         "app/services/customer_canonical_profile_patch.py:25",
         "app/services/customer_experience_handoffs.py:207",
@@ -8625,7 +8625,7 @@
         "app/services/customer_portal_profile_commands.py:337",
         "app/services/customer_portal_session.py:601",
         "app/services/dotmac_erp/expense_sync.py:178",
-        "app/services/dotmac_erp/material_sync.py:171",
+        "app/services/dotmac_erp/material_sync.py:172",
         "app/services/events/handlers/notification.py:1026",
         "app/services/events/handlers/notification.py:43",
         "app/services/events/handlers/notification.py:545",
@@ -8658,7 +8658,9 @@
         "app/services/integrations/meta_capi_lead.py:219",
         "app/services/integrations/payment_capability.py:333",
         "app/services/integrations/payment_capability.py:367",
-        "app/services/ncc_complaints_report.py:206",
+        "app/services/ncc_complaints_report.py:618",
+        "app/services/ncc_filing_profile.py:290",
+        "app/services/ncc_filing_profile.py:519",
         "app/services/network/action_logging.py:26",
         "app/services/network/ont_decommission.py:642",
         "app/services/network/outage_impact.py:76",
@@ -8709,7 +8711,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:5686",
+        "app/services/sot_registry/domains/notifications_communications.py:5694",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8798,10 +8800,10 @@
         "app/services/web_customer_actions.py:2614",
         "app/services/web_customer_actions.py:2813",
         "app/services/web_customer_actions.py:3378",
-        "app/services/web_customer_details.py:462",
-        "app/services/web_customer_lists.py:101",
-        "app/services/web_customer_lists.py:305",
-        "app/services/web_customer_lists.py:792",
+        "app/services/web_customer_details.py:501",
+        "app/services/web_customer_lists.py:110",
+        "app/services/web_customer_lists.py:438",
+        "app/services/web_customer_lists.py:926",
         "app/services/web_customer_user_access.py:353",
         "app/services/web_customer_user_access.py:457",
         "app/services/web_network_core_devices_views.py:3196",
@@ -8837,10 +8839,10 @@
         "app/services/web_system_users.py:920",
         "app/services/web_vendors.py:230",
         "app/validators/bulk.py:26",
-        "app/web/admin/customers.py:1109",
-        "app/web/admin/customers.py:1125",
-        "app/web/admin/customers.py:1203",
-        "app/web/admin/customers.py:3434",
+        "app/web/admin/customers.py:1119",
+        "app/web/admin/customers.py:1135",
+        "app/web/admin/customers.py:1213",
+        "app/web/admin/customers.py:3444",
         "app/web/admin/inbox.py:1781",
         "app/web/admin/inbox.py:3921",
         "app/web/admin/network.py:101",
@@ -8848,11 +8850,11 @@
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
         "app/web/admin/notifications.py:1073",
-        "app/web/admin/reports.py:3316",
-        "app/web/admin/reports.py:3319",
-        "app/web/admin/resellers.py:496",
-        "app/web/admin/resellers.py:501",
-        "app/web/admin/resellers.py:526",
+        "app/web/admin/reports.py:3599",
+        "app/web/admin/reports.py:3602",
+        "app/web/admin/resellers.py:508",
+        "app/web/admin/resellers.py:513",
+        "app/web/admin/resellers.py:538",
         "app/web/admin/system.py:1067",
         "app/web/admin/system.py:654",
         "app/web/admin/system.py:690",
@@ -8864,21 +8866,20 @@
         "app/web/customer/contracts.py:49",
         "templates/admin/billing/_account_statement.html:28",
         "templates/admin/customers/_custom_fields.html:59",
-        "templates/admin/customers/_table.html:240",
         "templates/admin/customers/_wizard_step_basic.html:88",
         "templates/admin/customers/_wizard_step_basic.html:92",
         "templates/admin/customers/_wizard_step_contacts.html:70",
-        "templates/admin/customers/detail.html:2511",
-        "templates/admin/customers/detail.html:2792",
+        "templates/admin/customers/detail.html:2524",
         "templates/admin/customers/detail.html:2805",
-        "templates/admin/customers/detail.html:2961",
-        "templates/admin/customers/detail.html:2990",
+        "templates/admin/customers/detail.html:2818",
+        "templates/admin/customers/detail.html:2974",
+        "templates/admin/customers/detail.html:3003",
         "templates/admin/customers/detail.html:314",
-        "templates/admin/customers/form.html:255",
-        "templates/admin/customers/form.html:259",
-        "templates/admin/customers/form.html:329",
-        "templates/admin/customers/form.html:813",
-        "templates/admin/customers/form.html:856",
+        "templates/admin/customers/form.html:260",
+        "templates/admin/customers/form.html:264",
+        "templates/admin/customers/form.html:334",
+        "templates/admin/customers/form.html:818",
+        "templates/admin/customers/form.html:861",
         "templates/admin/customers/index.html:1035",
         "templates/admin/customers/index.html:1494",
         "templates/admin/customers/index.html:1505",
@@ -8913,9 +8914,9 @@
         "templates/admin/notifications/template_form.html:219",
         "templates/admin/notifications/templates_list.html:104",
         "templates/admin/referrals/detail.html:61",
-        "templates/admin/reports/ncc_complaints.html:121",
-        "templates/admin/resellers/detail.html:521",
-        "templates/admin/resellers/detail.html:522",
+        "templates/admin/reports/ncc_complaints.html:88",
+        "templates/admin/resellers/detail.html:530",
+        "templates/admin/resellers/detail.html:531",
         "templates/admin/resellers/reseller_form.html:37",
         "templates/admin/resellers/reseller_form.html:96",
         "templates/admin/sales/leads/new_form.html:359",
@@ -9017,8 +9018,8 @@
         "app/services/ai_conversation_intake.py:1496",
         "app/services/ai_conversation_intake.py:2244",
         "app/services/ai_conversation_intake.py:585",
-        "app/services/ai_intake.py:508",
-        "app/services/ai_intake.py:570",
+        "app/services/ai_intake.py:549",
+        "app/services/ai_intake.py:611",
         "app/services/ai_intake_canary_runner.py:1045",
         "app/services/ai_intake_conversation_engine.py:1123",
         "app/services/ai_intake_conversation_engine.py:2716",
@@ -9137,8 +9138,8 @@
         "app/services/scheduler.py:156",
         "app/services/sole_approver_exception.py:155",
         "app/services/support.py:1233",
-        "app/services/support_ticket_settings.py:737",
-        "app/services/team_inbox_receive.py:639",
+        "app/services/support_ticket_settings.py:767",
+        "app/services/team_inbox_receive.py:668",
         "app/services/topology/outage_notifications.py:327",
         "app/services/topology/outage_notifications.py:538",
         "app/services/topology/outage_operations.py:378",
@@ -9155,13 +9156,13 @@
         "app/services/web_control_plane.py:432",
         "app/services/web_control_plane.py:488",
         "app/services/web_control_plane.py:491",
-        "app/services/web_customer_details.py:1612",
-        "app/services/web_customer_details.py:1626",
-        "app/services/web_customer_details.py:1640",
-        "app/services/web_customer_details.py:1656",
-        "app/services/web_customer_details.py:1663",
-        "app/services/web_customer_details.py:1683",
-        "app/services/web_customer_details.py:1689",
+        "app/services/web_customer_details.py:1651",
+        "app/services/web_customer_details.py:1665",
+        "app/services/web_customer_details.py:1679",
+        "app/services/web_customer_details.py:1695",
+        "app/services/web_customer_details.py:1702",
+        "app/services/web_customer_details.py:1722",
+        "app/services/web_customer_details.py:1728",
         "app/services/web_integrations.py:629",
         "app/services/web_integrations_webhooks.py:306",
         "app/services/web_integrations_webhooks.py:339",
@@ -9215,7 +9216,7 @@
         "app/web/admin/system.py:1339",
         "app/web/admin/system.py:1570",
         "app/web/public/referrals.py:24",
-        "templates/admin/customers/detail.html:1365",
+        "templates/admin/customers/detail.html:1378",
         "templates/admin/inbox/email_routes.html:441",
         "templates/admin/inbox/email_routes.html:442",
         "templates/admin/inbox/email_routes.html:494",
@@ -9237,10 +9238,10 @@
         "templates/admin/network/vpn/server_form.html:198",
         "templates/admin/network/vpn/server_form.html:204",
         "templates/admin/referrals/detail.html:86",
-        "templates/admin/reports/ncc_complaints.html:117",
-        "templates/admin/system/config/walled_garden.html:11",
-        "templates/admin/system/config/walled_garden.html:126",
-        "templates/admin/system/config/walled_garden.html:208",
+        "templates/admin/reports/ncc_complaints.html:84",
+        "templates/admin/system/config/walled_garden.html:12",
+        "templates/admin/system/config/walled_garden.html:127",
+        "templates/admin/system/config/walled_garden.html:209",
         "templates/admin/system/export_tool.html:275",
         "templates/admin/system/settings_hub_editor.html:64"
       ]
@@ -9376,9 +9377,9 @@
         "app/services/ai_conversation_intake.py:3737",
         "app/services/ai_conversation_intake.py:4183",
         "app/services/ai_conversation_intake.py:700",
-        "app/services/ai_intake.py:1727",
-        "app/services/ai_intake.py:1986",
-        "app/services/ai_intake.py:2218",
+        "app/services/ai_intake.py:1808",
+        "app/services/ai_intake.py:2067",
+        "app/services/ai_intake.py:2299",
         "app/services/ai_intake_rollout_readiness.py:532",
         "app/services/api_billing_webhooks.py:132",
         "app/services/api_billing_webhooks.py:220",
@@ -9438,7 +9439,7 @@
         "app/services/team_inbox_processing.py:444",
         "app/services/team_inbox_read.py:1423",
         "app/services/team_inbox_read.py:280",
-        "app/services/team_inbox_receive.py:374",
+        "app/services/team_inbox_receive.py:403",
         "app/services/team_inbox_widget.py:1060",
         "app/services/web_integrations_whatsapp.py:169",
         "app/services/web_integrations_whatsapp.py:74",
@@ -10915,7 +10916,7 @@
         "env_var": "NETWORK_COA_NEGATIVE_CACHE_TTL_MINUTES",
         "value_type": "integer",
         "default": "15",
-        "label": "CoA negative-cache TTL (min) \u2014 skip CoA on a NAS that timed out",
+        "label": "CoA negative-cache TTL (min) — skip CoA on a NAS that timed out",
         "min_value": "1",
         "max_value": "120",
         "setting_domain_owner": "network",
@@ -13567,7 +13568,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_large",
-        "label": "Outage Confirm Window \u2014 Large Impact (seconds)",
+        "label": "Outage Confirm Window — Large Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_LARGE",
         "value_type": "integer",
         "default": "0",
@@ -13592,7 +13593,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_med",
-        "label": "Outage Confirm Window \u2014 Medium Impact (seconds)",
+        "label": "Outage Confirm Window — Medium Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_MED",
         "value_type": "integer",
         "default": "360",
@@ -13617,7 +13618,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_seconds_small",
-        "label": "Outage Confirm Window \u2014 Small Impact (seconds)",
+        "label": "Outage Confirm Window — Small Impact (seconds)",
         "env_var": "OUTAGE_CONFIRM_SECONDS_SMALL",
         "value_type": "integer",
         "default": "600",
@@ -13642,7 +13643,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_threshold_large",
-        "label": "Outage Confirm \u2014 Large-Impact Threshold (affected)",
+        "label": "Outage Confirm — Large-Impact Threshold (affected)",
         "env_var": "OUTAGE_CONFIRM_THRESHOLD_LARGE",
         "value_type": "integer",
         "default": "20",
@@ -13667,7 +13668,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_confirm_threshold_med",
-        "label": "Outage Confirm \u2014 Medium-Impact Threshold (affected)",
+        "label": "Outage Confirm — Medium-Impact Threshold (affected)",
         "env_var": "OUTAGE_CONFIRM_THRESHOLD_MED",
         "value_type": "integer",
         "default": "5",
@@ -13891,7 +13892,7 @@
       "metadata": {
         "domain": "network_monitoring",
         "key": "outage_resolve_seconds",
-        "label": "Outage Resolve Window \u2014 Sustained Recovery (seconds)",
+        "label": "Outage Resolve Window — Sustained Recovery (seconds)",
         "env_var": "OUTAGE_RESOLVE_SECONDS",
         "value_type": "integer",
         "default": "300",
@@ -16842,7 +16843,7 @@
         "env_var": "SELFSERVE_QUOTE_BASE_FEE",
         "value_type": "string",
         "default": "50000.00",
-        "label": "Base installation fee (NGN) \u2014 fallback when no base offer is set",
+        "label": "Base installation fee (NGN) — fallback when no base offer is set",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -16866,7 +16867,7 @@
         "env_var": "SELFSERVE_QUOTE_BASE_OFFER_ID",
         "value_type": "string",
         "default": "None",
-        "label": "Base install catalog offer id \u2014 its price is the base fee",
+        "label": "Base install catalog offer id — its price is the base fee",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -16940,7 +16941,7 @@
         "env_var": "SELFSERVE_QUOTE_DISTANCE_OFFER_ID",
         "value_type": "string",
         "default": "None",
-        "label": "Per-km drop catalog offer id \u2014 its price is the per-km surcharge",
+        "label": "Per-km drop catalog offer id — its price is the per-km surcharge",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -17014,7 +17015,7 @@
         "env_var": "SELFSERVE_QUOTE_FEE_PER_KM",
         "value_type": "string",
         "default": "25000.00",
-        "label": "Distance surcharge per km beyond free radius (NGN) \u2014 PLACEHOLDER",
+        "label": "Distance surcharge per km beyond free radius (NGN) — PLACEHOLDER",
         "setting_domain_owner": "provisioning_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=projects"
@@ -19510,12 +19511,12 @@
         "app/services/web_customer_actions.py:2821",
         "app/services/web_subscriber_actions.py:128",
         "app/services/workforce_attendance.py:110",
-        "app/web/admin/customers.py:1133",
+        "app/web/admin/customers.py:1143",
         "app/web/admin/inbox_sla.py:50",
         "templates/admin/notifications/oncall_form.html:55",
         "templates/admin/notifications/oncall_rotations.html:142",
         "templates/admin/notifications/oncall_rotations.html:143",
-        "templates/admin/reports/ncc_complaints.html:150"
+        "templates/admin/reports/ncc_complaints.html:117"
       ]
     },
     {
@@ -20704,7 +20705,7 @@
         "env_var": "USAGE_FUP_SUBMONTHLY_RULES_ENABLED",
         "value_type": "boolean",
         "default": "False",
-        "label": "Allow daily/weekly FUP rules (sub-monthly usage is samples-derived, not billing-grade \u2014 enable only after validating the metrics source)",
+        "label": "Allow daily/weekly FUP rules (sub-monthly usage is samples-derived, not billing-grade — enable only after validating the metrics source)",
         "setting_domain_owner": "subscriber_sessions",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "Specialised surface, bootstrap, or retired control; see source"
@@ -20935,20 +20936,20 @@
         "app/services/web_customer_actions.py:297",
         "app/services/web_customer_actions.py:315",
         "app/services/web_customer_actions.py:974",
-        "app/services/web_customer_details.py:260",
-        "app/services/web_customer_details.py:261",
-        "app/services/web_customer_details.py:275",
-        "app/services/web_customer_details.py:287",
-        "app/services/web_customer_details.py:312",
-        "app/services/web_customer_details.py:408",
+        "app/services/web_customer_details.py:299",
+        "app/services/web_customer_details.py:300",
+        "app/services/web_customer_details.py:314",
+        "app/services/web_customer_details.py:326",
+        "app/services/web_customer_details.py:351",
+        "app/services/web_customer_details.py:447",
         "app/services/web_subscriber_actions.py:139",
         "app/services/web_subscriber_actions.py:160",
         "app/services/web_subscriber_details.py:980",
         "app/services/web_system_config.py:212",
         "app/services/web_system_config.py:395",
-        "templates/admin/customers/form.html:548",
-        "templates/admin/customers/form.html:549",
-        "templates/admin/customers/form.html:729",
+        "templates/admin/customers/form.html:553",
+        "templates/admin/customers/form.html:554",
+        "templates/admin/customers/form.html:734",
         "templates/admin/system/config/billing.html:32"
       ]
     },
@@ -21212,7 +21213,7 @@
         "app/services/web_customer_actions.py:3062",
         "app/services/web_customer_auth.py:780",
         "app/services/web_system_company_info.py:18",
-        "templates/admin/customers/form.html:1008",
+        "templates/admin/customers/form.html:1013",
         "templates/admin/system/company_info.html:26"
       ]
     },
@@ -24449,7 +24450,7 @@
       "method": "GET",
       "path": "/admin/system/config/billing",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5511",
+      "source": "app/web/admin/system.py:5529",
       "handler": "config_billing_page",
       "permissions": [],
       "calls": [
@@ -24461,7 +24462,7 @@
       "method": "POST",
       "path": "/admin/system/config/billing",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5532",
+      "source": "app/web/admin/system.py:5550",
       "handler": "config_billing_save",
       "permissions": [
         "system:settings:write"
@@ -24476,7 +24477,7 @@
       "method": "GET",
       "path": "/admin/system/config/billing-notifications",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5777",
+      "source": "app/web/admin/system.py:5795",
       "handler": "config_billing_notif_page",
       "permissions": [],
       "calls": [
@@ -24488,7 +24489,7 @@
       "method": "POST",
       "path": "/admin/system/config/billing-notifications",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5798",
+      "source": "app/web/admin/system.py:5816",
       "handler": "config_billing_notif_save",
       "permissions": [
         "system:settings:write"
@@ -24503,7 +24504,7 @@
       "method": "GET",
       "path": "/admin/system/config/direct-bank-transfer",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5577",
+      "source": "app/web/admin/system.py:5595",
       "handler": "config_direct_bank_transfer_page",
       "permissions": [],
       "calls": [
@@ -24515,7 +24516,7 @@
       "method": "POST",
       "path": "/admin/system/config/direct-bank-transfer",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5599",
+      "source": "app/web/admin/system.py:5617",
       "handler": "config_direct_bank_transfer_save",
       "permissions": [
         "system:settings:write"
@@ -24530,7 +24531,7 @@
       "method": "GET",
       "path": "/admin/system/config/payment-methods",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5639",
+      "source": "app/web/admin/system.py:5657",
       "handler": "config_payment_methods_page",
       "permissions": [],
       "calls": [
@@ -24542,7 +24543,7 @@
       "method": "GET",
       "path": "/admin/system/config/plan-change",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5834",
+      "source": "app/web/admin/system.py:5852",
       "handler": "config_plan_change_page",
       "permissions": [],
       "calls": [
@@ -24554,7 +24555,7 @@
       "method": "POST",
       "path": "/admin/system/config/plan-change",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5855",
+      "source": "app/web/admin/system.py:5873",
       "handler": "config_plan_change_save",
       "permissions": [
         "system:settings:write"
@@ -24569,7 +24570,7 @@
       "method": "GET",
       "path": "/admin/system/config/reminders",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5726",
+      "source": "app/web/admin/system.py:5744",
       "handler": "config_reminders_page",
       "permissions": [],
       "calls": [
@@ -24581,7 +24582,7 @@
       "method": "POST",
       "path": "/admin/system/config/reminders",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5747",
+      "source": "app/web/admin/system.py:5765",
       "handler": "config_reminders_save",
       "permissions": [
         "system:settings:write"
@@ -24596,7 +24597,7 @@
       "method": "GET",
       "path": "/admin/system/config/tax",
       "tab": "billing",
-      "source": "app/web/admin/system.py:5649",
+      "source": "app/web/admin/system.py:5667",
       "handler": "config_tax_page",
       "permissions": [],
       "calls": [
@@ -24608,7 +24609,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/actions/starter-ledger-live",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3945",
+      "source": "app/web/admin/system.py:3963",
       "handler": "settings_starter_ledger_live_update",
       "permissions": [
         "system:settings:write"
@@ -24623,7 +24624,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/bank-accounts",
       "tab": "billing",
-      "source": "app/web/admin/system.py:4451",
+      "source": "app/web/admin/system.py:4469",
       "handler": "settings_bank_accounts_page",
       "permissions": [
         "system:settings:read"
@@ -24635,7 +24636,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/bank-accounts",
       "tab": "billing",
-      "source": "app/web/admin/system.py:4506",
+      "source": "app/web/admin/system.py:4524",
       "handler": "settings_bank_account_create",
       "permissions": [
         "system:settings:write"
@@ -24650,7 +24651,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/bank-accounts/{bank_account_id}",
       "tab": "billing",
-      "source": "app/web/admin/system.py:4534",
+      "source": "app/web/admin/system.py:4552",
       "handler": "settings_bank_account_update",
       "permissions": [
         "system:settings:write"
@@ -24665,7 +24666,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/bank-accounts/{bank_account_id}/deactivate",
       "tab": "billing",
-      "source": "app/web/admin/system.py:4563",
+      "source": "app/web/admin/system.py:4581",
       "handler": "settings_bank_account_deactivate",
       "permissions": [
         "system:settings:write"
@@ -24679,7 +24680,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/billing",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -24691,7 +24692,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/billing",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -24709,7 +24710,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/collections",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -24721,7 +24722,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/collections",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -24739,7 +24740,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/starter-accounting",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -24751,7 +24752,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/starter-accounting",
       "tab": "billing",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -25291,7 +25292,7 @@
       "method": "POST",
       "path": "/admin/resellers",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:213",
+      "source": "app/web/admin/resellers.py:221",
       "handler": "reseller_create",
       "permissions": [],
       "calls": [],
@@ -25301,9 +25302,11 @@
       "method": "GET",
       "path": "/admin/resellers/new",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:194",
+      "source": "app/web/admin/resellers.py:198",
       "handler": "reseller_new",
-      "permissions": [],
+      "permissions": [
+        "reseller:write"
+      ],
       "calls": [],
       "disposition": "Preserved specialised action"
     },
@@ -25311,9 +25314,11 @@
       "method": "GET",
       "path": "/admin/resellers/{reseller_id}",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:338",
+      "source": "app/web/admin/resellers.py:350",
       "handler": "reseller_detail",
-      "permissions": [],
+      "permissions": [
+        "reseller:read"
+      ],
       "calls": [],
       "disposition": "Preserved specialised action"
     },
@@ -25321,7 +25326,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:281",
+      "source": "app/web/admin/resellers.py:289",
       "handler": "reseller_update",
       "permissions": [
         "reseller:write"
@@ -25333,7 +25338,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/catalog-access",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:367",
+      "source": "app/web/admin/resellers.py:379",
       "handler": "reseller_catalog_access_update",
       "permissions": [],
       "calls": [],
@@ -25343,9 +25348,11 @@
       "method": "GET",
       "path": "/admin/resellers/{reseller_id}/edit",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:201",
+      "source": "app/web/admin/resellers.py:209",
       "handler": "reseller_edit",
-      "permissions": [],
+      "permissions": [
+        "reseller:write"
+      ],
       "calls": [],
       "disposition": "Preserved specialised action"
     },
@@ -25363,7 +25370,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/status",
       "tab": "catalog",
-      "source": "app/web/admin/resellers.py:312",
+      "source": "app/web/admin/resellers.py:320",
       "handler": "reseller_status_update",
       "permissions": [
         "reseller:write"
@@ -25375,7 +25382,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/catalog",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -25387,7 +25394,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/catalog",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -25405,7 +25412,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/referrals",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -25417,7 +25424,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/referrals",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -25435,7 +25442,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/subscriber",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -25447,7 +25454,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/subscriber",
       "tab": "catalog",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26213,7 +26220,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/comms",
       "tab": "integrations",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26225,7 +26232,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/comms",
       "tab": "integrations",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26243,7 +26250,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/integration",
       "tab": "integrations",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26255,7 +26262,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/integration",
       "tab": "integrations",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26273,7 +26280,7 @@
       "method": "GET",
       "path": "/admin/system/audit",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3488",
+      "source": "app/web/admin/system.py:3506",
       "handler": "audit_log",
       "permissions": [
         "audit:read"
@@ -26289,7 +26296,7 @@
       "method": "GET",
       "path": "/admin/system/audit-log",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3637",
+      "source": "app/web/admin/system.py:3655",
       "handler": "audit_log_legacy",
       "permissions": [
         "audit:read"
@@ -26301,7 +26308,7 @@
       "method": "GET",
       "path": "/admin/system/audit/export/{export_format}",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3582",
+      "source": "app/web/admin/system.py:3600",
       "handler": "export_audit_log",
       "permissions": [
         "audit:read"
@@ -26316,7 +26323,7 @@
       "method": "GET",
       "path": "/admin/system/control-plane",
       "tab": "logs",
-      "source": "app/web/admin/system.py:4818",
+      "source": "app/web/admin/system.py:4836",
       "handler": "control_plane",
       "permissions": [
         "system:settings:read"
@@ -26330,7 +26337,7 @@
       "method": "GET",
       "path": "/admin/system/scheduler",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3647",
+      "source": "app/web/admin/system.py:3665",
       "handler": "scheduler_overview",
       "permissions": [
         "system:settings:read"
@@ -26344,7 +26351,7 @@
       "method": "GET",
       "path": "/admin/system/scheduler/{task_id}",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3680",
+      "source": "app/web/admin/system.py:3698",
       "handler": "scheduler_task_detail",
       "permissions": [
         "system:settings:read"
@@ -26358,7 +26365,7 @@
       "method": "POST",
       "path": "/admin/system/scheduler/{task_id}/delete",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3805",
+      "source": "app/web/admin/system.py:3823",
       "handler": "scheduler_task_delete",
       "permissions": [
         "system:settings:write"
@@ -26372,7 +26379,7 @@
       "method": "POST",
       "path": "/admin/system/scheduler/{task_id}/disable",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3777",
+      "source": "app/web/admin/system.py:3795",
       "handler": "scheduler_task_disable",
       "permissions": [
         "system:settings:write"
@@ -26386,7 +26393,7 @@
       "method": "POST",
       "path": "/admin/system/scheduler/{task_id}/enable",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3760",
+      "source": "app/web/admin/system.py:3778",
       "handler": "scheduler_task_enable",
       "permissions": [
         "system:settings:write"
@@ -26400,7 +26407,7 @@
       "method": "POST",
       "path": "/admin/system/scheduler/{task_id}/run",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3794",
+      "source": "app/web/admin/system.py:3812",
       "handler": "scheduler_task_run",
       "permissions": [
         "system:settings:write"
@@ -26414,7 +26421,7 @@
       "method": "POST",
       "path": "/admin/system/scheduler/{task_id}/schedule",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3718",
+      "source": "app/web/admin/system.py:3736",
       "handler": "scheduler_task_update_schedule",
       "permissions": [
         "system:settings:write"
@@ -26428,7 +26435,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/audit",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26440,7 +26447,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/audit",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26458,7 +26465,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/scheduler",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26470,7 +26477,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/scheduler",
       "tab": "logs",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26532,7 +26539,7 @@
       "method": "GET",
       "path": "/admin/system/config/monitoring",
       "tab": "network",
-      "source": "app/web/admin/system.py:6243",
+      "source": "app/web/admin/system.py:6261",
       "handler": "config_monitoring_page",
       "permissions": [],
       "calls": [
@@ -26544,7 +26551,7 @@
       "method": "POST",
       "path": "/admin/system/config/monitoring",
       "tab": "network",
-      "source": "app/web/admin/system.py:6262",
+      "source": "app/web/admin/system.py:6280",
       "handler": "config_monitoring_save",
       "permissions": [
         "system:settings:write"
@@ -26558,7 +26565,7 @@
       "method": "GET",
       "path": "/admin/system/config/nas-types",
       "tab": "network",
-      "source": "app/web/admin/system.py:6291",
+      "source": "app/web/admin/system.py:6309",
       "handler": "config_nas_types_page",
       "permissions": [],
       "calls": [
@@ -26570,7 +26577,7 @@
       "method": "GET",
       "path": "/admin/system/config/radius",
       "tab": "network",
-      "source": "app/web/admin/system.py:5901",
+      "source": "app/web/admin/system.py:5919",
       "handler": "config_radius_page",
       "permissions": [],
       "calls": [
@@ -26582,7 +26589,7 @@
       "method": "POST",
       "path": "/admin/system/config/radius",
       "tab": "network",
-      "source": "app/web/admin/system.py:5930",
+      "source": "app/web/admin/system.py:5948",
       "handler": "config_radius_save",
       "permissions": [
         "system:settings:write"
@@ -26598,7 +26605,7 @@
       "method": "POST",
       "path": "/admin/system/config/radius/push-reject-rules",
       "tab": "network",
-      "source": "app/web/admin/system.py:5977",
+      "source": "app/web/admin/system.py:5995",
       "handler": "config_radius_push_reject_rules",
       "permissions": [
         "system:settings:write"
@@ -26612,7 +26619,7 @@
       "method": "GET",
       "path": "/admin/system/config/walled-garden",
       "tab": "network",
-      "source": "app/web/admin/system.py:6080",
+      "source": "app/web/admin/system.py:6098",
       "handler": "config_walled_garden_page",
       "permissions": [
         "system:settings:read"
@@ -26624,7 +26631,7 @@
       "method": "POST",
       "path": "/admin/system/config/walled-garden/entries",
       "tab": "network",
-      "source": "app/web/admin/system.py:6098",
+      "source": "app/web/admin/system.py:6116",
       "handler": "config_walled_garden_save_entry",
       "permissions": [
         "system:settings:write"
@@ -26642,7 +26649,7 @@
       "method": "POST",
       "path": "/admin/system/config/walled-garden/entries/{entry_key}/enabled",
       "tab": "network",
-      "source": "app/web/admin/system.py:6165",
+      "source": "app/web/admin/system.py:6183",
       "handler": "config_walled_garden_set_enabled",
       "permissions": [
         "system:settings:write"
@@ -26657,7 +26664,7 @@
       "method": "POST",
       "path": "/admin/system/config/walled-garden/entries/{entry_key}/remove",
       "tab": "network",
-      "source": "app/web/admin/system.py:6208",
+      "source": "app/web/admin/system.py:6226",
       "handler": "config_walled_garden_remove_entry",
       "permissions": [
         "system:settings:write"
@@ -26672,7 +26679,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/bandwidth",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26684,7 +26691,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/bandwidth",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26702,7 +26709,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/geocoding",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26714,7 +26721,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/geocoding",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26732,7 +26739,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/gis",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26744,7 +26751,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/gis",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26762,7 +26769,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/network",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26774,7 +26781,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/network",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26792,7 +26799,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/network_monitoring",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26804,7 +26811,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/network_monitoring",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26822,7 +26829,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/provisioning",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26834,7 +26841,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/provisioning",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26852,7 +26859,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/radius",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26864,7 +26871,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/radius",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26882,7 +26889,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/router-health",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26894,7 +26901,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/router-health",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26912,7 +26919,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/router-health-policy",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26924,7 +26931,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/router-health-policy",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26942,7 +26949,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/snmp",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26954,7 +26961,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/snmp",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -26972,7 +26979,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/test-connection",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -26984,7 +26991,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/test-connection",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -27002,7 +27009,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/tr069",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -27014,7 +27021,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/tr069",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -27032,7 +27039,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/usage",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -27044,7 +27051,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/usage",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -27062,7 +27069,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/vpn",
       "tab": "network",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -27074,7 +27081,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/vpn",
       "tab": "network",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -27763,7 +27770,7 @@
       "method": "GET",
       "path": "/admin/system/config/email",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:5441",
+      "source": "app/web/admin/system.py:5459",
       "handler": "config_email_page",
       "permissions": [],
       "calls": [],
@@ -27773,7 +27780,7 @@
       "method": "POST",
       "path": "/admin/system/config/email",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:5450",
+      "source": "app/web/admin/system.py:5468",
       "handler": "config_email_save",
       "permissions": [
         "system:settings:write"
@@ -27785,7 +27792,7 @@
       "method": "GET",
       "path": "/admin/system/config/templates",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:5401",
+      "source": "app/web/admin/system.py:5419",
       "handler": "config_templates_page",
       "permissions": [],
       "calls": [
@@ -27797,7 +27804,7 @@
       "method": "GET",
       "path": "/admin/system/email",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:5354",
+      "source": "app/web/admin/system.py:5372",
       "handler": "email_page",
       "permissions": [
         "system:settings:read"
@@ -27809,7 +27816,7 @@
       "method": "POST",
       "path": "/admin/system/email/smtp-senders",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:4323",
+      "source": "app/web/admin/system.py:4341",
       "handler": "settings_smtp_sender_upsert",
       "permissions": [
         "system:settings:write"
@@ -27825,7 +27832,7 @@
       "method": "POST",
       "path": "/admin/system/email/smtp-senders/activities",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:4435",
+      "source": "app/web/admin/system.py:4453",
       "handler": "settings_smtp_sender_activities",
       "permissions": [
         "system:settings:write"
@@ -27839,7 +27846,7 @@
       "method": "POST",
       "path": "/admin/system/email/smtp-senders/default",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:4372",
+      "source": "app/web/admin/system.py:4390",
       "handler": "settings_smtp_sender_set_default",
       "permissions": [
         "system:settings:write"
@@ -27853,7 +27860,7 @@
       "method": "POST",
       "path": "/admin/system/email/smtp-senders/{sender_key}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:4385",
+      "source": "app/web/admin/system.py:4403",
       "handler": "settings_smtp_sender_delete",
       "permissions": [
         "system:settings:write"
@@ -27870,7 +27877,7 @@
       "method": "POST",
       "path": "/admin/system/email/smtp-senders/{sender_key}/test",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:4405",
+      "source": "app/web/admin/system.py:4423",
       "handler": "settings_smtp_sender_test",
       "permissions": [
         "system:settings:write"
@@ -27913,7 +27920,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/notification",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -27925,7 +27932,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/notification",
       "tab": "notifications",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -28131,7 +28138,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/imports",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -28143,7 +28150,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/imports",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -28161,7 +28168,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/projects",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -28173,7 +28180,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/projects",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -28191,7 +28198,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/workflow",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -28203,7 +28210,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/workflow",
       "tab": "operations",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -28221,7 +28228,7 @@
       "method": "GET",
       "path": "/admin/system/ticket-settings",
       "tab": "operations",
-      "source": "app/web/admin/system.py:5098",
+      "source": "app/web/admin/system.py:5116",
       "handler": "ticket_settings_page",
       "permissions": [
         "system:settings:read"
@@ -28233,7 +28240,7 @@
       "method": "POST",
       "path": "/admin/system/ticket-settings",
       "tab": "operations",
-      "source": "app/web/admin/system.py:5116",
+      "source": "app/web/admin/system.py:5134",
       "handler": "ticket_settings_update",
       "permissions": [
         "system:settings:write"
@@ -28252,7 +28259,7 @@
       "method": "POST",
       "path": "/admin/system/ticket-settings/assignment-rules",
       "tab": "operations",
-      "source": "app/web/admin/system.py:5264",
+      "source": "app/web/admin/system.py:5282",
       "handler": "ticket_assignment_rule_create",
       "permissions": [
         "system:settings:write"
@@ -28266,7 +28273,7 @@
       "method": "POST",
       "path": "/admin/system/ticket-settings/assignment-rules/{rule_id}/delete",
       "tab": "operations",
-      "source": "app/web/admin/system.py:5299",
+      "source": "app/web/admin/system.py:5317",
       "handler": "ticket_assignment_rule_delete",
       "permissions": [
         "system:settings:write"
@@ -28280,7 +28287,7 @@
       "method": "GET",
       "path": "/admin/system/tools/geocode",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4577",
+      "source": "app/web/admin/system.py:4595",
       "handler": "geocode_tool_page",
       "permissions": [
         "system:settings:read"
@@ -28295,7 +28302,7 @@
       "method": "GET",
       "path": "/admin/system/tools/geocode/jobs/{job_id}/status",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4646",
+      "source": "app/web/admin/system.py:4664",
       "handler": "geocode_tool_job_status",
       "permissions": [
         "system:settings:read"
@@ -28309,7 +28316,7 @@
       "method": "POST",
       "path": "/admin/system/tools/geocode/start",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4609",
+      "source": "app/web/admin/system.py:4627",
       "handler": "geocode_tool_start",
       "permissions": [
         "system:settings:write"
@@ -28324,7 +28331,7 @@
       "method": "GET",
       "path": "/admin/system/tools/restore",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4666",
+      "source": "app/web/admin/system.py:4684",
       "handler": "restore_tool_page",
       "permissions": [
         "system:settings:read"
@@ -28338,7 +28345,7 @@
       "method": "POST",
       "path": "/admin/system/tools/restore/settings",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4740",
+      "source": "app/web/admin/system.py:4758",
       "handler": "restore_tool_settings",
       "permissions": [
         "system:settings:write"
@@ -28352,7 +28359,7 @@
       "method": "POST",
       "path": "/admin/system/tools/restore/{subscriber_id}",
       "tab": "operations",
-      "source": "app/web/admin/system.py:4698",
+      "source": "app/web/admin/system.py:4716",
       "handler": "restore_tool_restore",
       "permissions": [
         "system:settings:write"
@@ -28366,7 +28373,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/users/create",
       "tab": "security",
-      "source": "app/web/admin/resellers.py:483",
+      "source": "app/web/admin/resellers.py:495",
       "handler": "reseller_user_create",
       "permissions": [],
       "calls": [],
@@ -28376,7 +28383,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/users/link",
       "tab": "security",
-      "source": "app/web/admin/resellers.py:443",
+      "source": "app/web/admin/resellers.py:455",
       "handler": "reseller_user_link",
       "permissions": [
         "reseller:write"
@@ -28388,7 +28395,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/users/reseller_user/{principal_id}/disable-mfa",
       "tab": "security",
-      "source": "app/web/admin/resellers.py:703",
+      "source": "app/web/admin/resellers.py:715",
       "handler": "reseller_user_disable_mfa",
       "permissions": [],
       "calls": [],
@@ -28398,7 +28405,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/users/{principal_type}/{principal_id}/remove",
       "tab": "security",
-      "source": "app/web/admin/resellers.py:648",
+      "source": "app/web/admin/resellers.py:660",
       "handler": "reseller_user_remove",
       "permissions": [],
       "calls": [],
@@ -28408,7 +28415,7 @@
       "method": "POST",
       "path": "/admin/resellers/{reseller_id}/users/{principal_type}/{principal_id}/reset-password",
       "tab": "security",
-      "source": "app/web/admin/resellers.py:591",
+      "source": "app/web/admin/resellers.py:603",
       "handler": "reseller_user_reset_password",
       "permissions": [],
       "calls": [],
@@ -28418,7 +28425,7 @@
       "method": "GET",
       "path": "/admin/system/api-keys",
       "tab": "security",
-      "source": "app/web/admin/system.py:3278",
+      "source": "app/web/admin/system.py:3296",
       "handler": "api_keys_list",
       "permissions": [],
       "calls": [
@@ -28430,7 +28437,7 @@
       "method": "POST",
       "path": "/admin/system/api-keys",
       "tab": "security",
-      "source": "app/web/admin/system.py:3323",
+      "source": "app/web/admin/system.py:3341",
       "handler": "api_key_create",
       "permissions": [
         "system:settings:write"
@@ -28447,7 +28454,7 @@
       "method": "GET",
       "path": "/admin/system/api-keys/new",
       "tab": "security",
-      "source": "app/web/admin/system.py:3303",
+      "source": "app/web/admin/system.py:3321",
       "handler": "api_key_new",
       "permissions": [],
       "calls": [
@@ -28459,7 +28466,7 @@
       "method": "POST",
       "path": "/admin/system/api-keys/{key_id}/revoke",
       "tab": "security",
-      "source": "app/web/admin/system.py:3402",
+      "source": "app/web/admin/system.py:3420",
       "handler": "api_key_revoke",
       "permissions": [
         "system:settings:write"
@@ -28474,7 +28481,7 @@
       "method": "POST",
       "path": "/admin/system/api-keys/{key_id}/rotate",
       "tab": "security",
-      "source": "app/web/admin/system.py:3437",
+      "source": "app/web/admin/system.py:3455",
       "handler": "api_key_rotate",
       "permissions": [
         "system:settings:write"
@@ -28496,6 +28503,7 @@
         "rbac:permissions:read"
       ],
       "calls": [
+        "web_system_roles_service.PERMISSIONS_LIST.build_query",
         "web_system_roles_service.get_permissions_page_data"
       ],
       "disposition": "Preserved specialised action"
@@ -28504,7 +28512,7 @@
       "method": "POST",
       "path": "/admin/system/permissions",
       "tab": "security",
-      "source": "app/web/admin/system.py:3100",
+      "source": "app/web/admin/system.py:3118",
       "handler": "permission_create",
       "permissions": [
         "rbac:permissions:write"
@@ -28520,7 +28528,7 @@
       "method": "GET",
       "path": "/admin/system/permissions/new",
       "tab": "security",
-      "source": "app/web/admin/system.py:3078",
+      "source": "app/web/admin/system.py:3096",
       "handler": "permission_new",
       "permissions": [
         "rbac:permissions:write"
@@ -28534,7 +28542,7 @@
       "method": "POST",
       "path": "/admin/system/permissions/{permission_id}",
       "tab": "security",
-      "source": "app/web/admin/system.py:3191",
+      "source": "app/web/admin/system.py:3209",
       "handler": "permission_update",
       "permissions": [
         "rbac:permissions:write"
@@ -28550,7 +28558,7 @@
       "method": "POST",
       "path": "/admin/system/permissions/{permission_id}/delete",
       "tab": "security",
-      "source": "app/web/admin/system.py:3253",
+      "source": "app/web/admin/system.py:3271",
       "handler": "permission_delete",
       "permissions": [
         "rbac:permissions:delete"
@@ -28562,7 +28570,7 @@
       "method": "GET",
       "path": "/admin/system/permissions/{permission_id}/edit",
       "tab": "security",
-      "source": "app/web/admin/system.py:3158",
+      "source": "app/web/admin/system.py:3176",
       "handler": "permission_edit",
       "permissions": [
         "rbac:permissions:write"
@@ -28664,7 +28672,7 @@
       "method": "GET",
       "path": "/admin/system/secrets",
       "tab": "security",
-      "source": "app/web/admin/system.py:6310",
+      "source": "app/web/admin/system.py:6328",
       "handler": "secrets_management",
       "permissions": [
         "system:secrets:read"
@@ -28678,7 +28686,7 @@
       "method": "POST",
       "path": "/admin/system/secrets/create",
       "tab": "security",
-      "source": "app/web/admin/system.py:6379",
+      "source": "app/web/admin/system.py:6397",
       "handler": "secrets_create",
       "permissions": [
         "system:secrets:write"
@@ -28693,7 +28701,7 @@
       "method": "GET",
       "path": "/admin/system/secrets/new",
       "tab": "security",
-      "source": "app/web/admin/system.py:6367",
+      "source": "app/web/admin/system.py:6385",
       "handler": "secrets_new",
       "permissions": [
         "system:secrets:read"
@@ -28707,7 +28715,7 @@
       "method": "POST",
       "path": "/admin/system/secrets/{path:path}/delete",
       "tab": "security",
-      "source": "app/web/admin/system.py:6402",
+      "source": "app/web/admin/system.py:6420",
       "handler": "secrets_delete",
       "permissions": [
         "system:secrets:write"
@@ -28722,7 +28730,7 @@
       "method": "GET",
       "path": "/admin/system/secrets/{path:path}/edit",
       "tab": "security",
-      "source": "app/web/admin/system.py:6332",
+      "source": "app/web/admin/system.py:6350",
       "handler": "secrets_edit",
       "permissions": [
         "system:secrets:read"
@@ -28736,7 +28744,7 @@
       "method": "POST",
       "path": "/admin/system/secrets/{path:path}/save",
       "tab": "security",
-      "source": "app/web/admin/system.py:6347",
+      "source": "app/web/admin/system.py:6365",
       "handler": "secrets_save",
       "permissions": [
         "system:secrets:write"
@@ -28751,7 +28759,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/auth",
       "tab": "security",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -28763,7 +28771,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/auth",
       "tab": "security",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -29323,7 +29331,7 @@
       "method": "GET",
       "path": "/admin/system/about",
       "tab": "system",
-      "source": "app/web/admin/system.py:5386",
+      "source": "app/web/admin/system.py:5404",
       "handler": "system_about_page",
       "permissions": [],
       "calls": [
@@ -29335,7 +29343,7 @@
       "method": "GET",
       "path": "/admin/system/branding",
       "tab": "system",
-      "source": "app/web/admin/system.py:5312",
+      "source": "app/web/admin/system.py:5330",
       "handler": "branding_page",
       "permissions": [
         "system:settings:read"
@@ -29349,7 +29357,7 @@
       "method": "POST",
       "path": "/admin/system/branding",
       "tab": "system",
-      "source": "app/web/admin/system.py:3981",
+      "source": "app/web/admin/system.py:3999",
       "handler": "settings_branding_update",
       "permissions": [
         "system:settings:write"
@@ -29369,7 +29377,7 @@
       "method": "GET",
       "path": "/admin/system/company-info",
       "tab": "system",
-      "source": "app/web/admin/system.py:5365",
+      "source": "app/web/admin/system.py:5383",
       "handler": "company_info_page",
       "permissions": [],
       "calls": [
@@ -29381,7 +29389,7 @@
       "method": "POST",
       "path": "/admin/system/company-info",
       "tab": "system",
-      "source": "app/web/admin/system.py:5378",
+      "source": "app/web/admin/system.py:5396",
       "handler": "company_info_save",
       "permissions": [
         "system:settings:write"
@@ -29395,7 +29403,7 @@
       "method": "GET",
       "path": "/admin/system/config/outage-notifications",
       "tab": "system",
-      "source": "app/web/admin/system.py:5667",
+      "source": "app/web/admin/system.py:5685",
       "handler": "config_outage_auto_notify_page",
       "permissions": [],
       "calls": [
@@ -29407,7 +29415,7 @@
       "method": "POST",
       "path": "/admin/system/config/outage-notifications",
       "tab": "system",
-      "source": "app/web/admin/system.py:5684",
+      "source": "app/web/admin/system.py:5702",
       "handler": "config_outage_auto_notify_save",
       "permissions": [
         "system:settings:write"
@@ -29422,7 +29430,7 @@
       "method": "GET",
       "path": "/admin/system/config/portal",
       "tab": "system",
-      "source": "app/web/admin/system.py:5460",
+      "source": "app/web/admin/system.py:5478",
       "handler": "config_portal_page",
       "permissions": [],
       "calls": [
@@ -29434,7 +29442,7 @@
       "method": "POST",
       "path": "/admin/system/config/portal",
       "tab": "system",
-      "source": "app/web/admin/system.py:5479",
+      "source": "app/web/admin/system.py:5497",
       "handler": "config_portal_save",
       "permissions": [
         "system:settings:write"
@@ -29448,7 +29456,7 @@
       "method": "GET",
       "path": "/admin/system/config/preferences",
       "tab": "system",
-      "source": "app/web/admin/system.py:5411",
+      "source": "app/web/admin/system.py:5429",
       "handler": "config_preferences_page",
       "permissions": [],
       "calls": [
@@ -29460,7 +29468,7 @@
       "method": "POST",
       "path": "/admin/system/config/preferences",
       "tab": "system",
-      "source": "app/web/admin/system.py:5424",
+      "source": "app/web/admin/system.py:5442",
       "handler": "config_preferences_save",
       "permissions": [
         "system:settings:write"
@@ -29474,7 +29482,7 @@
       "method": "GET",
       "path": "/admin/system/control-relationships",
       "tab": "system",
-      "source": "app/web/admin/system.py:5327",
+      "source": "app/web/admin/system.py:5345",
       "handler": "control_relationship_diagnostics",
       "permissions": [
         "system:settings:read"
@@ -29838,7 +29846,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub",
       "tab": "system",
-      "source": "app/web/admin/system.py:4788",
+      "source": "app/web/admin/system.py:4806",
       "handler": "settings_hub",
       "permissions": [],
       "calls": [
@@ -29850,7 +29858,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/branding-values",
       "tab": "system",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -29862,7 +29870,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/portal",
       "tab": "system",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -29874,7 +29882,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/portal",
       "tab": "system",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -29892,7 +29900,7 @@
       "method": "GET",
       "path": "/admin/system/settings-hub/edit/preferences",
       "tab": "system",
-      "source": "app/web/admin/system.py:3859",
+      "source": "app/web/admin/system.py:3877",
       "handler": "settings_overview",
       "permissions": [
         "system:settings:read"
@@ -29904,7 +29912,7 @@
       "method": "POST",
       "path": "/admin/system/settings-hub/edit/preferences",
       "tab": "system",
-      "source": "app/web/admin/system.py:3878",
+      "source": "app/web/admin/system.py:3896",
       "handler": "settings_update",
       "permissions": [
         "system:settings:write"
@@ -34510,6 +34518,24 @@
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
     {
+      "source": "templates/admin/system/permissions.html",
+      "name": "domain",
+      "tab": "security",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/system/permissions.html",
+      "name": "per_page",
+      "tab": "security",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/system/permissions.html",
+      "name": "search",
+      "tab": "security",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
       "source": "templates/admin/system/permissions_form.html",
       "name": "description",
       "tab": "security",
@@ -35390,7 +35416,7 @@
     "app/services/settings_spec.py": "0e4852a97137a72e58fd43cbc1d81ee586f7b158215c2b629499cdffa012b63a",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
-    "app/services/support_ticket_settings.py": "ea96708a30545c9d17be2293f9f591c793752e6607213bee2992f3cbcc80cf33",
+    "app/services/support_ticket_settings.py": "f8e4d97f5952f80610c25c0cc98e83d62dafea86c0f6bfe4c452e00504afc980",
     "app/services/web_system_company_info.py": "d93a32dc1277c6f4c87fff8f4bff221bd169192de55d676b07b13ead85840a1e",
     "app/services/web_system_config.py": "d7aee6a36522e5e0a6ffe9473cdd29e00097f120415f6c71a3cfbb5d3a20eb3e",
     "app/services/web_system_restore_tool.py": "221ee6330e99f969df17c4285dea038d11041b79f8f070a2a457aacba4bc8473",
@@ -35407,9 +35433,9 @@
     "app/web/admin/integrations.py": "25d48216689cc3b1d953d00dcf3659c9998f47505a77eb8eeeda7a099974e4b1",
     "app/web/admin/notifications.py": "4cef64da29d92b150e6600a95a5fe4939589ee61a3aa6c69ed5874119ddf91bd",
     "app/web/admin/payment_configuration_actions.py": "4f29a8e62f6d5bd5060476793af4a54e1132450e429064877ff1c4bcd74e916d",
-    "app/web/admin/resellers.py": "753137e19ce85315bc822edaa49e642fa6907284b9d005b33835426443b3e114",
+    "app/web/admin/resellers.py": "1a44f8802abf8396db3afefb9a0a19d396136408db4466c380c1a7e49c4bc9a3",
     "app/web/admin/service_teams.py": "59a1edbc51999206a97e974af33da8a65915601feef84d3b627519591e25fb05",
-    "app/web/admin/system.py": "331db7fdaa30f69ca19de8eb5e4451c039d02e728be1b14c88808d341314274d",
+    "app/web/admin/system.py": "ae708ae63974bd297b938c5d3aabe3fe90709f1dbc6eb2bf294183d6fd98977e",
     "app/web/admin/system_whats_new.py": "85ac32e4803e50f712512c9579a48a0740049fde397ab9740271f45dfee368e5"
   },
   "retired_routes": [

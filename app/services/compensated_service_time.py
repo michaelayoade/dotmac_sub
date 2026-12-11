@@ -63,10 +63,10 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def resolve_compensated_service_time(
-    db: Session, query: TimeCreditQuery
-) -> TimeCreditHistory:
-    released_extension_entries = set(
+def released_extension_entry_ids(
+    db: Session, *, subscription_id: UUID
+) -> frozenset[UUID]:
+    return frozenset(
         db.scalars(
             select(ServiceExtensionTimeCreditRelease.extension_entry_id)
             .join(
@@ -79,10 +79,18 @@ def resolve_compensated_service_time(
                 ServiceExtension.id == ServiceExtensionEntry.extension_id,
             )
             .where(
-                ServiceExtensionEntry.subscription_id == query.subscription_id,
+                ServiceExtensionEntry.subscription_id == subscription_id,
                 ServiceExtension.status == ServiceExtensionStatus.reversed,
             )
         ).all()
+    )
+
+
+def resolve_compensated_service_time(
+    db: Session, query: TimeCreditQuery
+) -> TimeCreditHistory:
+    released_extension_entries = released_extension_entry_ids(
+        db, subscription_id=query.subscription_id
     )
     rows = tuple(
         db.scalars(

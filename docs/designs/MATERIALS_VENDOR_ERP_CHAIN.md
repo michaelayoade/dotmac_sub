@@ -188,12 +188,14 @@ regress quantities; inconsistent, incomplete or mismatched snapshots fail closed
 For backward compatibility, the local lifecycle remains `pending_stock` during
 partial fulfillment and the owner exposes `fulfillment_status=partially_issued`.
 No work-order allocation or fulfilled event is emitted until every original line
-is fully issued. Cancellation is disabled once any stock is issued; a racing
+is fully issued or explicitly removed by the ERP under the version 2 contract.
+Only issued quantities are allocated. Cancellation is disabled once any stock is issued; a racing
 ERP partial issue takes precedence over a cancellation request. Status-only
 legacy delivery acknowledgements cannot overwrite a quantity-bearing snapshot.
 
-The staff detail page and field API/mobile show requested, issued and outstanding
-quantities and out-of-stock state. They never post stock. Deploy this accepting
+The staff detail page shows requested, issued, removed and outstanding quantities.
+The field API/mobile show requested, issued and outstanding quantities and
+out-of-stock state. They never post stock. Deploy this accepting
 consumer before the companion ERP producer because the legacy webhook rejects
 unknown fields. Existing already-terminal requests with inconsistent stock
 history require separate authorized reconciliation; do not reopen or recreate them.
@@ -203,3 +205,50 @@ observations only when their existing dotmac_erp support reference matches the
 verified ERP ID or request number. This does not rewrite fulfillment-channel
 intent or enroll unlinked manual requests. Identity and complete quantity-snapshot
 validation still run in the same material owner.
+
+## Material request catalogue refresh and queue contract
+
+The staff creation form offers **Sync items** beside **Add line** to principals
+with `operations:material_request:write`. The CSRF-protected POST runs the
+existing ERP inventory capability adapter with a typed `RefreshMaterialCatalog`
+command and `items_only=True`. ERP observations enter the sole
+`operations.material_catalog` projection owner. The route returns completion
+only after the owner commits, with a typed projection outcome serialized at the
+web boundary. The browser disables repeated clicks while the request runs and
+refreshes unselected item searches without discarding entered request lines.
+Failures retain the previous catalogue and offer retry; capability credentials
+and ERP payloads never reach the browser. Staff principal attribution flows
+through `CommandContext` to the catalogue owner.
+
+New active ERP items are automatically eligible for requests on all catalogue
+imports. Existing explicit eligibility choices remain authoritative; inactive
+ERP items cannot be selected. Item-only refresh never imports warehouse facts
+or stock quantities and never changes requested quantities or fulfillment.
+Full scheduled imports still refresh items and warehouses every 24 hours.
+
+The request queue searches case-insensitive literal project numbers/codes,
+ticket numbers, and work order references, including direct and linked task or
+work order context. Search and status apply before counting and pagination.
+The old `work_order` URL parameter is accepted as a search alias. Results sort
+by creation time then UUID descending. Page sizes are 10, 25 (default), 50 and
+100; unsupported sizes fall back to 25 and out-of-range pages clamp to the last
+page. Previous/Next preserve search, status and page size. Filter submissions
+start at page 1. Both queue and detail use the material read model's badge
+variant: issued/fulfilled are success, canceled/rejected/sync failures are error,
+and partial issue/pending stock/cancellation pending are warning.
+
+## Out-of-stock line removal (8 December 2026)
+
+ERP may close an out-of-stock line's unissued remainder without deleting the
+original request or posting stock. `fulfillment_version=2` extends the complete
+ERP observation with cumulative `removed_qty` on every line. Version 1 remains
+accepted with zero removed quantity. The material owner requires
+`issued_qty + removed_qty <= requested_qty`, refuses decreasing removed or issued
+quantities, and derives outstanding quantity from the original request less
+both cumulative outcomes. ERP `ISSUED` is valid only when some stock was issued
+and every line is either issued or explicitly removed. Work-order material
+allocation uses issued quantities; removed quantities are never allocated.
+The field API keeps its existing response shape: it exposes the resulting
+outstanding quantity but no separate removed-quantity field. The admin detail
+uses the owner's internal view to show the removed amount explicitly.
+Deploy the Sub consumer before enabling the ERP producer's removal action.

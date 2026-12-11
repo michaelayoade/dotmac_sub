@@ -86,7 +86,7 @@ DotMac Sub is a multi-tenant subscription management system for ISPs and fiber n
 
 The sidebar navigation has three groups:
 - **Core** — Dashboard, Customers, Billing, Catalog
-- **Operations** — Network, Provisioning, GIS, VPN
+- **Operations** — Network (including VPN), Provisioning, GIS
 - **Insights** — Reports, Notifications, System
 
 ### First 15 Minutes Checklist

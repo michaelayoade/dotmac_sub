@@ -81,6 +81,32 @@ def test_survey_guidance_explains_report_scope_and_individual_answers() -> None:
         assert phrase in content
 
 
+def test_ncc_guidance_explains_customer_scope_and_filing_review() -> None:
+    guide = guidance_for_path("/admin/reports/ncc-complaints")
+
+    assert guide is not None
+    assert guide.id == "ncc-complaints-report"
+    content = " ".join((*guide.steps, *guide.notes)).lower()
+    assert "customer ticket values" in content
+    assert "infrastructure" in content
+    assert "customerless tickets are excluded" in content
+    assert "not yet filable" in content
+    assert "choose columns" in content
+    assert "open details" in content
+    assert "show all" in content
+    assert "reset to default" in content
+    assert guidance_for_path("/admin/reports/ncc-complaints/mappings") == guide
+    assert "ncc data dictionary and validated template" in content
+    assert "resolve all errors before publishing" in content
+    assert {action.id for action in help_actions_for(guide)} == {
+        "select-report-week",
+        "validate-complaints",
+        "choose-complaint-columns",
+        "export-ncc-csv",
+        "submit-ncc-csv",
+    }
+
+
 def test_subscription_lifecycle_guide_includes_plan_changes() -> None:
     guide = guidance_for_path("/admin/catalog/subscriptions/123")
     assert guide is not None

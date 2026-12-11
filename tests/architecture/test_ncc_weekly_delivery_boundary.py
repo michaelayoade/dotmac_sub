@@ -25,6 +25,11 @@ def test_ncc_report_scope_uses_typed_support_provenance_and_identity_projection(
 
     assert "InternalOperationalTicketSource" in report
     assert "NccComplaintAudience" in report
+    assert "NccComplaintAudience.non_customer_ticket" in report
+    assert "ticket.subscriber_id" in report
+    assert "ticket.customer_account_id" in report
+    assert "ticket.customer_person_id" in report
+    assert 'metadata.get("infrastructure_selection")' in report
     assert '"unmatched_radio_queue"' not in report
     assert '"opened_by": internal_source.value' in internal_source
     assert "source=internal_source" in internal_source
@@ -46,6 +51,30 @@ def test_ncc_adapters_delegate_transaction_and_schedule_decisions():
     assert "db.commit(" not in route_adapter
     assert "run_scheduled_ncc_report_email(db=session)" in task
     assert "send_day=send_day" in route
+
+
+def test_ncc_page_renders_internal_columns_and_validates_filing_columns() -> None:
+    route = _source("app/web/admin/reports.py")
+    projection = _source("app/services/ncc_complaints_report.py")
+    template = _source("templates/admin/reports/ncc_complaints.html")
+    table = _source("templates/admin/reports/_ncc_complaints_table.html")
+
+    assert "project_complaints_table_page(" in route
+    assert "ncc_filing.overview_for_report(" in route
+    assert "records=overview.filtered" in route
+    assert "NccComplaintAssessmentIndex" in projection
+    assert (
+        "filing_record = template_export_rows([record.as_mapping()])[0]" in projection
+    )
+    assert 'values[COLUMNS.index("VALIDATION STATUS")] = status' in projection
+    filing_owner = _source("app/services/ncc_filing.py")
+    assert route.count("ncc_filing.filing_for_report(") == 2
+    assert (
+        "ncc_workbook.template_export_rows(snapshot.record_mappings())" in filing_owner
+    )
+    assert '{% include "admin/reports/_ncc_complaints_table.html" %}' in template
+    assert "row.value_for(column)" in table
+    assert "row.detail_groups" in table
 
 
 def test_scheduler_only_polls_and_owner_holds_tuesday_default():
