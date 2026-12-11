@@ -17,6 +17,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    SQLColumnExpression,
     String,
     and_,
     case,
@@ -43,7 +44,14 @@ from app.models.billing import (
     PaymentMethod,
     PaymentStatus,
 )
-from app.models.catalog import ServiceType, Subscription
+from app.models.catalog import (
+    BillingMode,
+    CatalogOffer,
+    PlanCategory,
+    ServiceType,
+    Subscription,
+    SubscriptionStatus,
+)
 from app.models.domain_settings import SettingDomain
 from app.models.subscriber import Subscriber, SubscriberStatus
 from app.services import display_format, settings_spec
@@ -335,7 +343,6 @@ def _postpaid_upcoming_charges(
     include_summary: bool,
 ) -> UpcomingChargesPage:
     from app.models.billing import InvoiceDueDateBasis
-    from app.models.catalog import BillingMode, SubscriptionStatus
     from app.services.billing_settings import COLLECTIBLE_SERVICE_STATUSES
     from app.services.invoice_classification import collectible_ar_invoice_filter
 
@@ -491,11 +498,6 @@ def _prepaid_upcoming_charges(
     include_summary: bool,
 ) -> UpcomingChargesPage:
     from app.models.billing import ServiceEntitlement, ServiceEntitlementStatus
-    from app.models.catalog import (
-        BillingMode,
-        CatalogOffer,
-        SubscriptionStatus,
-    )
     from app.services.billing_settings import COLLECTIBLE_SERVICE_STATUSES
     from app.services.customer_financial_position import prepaid_available_balances
     from app.services.prepaid_service_renewals import resolve_prepaid_monthly_charges
@@ -813,24 +815,14 @@ def _next_month_start(value: datetime) -> datetime:
     return datetime(value.year, value.month + 1, 1, tzinfo=UTC)
 
 
-def _month_window(month_anchor: datetime) -> tuple[datetime, datetime]:
-    start = _month_start(month_anchor)
-    return start, _next_month_start(start)
-
-
-def _last_6_months(now: datetime) -> list[tuple[str, int, int, datetime, datetime]]:
-    """Return (label, year, month, start, end) for the last 6 months."""
-    months: list[tuple[str, int, int, datetime, datetime]] = []
-    for i in range(5, -1, -1):
-        month = now.month - i
-        year = now.year
-        while month <= 0:
-            month += 12
-            year -= 1
-        start = datetime(year, month, 1, tzinfo=UTC)
-        end = _next_month_start(start)
-        months.append((calendar.month_abbr[month], year, month, start, end))
-    return months
+def _report_month_starts(now: datetime, months: int) -> tuple[datetime, ...]:
+    current = _month_start(now)
+    starts: list[datetime] = []
+    for index in range(months):
+        if index:
+            current = _month_start(current - timedelta(days=1))
+        starts.append(current)
+    return tuple(reversed(starts))
 
 
 PERIOD_CHOICES = ("this_month", "last_month", "this_quarter", "this_year", "all")
@@ -1370,8 +1362,8 @@ class BillingReporting:
 
         # --- Revenue trend (last 6 months, SQL GROUP BY) ---
         now = datetime.now(UTC)
-        six_months = _last_6_months(now)
-        six_months_start = six_months[0][3]  # earliest start
+        six_months = _report_month_starts(now, 6)
+        six_months_start = six_months[0]
 
         inv_trend_stmt = (
             select(
@@ -1399,7 +1391,9 @@ class BillingReporting:
         labels: list[str] = []
         billed: list[float] = []
         collected: list[float] = []
-        for label, year, month, _start, _end in six_months:
+        for start in six_months:
+            label = calendar.month_abbr[start.month]
+            year, month = start.year, start.month
             labels.append(label)
             row = trend_rows.get((year, month))
             billed.append(float(row.billed) if row else 0.0)
@@ -1416,28 +1410,24 @@ class BillingReporting:
         next_month_start_dt = current_month_end
         next_month_end = _next_month_start(next_month_start_dt)
 
-        # Helper to create period CASE expression
         def _period_case(
-            date_col, last_start, last_end, curr_start, curr_end, next_start, next_end
-        ):
+            date_col: SQLColumnExpression[datetime | None],
+        ) -> ColumnElement[str]:
             return case(
-                (and_(date_col >= last_start, date_col < last_end), "last"),
-                (and_(date_col >= curr_start, date_col < curr_end), "current"),
-                (and_(date_col >= next_start, date_col < next_end), "next"),
-                else_=None,
+                (and_(date_col >= last_month_start, date_col < last_month_end), "last"),
+                (
+                    and_(date_col >= current_month_start, date_col < current_month_end),
+                    "current",
+                ),
+                (
+                    and_(date_col >= next_month_start_dt, date_col < next_month_end),
+                    "next",
+                ),
             )
 
         # Combined payments query for all periods
         payment_date = func.coalesce(Payment.paid_at, Payment.created_at)
-        payment_period = _period_case(
-            payment_date,
-            last_month_start,
-            last_month_end,
-            current_month_start,
-            current_month_end,
-            next_month_start_dt,
-            next_month_end,
-        )
+        payment_period = _period_case(payment_date)
         pp_stmt = (
             select(
                 payment_period.label("period"),
@@ -1456,15 +1446,7 @@ class BillingReporting:
 
         # Combined paid invoices query for all periods
         invoice_date = func.coalesce(Invoice.paid_at, Invoice.created_at)
-        inv_period = _period_case(
-            invoice_date,
-            last_month_start,
-            last_month_end,
-            current_month_start,
-            current_month_end,
-            next_month_start_dt,
-            next_month_end,
-        )
+        inv_period = _period_case(invoice_date)
         pi_stmt = (
             select(
                 inv_period.label("period"),
@@ -1481,15 +1463,7 @@ class BillingReporting:
         paid_inv_rows = {r.period: r.paid_count for r in db.execute(pi_stmt).all()}
 
         # Combined unpaid invoices query for all periods
-        unpaid_period = _period_case(
-            Invoice.created_at,
-            last_month_start,
-            last_month_end,
-            current_month_start,
-            current_month_end,
-            next_month_start_dt,
-            next_month_end,
-        )
+        unpaid_period = _period_case(Invoice.created_at)
         ui_stmt = (
             select(
                 unpaid_period.label("period"),
@@ -1506,15 +1480,7 @@ class BillingReporting:
         unpaid_inv_rows = {r.period: r.unpaid_count for r in db.execute(ui_stmt).all()}
 
         # Combined credit notes query for all periods
-        cn_period = _period_case(
-            CreditNote.created_at,
-            last_month_start,
-            last_month_end,
-            current_month_start,
-            current_month_end,
-            next_month_start_dt,
-            next_month_end,
-        )
+        cn_period = _period_case(CreditNote.created_at)
         pcn_stmt = (
             select(
                 cn_period.label("period"),
@@ -1784,7 +1750,9 @@ class BillingReporting:
         invoicing_unpaid: list[float] = []
         invoicing_paid_on_time: list[float] = []
         invoicing_paid_overdue: list[float] = []
-        for label, year, month, _start, _end in six_months:
+        for start in six_months:
+            label = calendar.month_abbr[start.month]
+            year, month = start.year, start.month
             invoicing_labels.append(label)
             orow = overlay_rows.get((year, month))
             invoicing_paid.append(float(orow.paid) if orow else 0.0)
@@ -1806,8 +1774,9 @@ class BillingReporting:
         arpu_values: list[float] = []
         active_subscriber_counts: list[int] = []
 
-        for label, year, month, m_start, m_end in six_months:
-            mrr_labels.append(label)
+        for m_start in six_months:
+            m_end = _next_month_start(m_start)
+            mrr_labels.append(calendar.month_abbr[m_start.month])
 
             mrr_stmt = select(
                 func.coalesce(func.sum(Subscription.unit_price), Decimal("0")).label(
@@ -2025,24 +1994,6 @@ billing_reporting = BillingReporting()
 # ---------------------------------------------------------------------------
 
 
-def _report_month_starts(months: int = 6) -> list[datetime]:
-    now = datetime.now(UTC)
-    first_this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    starts: list[datetime] = []
-    year = first_this_month.year
-    month = first_this_month.month - months + 1
-    while month <= 0:
-        month += 12
-        year -= 1
-    for _ in range(months):
-        starts.append(datetime(year, month, 1, tzinfo=UTC))
-        month += 1
-        if month > 12:
-            month = 1
-            year += 1
-    return starts
-
-
 @dataclass(frozen=True, slots=True)
 class MonthlyPaymentsRevenueSeries:
     labels: tuple[str, ...]
@@ -2082,12 +2033,8 @@ def get_payments_revenue_summary(
     be labelled as such on every surface.
     """
     now = datetime.now(UTC)
-    current_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    previous_start = (
-        current_start.replace(year=current_start.year - 1, month=12)
-        if current_start.month == 1
-        else current_start.replace(month=current_start.month - 1)
-    )
+    current_start = _month_start(now)
+    previous_start = _month_start(current_start - timedelta(days=1))
 
     def _paid_between(
         start: datetime | None, end: datetime | None
@@ -2105,7 +2052,7 @@ def get_payments_revenue_summary(
         amount, count = db.execute(stmt).one()
         return amount or Decimal("0"), int(count or 0)
 
-    starts = _report_month_starts(months)
+    starts = _report_month_starts(now, months)
     labels: list[str] = []
     series: list[float] = []
     observation_count = 0
@@ -2188,7 +2135,6 @@ def get_revenue_by_offer(
 ) -> list[dict]:
     """Invoice-line revenue and distinct invoice count per catalog offer."""
     from app.models.billing import InvoiceLine
-    from app.models.catalog import CatalogOffer
 
     stmt = (
         select(
@@ -2216,7 +2162,6 @@ def get_revenue_by_offer(
 def get_revenue_by_service_type(db: Session) -> tuple[RevenueByServiceTypeRow, ...]:
     """Invoice-line revenue and distinct invoice count per offer service type."""
     from app.models.billing import InvoiceLine
-    from app.models.catalog import CatalogOffer
 
     stmt = (
         select(
@@ -2265,8 +2210,6 @@ def get_customer_statement_totals(db: Session, *, limit: int = 200) -> list[dict
 
 def get_active_subscription_count(db: Session) -> int:
     """Count of active/suspended subscriptions (the MRR-countable population)."""
-    from app.models.catalog import SubscriptionStatus
-
     return int(
         db.scalar(
             select(func.count(Subscription.id)).where(
@@ -2289,8 +2232,6 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
     are returned as zero rows. Status sets moved verbatim from the admin
     MRR report; the web layer windows and presents the rows.
     """
-    from app.models.catalog import SubscriptionStatus
-
     if not year:
         year = datetime.now(UTC).year
 
@@ -2374,18 +2315,73 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
     return months
 
 
-def get_subscription_count_by_offer(db: Session) -> list[dict]:
-    """Subscription count per catalog offer (all statuses), largest first."""
-    from app.models.catalog import CatalogOffer
+@dataclass(frozen=True, slots=True)
+class UsageByPlanQuery:
+    search: str = ""
+    status: SubscriptionStatus | None = None
+    offer_ids: tuple[UUID, ...] = ()
+    billing_mode: BillingMode | None = None
+    service_type: ServiceType | None = None
+    plan_category: PlanCategory | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanRow:
+    offer_id: UUID
+    name: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanOption:
+    offer_id: UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanResult:
+    plans: tuple[UsageByPlanRow, ...]
+    options: tuple[UsageByPlanOption, ...]
+
+
+def get_subscription_count_by_offer(
+    db: Session, *, query: UsageByPlanQuery
+) -> UsageByPlanResult:
+    """Count subscriptions per offer with subscription and catalog filters."""
+    options = tuple(
+        UsageByPlanOption(offer_id=offer_id, name=name)
+        for offer_id, name in db.execute(
+            select(CatalogOffer.id, CatalogOffer.name).order_by(
+                CatalogOffer.name, CatalogOffer.id
+            )
+        ).all()
+    )
+
+    join_conditions = [Subscription.offer_id == CatalogOffer.id]
+    if query.status is not None:
+        join_conditions.append(Subscription.status == query.status)
+    if query.billing_mode is not None:
+        join_conditions.append(Subscription.billing_mode == query.billing_mode)
 
     stmt = (
-        select(
-            CatalogOffer.name,
-            func.count(Subscription.id).label("sub_count"),
-        )
-        .join(Subscription, Subscription.offer_id == CatalogOffer.id, isouter=True)
+        select(CatalogOffer.id, CatalogOffer.name, func.count(Subscription.id))
+        .join(Subscription, and_(*join_conditions), isouter=True)
         .group_by(CatalogOffer.id, CatalogOffer.name)
-        .order_by(func.count(Subscription.id).desc())
+        .order_by(func.count(Subscription.id).desc(), CatalogOffer.name)
     )
-    rows = db.execute(stmt).all()
-    return [{"name": r[0], "count": r[1]} for r in rows]
+    if query.search.strip():
+        stmt = stmt.where(
+            CatalogOffer.name.icontains(query.search.strip(), autoescape=True)
+        )
+    if query.offer_ids:
+        stmt = stmt.where(CatalogOffer.id.in_(query.offer_ids))
+    if query.service_type is not None:
+        stmt = stmt.where(CatalogOffer.service_type == query.service_type)
+    if query.plan_category is not None:
+        stmt = stmt.where(CatalogOffer.plan_category == query.plan_category)
+
+    plans = tuple(
+        UsageByPlanRow(offer_id=offer_id, name=name, count=count)
+        for offer_id, name, count in db.execute(stmt).all()
+    )
+    return UsageByPlanResult(plans=plans, options=options)

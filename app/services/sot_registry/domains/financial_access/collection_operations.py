@@ -1025,7 +1025,10 @@ SERVICES: tuple[SOTService, ...] = (
             "filter verified due or coverage-end facts. It decides no financial "
             "consequences. Optional summary batches cover "
             "the filtered cohort using confirmed invoice allocations or "
-            "verified account funding. It decides no financial consequences."
+            "verified account funding. Per-offer subscription counts use "
+            "subscription status and billing mode, plus offer identity, "
+            "service type, and category; the page and CSV share this read. "
+            "It decides no financial consequences."
         ),
     ),
     SOTService(

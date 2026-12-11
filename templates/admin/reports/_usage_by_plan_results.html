@@ -1,0 +1,18 @@
+{% from "components/ui/macros.html" import card, empty_state %}
+<div id="usage-by-plan-results">
+    {% call card("Usage by Plan", color="teal") %}
+    {% if plans %}
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Plan</th><th class="px-4 py-3">Price</th><th class="px-4 py-3">Subscriptions</th></tr></thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                {% for p in plans %}
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50"><td class="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white">{{ p.name }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums text-slate-700 dark:text-slate-300">--</td><td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ p.count }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif plan_options %}{{ empty_state("No matching plans", "Try changing or clearing the filters.") }}
+    {% else %}{{ empty_state("No plan data", "Plan data will appear once plans are created.") }}{% endif %}
+    {% endcall %}
+</div>

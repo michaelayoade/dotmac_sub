@@ -509,6 +509,18 @@ def test_regional_performance_guidance_explains_blank_region_scope() -> None:
     assert "export follow the current view" in content
 
 
+def test_usage_by_plan_guidance_matches_the_live_report() -> None:
+    guide = guidance_for_path("/admin/reports/usage-by-plan")
+
+    assert guide is not None
+    assert guide.id == "usage-by-plan-report"
+    content = " ".join((*guide.steps, *guide.notes)).lower()
+    assert "results update as the filters change" in content
+    assert "previous results remain visible" in content
+    assert "csv uses the filters" in content
+    assert "date fields were removed" in content
+
+
 def test_project_infrastructure_guide_is_linked_and_searchable() -> None:
     for path in ("/admin/projects", "/admin/projects/new", "/admin/projects/123/edit"):
         guide = guidance_for_path(path)
@@ -679,7 +691,7 @@ def test_period_review_guidance_explains_manual_approval_and_reserved_cash() -> 
 
 def test_every_help_guide_has_complete_action_sections() -> None:
     guides = (*WORKFLOW_GUIDANCE, *HELP_ONLY_GUIDANCE)
-    assert len(guides) == 76
+    assert len(guides) == 77
     for guide in guides:
         actions = help_actions_for(guide)
         assert actions, guide.id
