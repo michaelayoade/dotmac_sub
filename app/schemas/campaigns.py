@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue
 
 from app.models.notification import NotificationChannel
+from app.schemas.action_readiness import ActionReadinessRead
 
 
 class CampaignCreate(BaseModel):
@@ -78,6 +79,19 @@ class CampaignRead(BaseModel):
     metadata: dict | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class CampaignDetailRead(CampaignRead):
+    metadata: dict[str, JsonValue] | None = Field(
+        default=None, validation_alias=AliasChoices("metadata_", "metadata")
+    )
+    body_html: str | None
+    body_text: str | None
+    whatsapp_template_name: str | None
+    whatsapp_template_language: str | None
+    whatsapp_template_components: dict[str, JsonValue] | None
+    segment_filter: dict[str, JsonValue] | None
+    connector_config_id: UUID | None
 
 
 class CampaignRecipientRead(BaseModel):
@@ -209,3 +223,12 @@ class CampaignSendRead(BaseModel):
     skipped: int
     completed: bool
     suppressed: int = 0
+
+
+class CampaignImpactPreviewRead(BaseModel):
+    readiness: ActionReadinessRead
+    selected: int
+    eligible: int
+    skipped: int
+    confirmation_token: str | None
+    additional_pending: int = 0

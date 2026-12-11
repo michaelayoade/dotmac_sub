@@ -1,0 +1,75 @@
+# Sub Campaigns admin page contract
+
+## Staff workflow and ownership
+
+Campaigns is an admin workspace for reviewing and operating Sub outbound
+campaigns. Staff need to know who can receive a message, what will be sent,
+when it can go out, and what happened to each recipient. A campaign name
+identifies a work item, and the campaign UUID identifies it in commands and
+audit evidence. Product-specific enrollment requires a typed audience from
+the relevant product owner.
+
+The registered `communications.campaigns` owner supplies campaign, audience,
+sequence, sender and delivery state. `communications.eligibility` owns
+suppression and eligibility. RBAC supplies staff access equivalent to the
+campaign API. Sub owns the workspace and binds the shared engine after the
+approved cutover. The operator interface consumes owner read models and
+commands and has no direct database or transport path.
+
+## Screens and API coverage
+
+| Screen | Work surface | Existing operations |
+| --- | --- | --- |
+| Campaigns | Campaign name, channel, type, state, scheduled time and recipient counts. Filter by status and channel. Open a campaign from its row. | List campaigns |
+| Campaign workspace | Saved audience and message, send window, sender, sequence and recipient results. Show pending work and the next action supplied by the owner. | Create and update campaigns, build audience, queue batch, list recipients, list/create/update/delete steps |
+| Senders | Sender name, address and active state, with an activity filter. | List/create/update sender profiles |
+| Suppressions | Channel, destination, scope, reason and recorded time. Removal applies to the marketing scope. | List/create/remove marketing suppressions |
+
+Create campaign is the list's primary action. Save is the editor's primary
+action. Audience build, queue, and destructive changes are scoped actions
+within the relevant section. Confirm a send using the owner's impact and
+scope preview. Show the recorded queue outcome as queueing evidence and use
+recipient status to report delivery. Public unsubscribe stays with the
+existing tokenized recipient links.
+
+Use the API's existing order and previous/next pagination. Page counts refer
+to the rows returned. Export is outside this workspace. Recipient addresses
+and failure reasons are staff-only investigation data. Keep message bodies
+and sender configuration in the editor. Keep raw IDs and attempt evidence in
+details. Show a conversation link only when the owner returns a reference
+and the viewer has Inbox access. Display timestamp provenance and freshness
+from the read models where available.
+
+Use the established admin layout, navigation permission pattern, table,
+filter, pagination, tabs, action buttons, form feedback and confirmation
+macros. Use the pinned Starter UI components already available in Sub where
+they fit. Desktop and mobile share the same actions and facts. On narrow
+screens keep identity, state and the next action visible, with supporting
+fields behind the existing responsive table pattern. Preserve filters and
+form inputs on errors. Distinguish loading, empty, unavailable, unauthorized,
+stale impact and confirmed queue outcomes. Staff actions carry the
+authenticated principal and canonical staff display attribution.
+
+## Implemented surface
+
+Authorized staff can open **Sales → Campaigns** at `/admin/sales/campaigns`.
+The same workspace URL serves desktop and mobile. The sidebar and Sales
+dashboard expose the link for admins. The server applies the existing admin
+role guard to every page and resolves canonical staff attribution for each
+mutation. Campaign actions call the current Sub owner. Suppression actions
+call the existing eligibility owner and record audit evidence in the same
+transaction.
+
+Settings load from the typed detail query. The shared ActionForm, tabs,
+tables and readiness panel compose the workflow. The sender and suppression
+management tabs use the same sidebar and table patterns. Recipient status and
+timestamps describe recorded queue and delivery evidence. The first send
+preview distinguishes the first batch from pending recipients the scheduler
+can drain afterward. A scheduled audience is an estimate and eligibility is
+re-evaluated when due. Manual send and schedule confirmation are enforced
+again by Campaigns while holding the campaign lock.
+
+Campaigns currently uses the native subscriber audience. Prospect enrollment,
+shared progression and stop-on-reply or quote request depend on the separately
+governed Starter adoption. The existing email unsubscribe links remain
+recipient-facing.

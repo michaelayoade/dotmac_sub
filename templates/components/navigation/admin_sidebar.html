@@ -12,7 +12,7 @@
     'agent-workqueue': 'agent-workqueue',
     'service-requests': 'service-requests',
     'sales': 'sales', 'sales-dashboard': 'sales', 'sales-leads': 'sales',
-    'sales-pipelines': 'sales',
+    'sales-pipelines': 'sales', 'sales-campaigns': 'sales-campaigns',
     'sales-quotes': 'sales', 'sales-orders': 'sales',
     'referrals': 'referrals',
     'projects': 'projects', 'project-tasks': 'projects', 'project-templates': 'projects',
@@ -228,6 +228,14 @@
     {{ nav_link("Inbox", "/admin/inbox", icon_inbox, "team-inbox", permission="support:ticket:read") }}
     {{ nav_link("Surveys", "/admin/surveys", icon_reports, "surveys", permission="customer:read") }}
     {{ nav_link("Sales", "/admin/sales", icon_sales, "sales", permission="crm:lead:read") }}
+    {% if "admin" in (request.state.auth|default({}, true)).get("roles", []) %}
+    <div x-show="!sidebarCollapsed">
+        {{ subnav_link("Campaigns", "/admin/sales/campaigns", "sales-campaigns") }}
+    </div>
+    <div x-show="sidebarCollapsed" x-cloak>
+        {{ nav_link("Campaigns", "/admin/sales/campaigns", icon_sales, "sales-campaigns") }}
+    </div>
+    {% endif %}
     {{ nav_link("Service Requests", "/admin/service-requests", icon_provisioning, "service-requests", permission="provisioning:read") }}
     {{ nav_link("Referrals", "/admin/referrals", icon_referrals, "referrals", permission="crm:lead:read") }}
 

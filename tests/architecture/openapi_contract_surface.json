@@ -2680,6 +2680,18 @@
     "422": "a11c9d9b2af8"
    }
   },
+  "GET /api/v1/campaigns/{campaign_id}": {
+   "params": [
+    "header:authorization",
+    "header:x-api-key",
+    "path:campaign_id!"
+   ],
+   "request": null,
+   "responses": {
+    "200": "3d96c13f1bbe",
+    "422": "a11c9d9b2af8"
+   }
+  },
   "GET /api/v1/campaigns/{campaign_id}/recipients": {
    "params": [
     "header:authorization",
@@ -2692,6 +2704,32 @@
    "request": null,
    "responses": {
     "200": "7e60c77fbde1",
+    "422": "a11c9d9b2af8"
+   }
+  },
+  "GET /api/v1/campaigns/{campaign_id}/schedule/preview": {
+   "params": [
+    "header:authorization",
+    "header:x-api-key",
+    "path:campaign_id!",
+    "query:scheduled_at!"
+   ],
+   "request": null,
+   "responses": {
+    "200": "0d00f67b8fda",
+    "422": "a11c9d9b2af8"
+   }
+  },
+  "GET /api/v1/campaigns/{campaign_id}/send/preview": {
+   "params": [
+    "header:authorization",
+    "header:x-api-key",
+    "path:campaign_id!",
+    "query:batch_size"
+   ],
+   "request": null,
+   "responses": {
+    "200": "0d00f67b8fda",
     "422": "a11c9d9b2af8"
    }
   },
@@ -11810,7 +11848,8 @@
    "params": [
     "header:authorization",
     "header:x-api-key",
-    "path:campaign_id!"
+    "path:campaign_id!",
+    "query:confirmation_token"
    ],
    "request": "34f95df5ece2",
    "responses": {
@@ -14116,7 +14155,8 @@
     "header:authorization",
     "header:x-api-key",
     "path:campaign_id!",
-    "query:batch_size"
+    "query:batch_size",
+    "query:confirmation_token"
    ],
    "request": null,
    "responses": {
@@ -20004,8 +20044,11 @@
   "AccountDeletionResponse": "ec27d7061f25",
   "AccountingStatus": "92c82211b61f",
   "ActionCorrelation": "ce19449055a1",
+  "ActionCorrelationRead": "5f3b546ce6f1",
   "ActionReadiness": "c8881bec6757",
+  "ActionReadinessRead": "2f6bf695952b",
   "ActionableBlocker": "3abe11eb7df0",
+  "ActionableBlockerRead": "d41a77802c73",
   "ActiveAddon": "3e485cc4f158",
   "AddOnCreate": "b547fc466c9e",
   "AddOnPriceCreate": "bc486142ed58",
@@ -20144,6 +20187,7 @@
   "BillingTreatmentRevokeRequest": "e8dc37d14cc7",
   "BillingTreatmentStatus": "5b518a7d3842",
   "BlockerEvidence": "760552fac09e",
+  "BlockerEvidenceRead": "f7aa620e7eff",
   "Body_import_subscriber_custom_fields_api_v1_imports_subscriber_custom_fields_post": "5a91e05ec795",
   "Body_my_add_ticket_comment_api_v1_me_support_tickets__ticket_id__comments_post": "d1a3a0cea554",
   "Body_my_create_ticket_api_v1_me_support_tickets_post": "2ae0ec94443b",
@@ -20187,6 +20231,8 @@
   "CRMSubscriberProvisionRequest": "dd1d29da7928",
   "CampaignAudienceBuildRead": "17e1de9912b5",
   "CampaignCreate": "a794f82cc566",
+  "CampaignDetailRead": "a634e2d7b735",
+  "CampaignImpactPreviewRead": "47874803350c",
   "CampaignRead": "bf40b6d23dab",
   "CampaignRecipientRead": "9d657b9c5f7e",
   "CampaignSendRead": "be4f6bfc427f",
@@ -20968,6 +21014,7 @@
   "NetworkZoneRead": "fc992144ef56",
   "NetworkZoneUpdate": "ad4844748bf0",
   "NextAction": "8eb24b39802d",
+  "NextActionRead": "1235ff7ab0ef",
   "NextcloudTalkMessageRequest": "323b5e3380fa",
   "NextcloudTalkRoomCreateRequest": "c22cc4555798",
   "NextcloudTalkRoomListRequest": "2254aa431aad",
@@ -21080,6 +21127,7 @@
   "OnuTypeRead": "aa310e845438",
   "OnuTypeUpdate": "cae1d2793701",
   "OperationReference": "1d29fc1fbff6",
+  "OperationReferenceRead": "0243aac7c9c8",
   "OutageAudiencePage": "0e9e3e75dd23",
   "OutageCompletionIssuance": "326f8f093004",
   "OutageIssuedTarget": "93750fe99f6d",
@@ -21312,6 +21360,7 @@
   "RejectedSubmissionFailure": "1b73e7dba6c9",
   "RelocationQuotePrepareResponse": "c250d0421380",
   "RepairAction": "b34f0e98f999",
+  "RepairActionRead": "a8f2fde9f920",
   "ReplacementEnrollmentSnapshot": "ee456244c9e3",
   "ReplacementReviewInput": "0d6f1f6d4e86",
   "ReplacementRevocationInput": "61c5cf0cf0f3",

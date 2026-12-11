@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.models.comms_campaign import (
     CampaignRecipient,
@@ -18,6 +19,7 @@ from app.models.comms_campaign import (
 )
 from app.models.notification import (
     CommunicationSuppression,
+    Notification,
     NotificationChannel,
     SuppressionReason,
     SuppressionScope,
@@ -33,6 +35,7 @@ from app.schemas.campaigns import (
 )
 from app.services import comms_campaigns
 from app.services import communication_eligibility as eligibility
+from app.services.domain_errors import DomainError
 from app.services.domain_settings import comms_settings
 from app.tasks import notifications as notification_tasks
 
@@ -122,6 +125,163 @@ def _enable_periodic_campaign_admission(db_session) -> None:
         value_text="true",
         value_json=True,
     )
+
+
+def test_confirmed_campaign_send_refuses_changed_eligibility(
+    db_session: Session,
+) -> None:
+    _subscriber(db_session, email="first@example.com")
+    _subscriber(db_session, email="second@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign_id=campaign.id)
+
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=2
+    )
+    assert (preview.selected, preview.eligible, preview.skipped) == (2, 2, 0)
+    assert preview.confirmation_token is not None
+    assert db_session.query(Notification).count() == 0
+
+    eligibility.suppress(
+        db_session,
+        channel=NotificationChannel.email,
+        address="second@example.com",
+        reason=SuppressionReason.unsubscribe,
+    )
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.send_campaign_batch(
+            db_session,
+            campaign_id=campaign.id,
+            batch_size=2,
+            confirmation_token=preview.confirmation_token,
+        )
+    assert campaign.status == CampaignStatus.draft.value
+    assert db_session.query(Notification).count() == 0
+
+    fresh = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=2
+    )
+    assert (fresh.selected, fresh.eligible, fresh.skipped) == (2, 1, 1)
+    assert fresh.confirmation_token is not None
+    sent = comms_campaigns.send_campaign_batch(
+        db_session,
+        campaign_id=campaign.id,
+        batch_size=2,
+        confirmation_token=fresh.confirmation_token,
+    )
+    assert (sent.queued, sent.suppressed) == (1, 1)
+
+
+def test_schedule_confirmation_is_bound_to_content_audience_and_time(
+    db_session: Session,
+) -> None:
+    _subscriber(db_session, email="first@example.com")
+    _enable_periodic_campaign_admission(db_session)
+    campaign = _campaign(db_session)
+    scheduled_at = datetime.now(UTC) + timedelta(days=1)
+    draft = CampaignUpdate(
+        status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
+    )
+    preview = comms_campaigns.preview_campaign_schedule(
+        db_session, campaign_id=campaign.id, scheduled_at=scheduled_at
+    )
+    assert (preview.selected, preview.eligible, preview.skipped) == (1, 1, 0)
+    assert preview.confirmation_token is not None
+    assert db_session.query(CampaignRecipient).count() == 0
+
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.update_campaign(
+            db_session,
+            campaign_id=campaign.id,
+            payload=draft.model_copy(
+                update={"scheduled_at": scheduled_at + timedelta(minutes=10)}
+            ),
+            confirmation_token=preview.confirmation_token,
+        )
+    comms_campaigns.update_campaign(
+        db_session,
+        campaign_id=campaign.id,
+        payload=CampaignUpdate(subject="Changed subject"),
+    )
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.update_campaign(
+            db_session,
+            campaign_id=campaign.id,
+            payload=draft,
+            confirmation_token=preview.confirmation_token,
+        )
+    assert campaign.status == CampaignStatus.draft.value
+
+    fresh = comms_campaigns.preview_campaign_schedule(
+        db_session, campaign_id=campaign.id, scheduled_at=scheduled_at
+    )
+    assert fresh.confirmation_token is not None
+    scheduled = comms_campaigns.update_campaign(
+        db_session,
+        campaign_id=campaign.id,
+        payload=draft,
+        confirmation_token=fresh.confirmation_token,
+    )
+    assert scheduled.status == CampaignStatus.scheduled.value
+    assert db_session.query(CampaignRecipient).count() == 0
+
+
+def test_staff_campaign_cannot_bypass_confirmation_or_edit_scheduled_content(
+    db_session: Session,
+) -> None:
+    _subscriber(db_session, email="first@example.com")
+    _enable_periodic_campaign_admission(db_session)
+    campaign = _campaign(db_session)
+    scheduled_at = datetime.now(UTC) + timedelta(days=1)
+    transition = CampaignUpdate(
+        status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
+    )
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.update_campaign(
+            db_session, campaign_id=campaign.id, payload=transition, require_review=True
+        )
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.send_campaign_batch(
+            db_session, campaign_id=campaign.id, require_review=True
+        )
+    reviewed = comms_campaigns.preview_campaign_schedule(
+        db_session, campaign_id=campaign.id, scheduled_at=scheduled_at
+    )
+    assert reviewed.confirmation_token
+    comms_campaigns.update_campaign(
+        db_session,
+        campaign_id=campaign.id,
+        payload=transition,
+        confirmation_token=reviewed.confirmation_token,
+        require_review=True,
+    )
+    with pytest.raises(DomainError, match="Pause a scheduled campaign first"):
+        comms_campaigns.update_campaign(
+            db_session,
+            campaign_id=campaign.id,
+            payload=CampaignUpdate(subject="Unreviewed content"),
+            require_review=True,
+        )
+    comms_campaigns.update_campaign(
+        db_session,
+        campaign_id=campaign.id,
+        payload=CampaignUpdate(status=CampaignStatus.paused.value),
+        require_review=True,
+    )
+    assert campaign.status == CampaignStatus.paused.value
+
+
+def test_send_preview_exposes_work_the_runner_can_drain_after_initial_batch(
+    db_session: Session,
+) -> None:
+    _subscriber(db_session, email="first@example.com")
+    _subscriber(db_session, email="second@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign_id=campaign.id)
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=1
+    )
+    assert (preview.selected, preview.eligible, preview.additional_pending) == (1, 1, 1)
 
 
 # ---------------------------------------------------------------------------

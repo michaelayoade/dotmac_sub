@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI, Request
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_staff_audit_actor
+from app.db import get_db
+from app.schemas.campaigns import CampaignDetailRead
+from app.services import comms_campaigns
+from app.services.action_readiness import ActionReadiness, ReadinessState
+from app.services.audit_adapter import AuditActor
+from app.services.auth_dependencies import require_user_auth
+from app.web.admin import sales_campaigns
+from app.web.brand_globals import install_brand_jinja_global
+
+
+@pytest.fixture()
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture()
+async def campaign_ui(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
+    from app.web.admin import sales
+
+    install_brand_jinja_global()
+    staff_id = uuid4()
+    auth = {
+        "principal_type": "system_user",
+        "principal_id": str(staff_id),
+        "roles": ["admin"],
+    }
+    actor = AuditActor.user(str(staff_id), label="Campaign operator")
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def staff_context(request: Request, call_next):
+        request.state.auth = auth
+        request.state.csrf_token = "fixture-csrf"
+        return await call_next(request)
+
+    @contextmanager
+    def session() -> Iterator[Session]:
+        with Session() as db:
+            yield db
+
+    def get_session() -> Iterator[Session]:
+        with session() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_session
+    app.dependency_overrides[require_user_auth] = lambda: auth
+    app.dependency_overrides[require_staff_audit_actor] = lambda: actor
+    monkeypatch.setattr(
+        sales_campaigns.db_session_adapter, "owner_command_session", session
+    )
+    monkeypatch.setattr(sales_campaigns.db_session_adapter, "read_session", session)
+    monkeypatch.setattr(
+        sales,
+        "_ctx",
+        lambda request, db, active_page: {
+            "request": request,
+            "active_page": active_page,
+            "active_menu": "sales",
+            "current_user": {"name": actor.label, "initials": "CO"},
+            "sidebar_stats": {},
+        },
+    )
+    monkeypatch.setattr(comms_campaigns, "list_campaigns", lambda **kwargs: [])
+    monkeypatch.setattr(comms_campaigns, "list_senders", lambda **kwargs: [])
+    app.include_router(sales_campaigns.router, prefix="/admin/sales")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client
+
+
+@pytest.mark.anyio
+async def test_campaign_pages_render_shared_navigation_and_blank_filters(
+    campaign_ui: AsyncClient,
+) -> None:
+    response = await campaign_ui.get("/admin/sales/campaigns?status=&channel=")
+    assert response.status_code == 200
+    assert "No campaigns found" in response.text
+    assert "/admin/sales/campaigns/senders" in response.text
+    assert "/admin/sales/campaigns/suppressions" in response.text
+    response = await campaign_ui.get("/admin/sales/campaigns/new")
+    assert response.status_code == 200
+    assert "Create draft" in response.text
+    assert 'name="_csrf_token" value="fixture-csrf"' in response.text
+
+    response = await campaign_ui.get("/admin/sales/campaigns/senders?is_active=")
+    assert response.status_code == 200
+    assert "Save sender" in response.text
+
+
+@pytest.mark.anyio
+async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
+    campaign_ui: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = "a" * 64
+    campaign_id = uuid4()
+    now = datetime.now(UTC)
+    saved = CampaignDetailRead(
+        id=campaign_id,
+        name="Hosting renewal",
+        campaign_type="one_time",
+        channel="email",
+        status="draft",
+        total_recipients=3,
+        sent_count=0,
+        delivered_count=0,
+        failed_count=0,
+        opened_count=0,
+        clicked_count=0,
+        created_at=now,
+        updated_at=now,
+        body_html=None,
+        body_text="Hosting offer",
+        whatsapp_template_name=None,
+        whatsapp_template_language=None,
+        whatsapp_template_components=None,
+        segment_filter={},
+        connector_config_id=None,
+    )
+    monkeypatch.setattr(comms_campaigns, "read_campaign_detail", lambda **kwargs: saved)
+    monkeypatch.setattr(
+        comms_campaigns,
+        "preview_campaign_send",
+        lambda **kwargs: comms_campaigns.CampaignImpactPreview(
+            readiness=ActionReadiness(
+                action_key="campaign_send",
+                subject_type="campaign",
+                subject_id=str(campaign_id),
+                owner="communications.campaigns",
+                state=ReadinessState.ready,
+                evaluated_at=now,
+            ),
+            selected=1,
+            eligible=1,
+            skipped=0,
+            confirmation_token=token,
+            additional_pending=2,
+        ),
+    )
+    path = f"/admin/sales/campaigns/{campaign_id}"
+    response = await campaign_ui.get(f"{path}?review=send&batch_size=1")
+    assert response.status_code == 200
+    assert "2 additional pending recipients" in response.text
+    assert f'name="confirmation_token" value="{token}"' in response.text
+
+    writes: list[UUID] = []
+
+    def send(
+        *,
+        db: Session,
+        campaign_id: UUID,
+        batch_size: int,
+        confirmation_token: str,
+        require_review: bool,
+        audit_actor: AuditActor,
+    ) -> comms_campaigns.CampaignSendResult:
+        assert require_review and confirmation_token == token and batch_size == 1
+        assert audit_actor.label == "Campaign operator"
+        writes.append(campaign_id)
+        return comms_campaigns.CampaignSendResult(campaign_id, 1, 0, 0, 0, False)
+
+    monkeypatch.setattr(comms_campaigns, "send_campaign_batch_committed", send)
+    missing = await campaign_ui.post(f"{path}/send", data={"batch_size": "1"})
+    assert missing.status_code == 422 and not writes
+    confirmed = await campaign_ui.post(
+        f"{path}/send",
+        data={"batch_size": "1", "confirmation_token": token},
+        follow_redirects=False,
+    )
+    assert confirmed.status_code == 303
+    assert writes == [campaign_id]

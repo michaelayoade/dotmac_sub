@@ -2,6 +2,7 @@ import hmac
 import ipaddress
 import logging
 import time
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -12,12 +13,50 @@ from app.metrics import TR069_WEBHOOK_AUTH
 from app.models.domain_settings import SettingDomain
 from app.services import secrets as secrets_service
 from app.services import settings_spec
+from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import (
     require_audit_auth,
     require_permission,
     require_role,
     require_user_auth,
 )
+from app.services.staff_provisioning import (
+    StaffDisplayIdentityQuery,
+    resolve_staff_display_identities,
+)
+
+
+def require_staff_audit_actor(
+    auth: dict[str, object] = Depends(require_user_auth),
+    db: Session = Depends(get_db),
+) -> AuditActor:
+    """Resolve the authenticated staff principal against the staff directory."""
+    principal_id = auth.get("principal_id")
+    if auth.get("principal_type") != "system_user" or not isinstance(
+        principal_id, str | UUID
+    ):
+        raise HTTPException(status_code=403, detail="Staff identity required")
+    try:
+        staff_id = UUID(str(principal_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Staff identity required") from exc
+    identities = resolve_staff_display_identities(
+        db=db, query=StaffDisplayIdentityQuery(user_ids=frozenset({staff_id}))
+    ).identities
+    if not identities or not identities[0].display_name:
+        raise HTTPException(status_code=403, detail="Staff identity required")
+    return AuditActor.user(str(staff_id), label=identities[0].display_name)
+
+
+def require_suppression_audit_actor(
+    auth: dict[str, object] = Depends(require_user_auth),
+    db: Session = Depends(get_db),
+) -> AuditActor:
+    """Resolve the actor for the shared suppression API."""
+    principal_id = auth.get("principal_id")
+    if auth.get("principal_type") == "api_key" and isinstance(principal_id, str):
+        return AuditActor.api_key(principal_id)
+    return require_staff_audit_actor(auth=auth, db=db)
 
 
 def get_current_user(auth=Depends(require_user_auth)):

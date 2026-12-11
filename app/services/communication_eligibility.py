@@ -51,6 +51,14 @@ from app.models.notification import (
     SuppressionReason,
     SuppressionScope,
 )
+from app.schemas.notification import CommunicationSuppressionRead
+from app.services.audit_adapter import AuditActor, AuditRecord, audit_adapter
+from app.services.domain_errors import DomainError
+from app.services.owner_commands import (
+    CommandContext,
+    OwnerCommandDefinition,
+    execute_owner_command,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,39 @@ logger = logging.getLogger(__name__)
 MARKETING_CATEGORIES: frozenset[str] = frozenset({"marketing", "campaign", "promotion"})
 
 _DIGITS = re.compile(r"\D+")
+_COMMAND_OWNER = "communications.eligibility"
+_SUPPRESSION_CONCERN = "recipient suppression ledger"
+
+
+class InvalidSuppressionAddress(DomainError, ValueError):
+    def __init__(self) -> None:
+        super().__init__(
+            code="communications.eligibility.invalid_address",
+            message="Cannot suppress an empty address.",
+            retryable=False,
+        )
+
+
+def _suppression_context(actor: AuditActor | None, operation: str) -> CommandContext:
+    return CommandContext.system(
+        actor=actor.actor_id if actor and actor.actor_id else _COMMAND_OWNER,
+        scope=_SUPPRESSION_CONCERN,
+        reason=operation,
+    )
+
+
+def _stage_suppression_audit(
+    db: Session, *, actor: AuditActor, action: str, suppression_id: UUID
+) -> None:
+    audit_adapter.stage(
+        db=db,
+        record=AuditRecord(
+            action=action,
+            entity_type="communication_suppression",
+            entity_id=str(suppression_id),
+            actor=actor,
+        ),
+    )
 
 
 def is_marketing(category: str | None) -> bool:
@@ -224,13 +265,15 @@ def suppress(
     resolved = _coerce_channel(channel)
     normalized = normalize_address(resolved, address)
     if not normalized:
-        raise ValueError("Cannot suppress an empty address.")
+        raise InvalidSuppressionAddress
 
     existing = db.scalars(
-        select(CommunicationSuppression).where(
+        select(CommunicationSuppression)
+        .where(
             CommunicationSuppression.channel == resolved,
             CommunicationSuppression.address == normalized,
         )
+        .with_for_update()
     ).first()
 
     if existing is not None:
@@ -263,11 +306,42 @@ def suppress(
     return row
 
 
-def suppress_committed(db: Session, **kwargs) -> CommunicationSuppression:
-    row = suppress(db, **kwargs)
-    db.commit()
-    db.refresh(row)
-    return row
+def suppress_committed(
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    scope: SuppressionScope = SuppressionScope.marketing,
+    reason: SuppressionReason = SuppressionReason.unsubscribe,
+    subscriber_id: UUID | str | None = None,
+    note: str | None = None,
+    audit_actor: AuditActor | None = None,
+) -> CommunicationSuppressionRead:
+    def operation() -> CommunicationSuppressionRead:
+        row = suppress(
+            db=db,
+            channel=channel,
+            address=address,
+            scope=scope,
+            reason=reason,
+            subscriber_id=subscriber_id,
+            note=note,
+            created_by=audit_actor.actor_id if audit_actor else None,
+        )
+        if audit_actor is not None:
+            _stage_suppression_audit(
+                db, actor=audit_actor, action="suppress", suppression_id=row.id
+            )
+        return CommunicationSuppressionRead.model_validate(row)
+
+    return execute_owner_command(
+        db,
+        definition=OwnerCommandDefinition(
+            owner=_COMMAND_OWNER, concern=_SUPPRESSION_CONCERN, name="suppress"
+        ),
+        context=_suppression_context(audit_actor, "record suppression"),
+        operation=operation,
+    )
 
 
 def unsuppress(
@@ -277,10 +351,12 @@ def unsuppress(
     resolved = _coerce_channel(channel)
     normalized = normalize_address(resolved, address)
     row = db.scalars(
-        select(CommunicationSuppression).where(
+        select(CommunicationSuppression)
+        .where(
             CommunicationSuppression.channel == resolved,
             CommunicationSuppression.address == normalized,
         )
+        .with_for_update()
     ).first()
     if row is None:
         return False
@@ -292,13 +368,22 @@ def unsuppress(
 def unsuppress_committed(
     db: Session, *, channel: NotificationChannel | str, address: str
 ) -> bool:
-    removed = unsuppress(db, channel=channel, address=address)
-    db.commit()
-    return removed
+    return execute_owner_command(
+        db,
+        definition=OwnerCommandDefinition(
+            owner=_COMMAND_OWNER, concern=_SUPPRESSION_CONCERN, name="unsuppress"
+        ),
+        context=_suppression_context(None, "remove suppression"),
+        operation=lambda: unsuppress(db, channel=channel, address=address),
+    )
 
 
 def unsuppress_marketing(
-    db: Session, *, channel: NotificationChannel | str, address: str
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    audit_actor: AuditActor | None = None,
 ) -> bool:
     """Remove only a marketing-scoped suppression.
 
@@ -309,40 +394,76 @@ def unsuppress_marketing(
     resolved = _coerce_channel(channel)
     normalized = normalize_address(resolved, address)
     row = db.scalars(
-        select(CommunicationSuppression).where(
+        select(CommunicationSuppression)
+        .where(
             CommunicationSuppression.channel == resolved,
             CommunicationSuppression.address == normalized,
         )
+        .with_for_update()
     ).first()
     if row is None or row.scope is not SuppressionScope.marketing:
         return False
+    if audit_actor is not None:
+        _stage_suppression_audit(
+            db, actor=audit_actor, action="remove_suppression", suppression_id=row.id
+        )
     db.delete(row)
     db.flush()
     return True
 
 
 def unsuppress_marketing_committed(
-    db: Session, *, channel: NotificationChannel | str, address: str
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    audit_actor: AuditActor | None = None,
 ) -> bool:
-    removed = unsuppress_marketing(db, channel=channel, address=address)
-    db.commit()
-    return removed
+    return execute_owner_command(
+        db,
+        definition=OwnerCommandDefinition(
+            owner=_COMMAND_OWNER,
+            concern=_SUPPRESSION_CONCERN,
+            name="unsuppress_marketing",
+        ),
+        context=_suppression_context(audit_actor, "remove marketing suppression"),
+        operation=lambda: unsuppress_marketing(
+            db, channel=channel, address=address, audit_actor=audit_actor
+        ),
+    )
 
 
-def unsuppress_by_id(db: Session, suppression_id: UUID | str) -> bool:
+def unsuppress_by_id(
+    db: Session, suppression_id: UUID | str, *, audit_actor: AuditActor | None = None
+) -> bool:
     """Remove a suppression by its durable identifier."""
-    row = db.get(CommunicationSuppression, UUID(str(suppression_id)))
+    row = db.get(
+        CommunicationSuppression, UUID(str(suppression_id)), with_for_update=True
+    )
     if row is None:
         return False
+    if audit_actor is not None:
+        _stage_suppression_audit(
+            db, actor=audit_actor, action="remove_suppression", suppression_id=row.id
+        )
     db.delete(row)
     db.flush()
     return True
 
 
-def unsuppress_by_id_committed(db: Session, suppression_id: UUID | str) -> bool:
-    removed = unsuppress_by_id(db, suppression_id)
-    db.commit()
-    return removed
+def unsuppress_by_id_committed(
+    db: Session, suppression_id: UUID | str, *, audit_actor: AuditActor | None = None
+) -> bool:
+    return execute_owner_command(
+        db,
+        definition=OwnerCommandDefinition(
+            owner=_COMMAND_OWNER,
+            concern=_SUPPRESSION_CONCERN,
+            name="unsuppress_by_id",
+        ),
+        context=_suppression_context(audit_actor, "remove suppression by identity"),
+        operation=lambda: unsuppress_by_id(db, suppression_id, audit_actor=audit_actor),
+    )
 
 
 def list_suppressions(

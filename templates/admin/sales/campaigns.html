@@ -1,0 +1,271 @@
+{% extends "layouts/admin.html" %}
+{% import "components/ui/macros.html" as ui %}
+{% from "dotmac_ui/components/empty_state.html" import empty_state %}
+{% from "components/forms/action_form.html" import action_form with context %}
+{% from "components/actions/action_readiness.html" import action_readiness_panel %}
+{% block title %}{{ campaign.name if campaign is defined else "Campaigns" }} - Admin{% endblock %}
+
+{% block content %}
+{% set control = "min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white" %}
+{% set cell = "px-6 py-3 text-sm text-slate-700 dark:text-slate-200" %}
+{% set surface = "rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800" %}
+{% set panel_class = "space-y-4 " ~ surface %}
+{% set link = "font-semibold text-cyan-700 hover:underline dark:text-cyan-300" %}
+{% set status_tones = {"scheduled":"info", "sending":"info", "delivered":"success", "completed":"success", "failed":"error", "suppressed":"warning", "paused":"warning", "pending":"pending", "queued":"info"} %}
+{% set tab_items = [
+  {"label":"Campaigns", "value":"campaigns", "href":base},
+  {"label":"Senders", "value":"senders", "href":base ~ "/senders"},
+  {"label":"Suppressions", "value":"suppressions", "href":base ~ "/suppressions"}
+] %}
+<div class="space-y-5">
+    <nav aria-label="Breadcrumb" class="flex flex-wrap gap-2 text-sm text-slate-600 dark:text-slate-300">
+        <a href="/admin/sales" class="{{ link }}">Sales</a><span aria-hidden="true">/</span>
+        {% if view == "campaigns" %}<span aria-current="page">Campaigns</span>
+        {% else %}<a href="{{ base }}" class="{{ link }}">Campaigns</a>{% endif %}
+    </nav>
+    {% if view == "campaigns" %}
+        {% set new_action %}{{ ui.action_button("New campaign", base ~ "/new", icon=ui.icon_plus(), color="cyan") }}{% endset %}
+        {{ ui.page_header("Campaigns", "Manage audience, messages, and delivery.", color="cyan", actions=new_action) }}
+    {% elif view == "detail" %}
+        {{ ui.page_header(campaign.name, "Campaign", color="cyan") }}
+    {% elif view == "senders" %}
+        {{ ui.page_header("Senders", "Manage sender profiles for campaign delivery.", color="cyan") }}
+    {% elif view == "suppressions" %}
+        {{ ui.page_header("Suppressions", "Review addresses excluded from campaign delivery.", color="cyan") }}
+    {% elif view == "error" %}
+        {{ ui.page_header("Campaign action", color="cyan") }}
+    {% endif %}
+
+    {% if view in ("campaigns", "senders", "suppressions") %}
+        <nav aria-label="Campaign sections" class="overflow-x-auto">{{ ui.tabs(tab_items, active=view, color="cyan") }}</nav>
+    {% endif %}
+    {% set notice = request.query_params.get("notice") %}
+    {% if notice %}<p role="status" class="status-panel status-tone-positive rounded-lg border px-4 py-3 text-sm">{{ notice }}</p>{% endif %}
+
+    {% if view == "error" %}
+        <p role="alert" class="status-panel status-tone-negative rounded-lg border px-4 py-3 text-sm">{{ error }}</p>
+        {{ ui.action_button("Return to campaign workspace", target, variant="secondary", color="cyan") }}
+    {% elif view in ("campaigns", "senders", "suppressions") %}
+        <form method="get" class="flex flex-wrap items-end gap-3 {{ surface }}">
+            {% if view == "campaigns" %}
+            <label class="grid gap-1 text-sm">Status
+                <select name="status" class="{{ control }}">
+                    <option value="">All statuses</option>
+                    {% for item in statuses %}<option value="{{ item }}" {% if item == selected_status %}selected{% endif %}>{{ item|title }}</option>{% endfor %}
+                </select>
+            </label>
+            {% endif %}
+            {% if view != "senders" %}
+            <label class="grid gap-1 text-sm">Channel
+                <select name="channel" class="{{ control }}">
+                    <option value="">All channels</option>
+                    {% for item in (channels if view == "campaigns" else suppression_channels) %}<option value="{{ item.value }}" {% if item == selected_channel %}selected{% endif %}>{{ "WhatsApp" if item.value == "whatsapp" else item.value|upper if item.value == "sms" else item.value|title }}</option>{% endfor %}
+                </select>
+            </label>
+            {% else %}
+            <label class="grid gap-1 text-sm">Availability
+                <select name="is_active" class="{{ control }}">
+                    <option value="">Any availability</option>
+                    <option value="true" {% if selected_active == "true" %}selected{% endif %}>Active</option>
+                    <option value="false" {% if selected_active == "false" %}selected{% endif %}>Inactive</option>
+                </select>
+            </label>
+            {% endif %}
+            <button type="submit" class="{{ control }}">Apply filters</button>
+        </form>
+        {% call ui.data_table() %}
+            {% if view == "campaigns" %}
+                {{ ui.table_head(["Campaign", "Status", "Recipients", "Scheduled"]) }}
+            {% elif view == "senders" %}
+                {{ ui.table_head(["Sender", "Sender key", "Availability", "Actions"]) }}
+            {% else %}
+                {{ ui.table_head(["Address", "Channel", "Scope", "Reason", "Recorded", "Actions"]) }}
+            {% endif %}
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+            {% for row in rows %}
+                {% call ui.table_row("cyan") %}
+                {% if view == "campaigns" %}
+                    <td class="{{ cell }} min-w-40">
+                        <a class="{{ link }}" href="{{ base }}/{{ row.id }}">{{ row.name }}</a>
+                        <p class="mt-1 text-xs">{{ row.channel|title }} · {{ row.campaign_type|replace("_", " ")|title }}</p>
+                        <p class="mt-1 text-xs sm:hidden">{{ row.total_recipients }} recipients{% if row.scheduled_at %} · {{ row.scheduled_at|app_datetime("%b %d %H:%M") }}{% endif %}</p>
+                    </td>
+                    <td class="{{ cell }}">{{ ui.status_badge(row.status|title, status_tones.get(row.status, "default")) }}</td>
+                    <td class="{{ cell }} tabular-nums">{{ row.total_recipients }}</td>
+                    <td class="{{ cell }}">{{ row.scheduled_at|app_datetime("%b %d, %Y %H:%M", "—") }}</td>
+                {% elif view == "senders" %}
+                    <td class="{{ cell }}">{{ row.name }}</td><td class="{{ cell }}">{{ row.sender_key }}</td>
+                    <td class="{{ cell }}">{{ ui.status_badge("Active" if row.is_active else "Inactive", "success" if row.is_active else "default") }}</td>
+                    <td class="{{ cell }}"><a class="{{ link }}" href="{{ base }}/senders?page={{ page }}{% if selected_active %}&amp;is_active={{ selected_active }}{% endif %}&amp;edit={{ row.id }}#action-form-sender-edit" aria-label="Edit {{ row.name }}">Edit</a></td>
+                {% else %}
+                    <td class="{{ cell }} break-all">{{ row.address }}</td><td class="{{ cell }}">{{ row.channel.value|title }}</td>
+                    <td class="{{ cell }}">{{ ui.status_badge(row.scope.value|title, "warning") }}</td>
+                    <td class="{{ cell }}">{{ row.reason.value|replace("_", " ")|title }}</td>
+                    <td class="{{ cell }}">{{ row.created_at|app_datetime("%b %d, %Y %H:%M", "—") }}</td>
+                    <td class="{{ cell }}">
+                        {% if row.scope.value == "marketing" %}
+                        <details><summary class="cursor-pointer text-rose-700 dark:text-rose-300">Remove</summary>
+                            <form method="post" action="{{ base }}/suppressions/remove" class="mt-2 space-y-2">
+                                {% include "components/forms/csrf_input.html" %}
+                                <input type="hidden" name="channel" value="{{ row.channel.value }}">
+                                <input type="hidden" name="address" value="{{ row.address }}">
+                                <p>Marketing messages may reach this address again.</p>
+                                <button type="submit" class="{{ control }}">Confirm removal</button>
+                            </form>
+                        </details>
+                        {% else %}<span class="text-xs">Managed by delivery eligibility</span>{% endif %}
+                    </td>
+                {% endif %}
+                {% endcall %}
+            {% else %}
+                <tr><td colspan="{{ 6 if view == 'suppressions' else 4 }}">{{ empty_state(title="No " ~ view ~ " found", message="Adjust the filters or add a record.") }}</td></tr>
+            {% endfor %}
+            </tbody>
+        {% endcall %}
+    {% elif view == "detail" %}
+        <section aria-label="Campaign summary" class="flex flex-wrap items-center gap-4 {{ panel_class }}">
+            {{ ui.status_badge(campaign.status|title, status_tones.get(campaign.status, "default")) }}
+            <span>{{ campaign.channel|title }} · {{ campaign.campaign_type|replace("_", " ")|title }}</span>
+            <span>{{ campaign.total_recipients }} recipients</span>
+            {% if campaign.scheduled_at %}<span>Scheduled {{ campaign.scheduled_at|app_datetime("%b %d, %Y %H:%M", "—") }}</span>{% endif %}
+        </section>
+        <nav aria-label="Campaign workspace" class="overflow-x-auto">
+            {{ ui.tabs([
+                {"label":"Overview", "value":"overview", "href":path},
+                {"label":"Recipients", "value":"recipients", "href":path ~ "?section=recipients"},
+                {"label":"Sequence", "value":"steps", "href":path ~ "?section=steps"}
+            ], active=section, color="cyan") }}
+        </nav>
+        {% if section == "overview" %}
+            {% if review %}
+                {{ action_readiness_panel(panel, heading="Send review" if review == "send" else "Schedule review") }}
+                <section class="{{ panel_class }}" aria-label="Recipient impact">
+                    <p>{{ preview.selected }} selected · {{ preview.eligible }} eligible · {{ preview.skipped }} excluded</p>
+                    {% if review == "schedule" %}
+                        <p>Scheduled for {{ scheduled_at|app_datetime("%b %d, %Y %H:%M", "—") }}. Audience membership and eligibility are checked again when the campaign is due.</p>
+                    {% elif preview.additional_pending %}
+                        <p>Up to {{ preview.additional_pending }} additional pending recipients may be processed automatically. Eligibility is checked when messages are queued.</p>
+                    {% endif %}
+                    {% if campaign.campaign_type == "nurture" %}<p>Later sequence steps may run automatically.</p>{% endif %}
+                    <a href="{{ path }}" class="{{ link }}">Back to overview</a>
+                </section>
+            {% else %}
+                <section class="{{ panel_class }}" aria-label="Delivery actions">
+                    <h2 class="font-semibold">Audience and delivery</h2>
+                    <div class="flex flex-wrap gap-4">
+                        {% if access.edit %}
+                        <details><summary class="cursor-pointer {{ link }}">Build audience</summary>
+                            <form method="post" action="{{ path }}/audience" class="mt-2 grid gap-2">
+                                {% include "components/forms/csrf_input.html" %}
+                                <p class="text-sm">Add eligible subscribers to the existing audience. No messages are sent.</p>
+                                <label>Recipient limit <input name="limit" type="number" min="1" max="10000" class="{{ control }}"></label>
+                                <button type="submit" class="{{ control }}">Confirm audience build</button>
+                            </form>
+                        </details>
+                        <details><summary class="cursor-pointer {{ link }}">Review schedule</summary>
+                            <form method="get" action="{{ path }}" class="mt-2 grid gap-2">
+                                <input type="hidden" name="review" value="schedule">
+                                <label>Scheduled time <input name="scheduled_at" type="text" class="{{ control }}" required placeholder="YYYY-MM-DDTHH:MM:SS+01:00"></label>
+                                <p class="text-sm">Enter the date and time with its UTC offset.</p>
+                                <button type="submit" class="{{ control }}">Preview schedule</button>
+                            </form>
+                        </details>
+                        {% endif %}
+                        {% if access.send %}
+                        <form method="get" action="{{ path }}" class="flex flex-wrap items-center gap-2">
+                            <input type="hidden" name="review" value="send">
+                            <label>Batch size <input name="batch_size" type="number" min="1" max="1000" value="100" required class="{{ control }} w-24"></label>
+                            <button type="submit" class="{{ control }}">Preview send</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% for action, enabled, explanation in [
+                        ("pause", access.pause, "Pause scheduled work for this campaign."),
+                        ("cancel", access.cancel, "Cancel future campaign work. Previously queued messages may still be delivered.")
+                    ] %}
+                    {% if enabled %}
+                    <details><summary class="cursor-pointer {{ link }}">{{ action|title }} campaign</summary>
+                        <form method="post" action="{{ path }}/{{ action }}" class="mt-2 space-y-2">
+                            {% include "components/forms/csrf_input.html" %}
+                            <p class="text-sm">{{ explanation }}</p>
+                            <button type="submit" class="{{ control }}">Confirm {{ action }}</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                    {% endfor %}
+                </section>
+                {% if not access.edit %}
+                <section class="{{ panel_class }}" aria-label="Saved message">
+                    <h2 class="font-semibold">Saved message</h2>
+                    {% if campaign.subject %}<p>{{ campaign.subject }}</p>{% endif %}
+                    {% if campaign.whatsapp_template_name %}<p>Template {{ campaign.whatsapp_template_name }} · {{ campaign.whatsapp_template_language }}</p>{% endif %}
+                    {% if campaign.body_text or campaign.body_html %}<pre class="whitespace-pre-wrap break-words text-sm">{{ campaign.body_text or campaign.body_html }}</pre>{% endif %}
+                    {% if access.pause %}<p class="text-sm">Pause the campaign before editing its settings.</p>{% endif %}
+                </section>
+                {% endif %}
+            {% endif %}
+        {% elif section == "recipients" %}
+            <form method="get" action="{{ path }}" class="flex flex-wrap items-end gap-3 {{ surface }}">
+                <input type="hidden" name="section" value="recipients">
+                <label class="grid gap-1 text-sm">Delivery status
+                    <select name="recipient_status" class="{{ control }}">
+                        <option value="">All statuses</option>
+                        {% for item in recipient_statuses %}<option value="{{ item }}" {% if item == recipient_status %}selected{% endif %}>{{ item|title }}</option>{% endfor %}
+                    </select>
+                </label>
+                <button type="submit" class="{{ control }}">Apply filter</button>
+            </form>
+            {% call ui.data_table() %}
+                {{ ui.table_head(["Recipient", "Status", "Last attempt", "Reason"]) }}
+                <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                {% for row in rows %}
+                    {% call ui.table_row("cyan") %}
+                        <td class="{{ cell }} break-all">{{ row.address }}</td>
+                        <td class="{{ cell }}">{{ ui.status_badge(row.status|title, status_tones.get(row.status, "default")) }}</td>
+                        <td class="{{ cell }}">{{ row.last_attempt_at|app_datetime("%b %d, %Y %H:%M", "—") }}</td>
+                        <td class="{{ cell }}">{{ row.failed_reason or "—" }}</td>
+                    {% endcall %}
+                {% else %}
+                    <tr><td colspan="4">{{ empty_state(title="No recipients found", message="Recipients appear here after the audience is built.") }}</td></tr>
+                {% endfor %}
+                </tbody>
+            {% endcall %}
+        {% else %}
+            {% call ui.data_table() %}
+                {{ ui.table_head(["Position", "Message", "Delay", "Status", "Actions"]) }}
+                <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                {% for row in rows %}
+                    {% call ui.table_row("cyan") %}
+                        <td class="{{ cell }}">{{ row.step_index }}</td>
+                        <td class="{{ cell }}">{{ row.name or row.subject or "Campaign message" }}</td>
+                        <td class="{{ cell }}">{{ row.delay_days }}d {{ row.delay_hours }}h</td>
+                        <td class="{{ cell }}">{{ ui.status_badge("Active" if row.is_active else "Inactive", "success" if row.is_active else "default") }}</td>
+                        <td class="{{ cell }}">
+                        {% if access.edit_steps %}
+                            <a class="{{ link }}" href="{{ path }}?section=steps&amp;edit={{ row.id }}#action-form-campaign-step">Edit</a>
+                            <details><summary class="cursor-pointer text-rose-700 dark:text-rose-300">Delete</summary>
+                                <form method="post" action="{{ path }}/steps/{{ row.id }}/delete" class="mt-2">
+                                    {% include "components/forms/csrf_input.html" %}
+                                    <button type="submit" class="{{ control }}">Confirm deletion</button>
+                                </form>
+                            </details>
+                        {% else %}—{% endif %}
+                        </td>
+                    {% endcall %}
+                {% else %}
+                    <tr><td colspan="5">{{ empty_state(title="No sequence steps", message="Add steps to define the sequence." if access.edit_steps else "There are no saved steps for this campaign.") }}</td></tr>
+                {% endfor %}
+                </tbody>
+            {% endcall %}
+        {% endif %}
+    {% endif %}
+
+    {% if pager and (pager.previous or pager.next) %}
+        <nav aria-label="Pagination" class="flex justify-between gap-2">
+            {% if pager.previous %}{{ ui.action_button("Previous", pager.previous, variant="secondary", color="cyan") }}{% endif %}
+            {% if pager.next %}{{ ui.action_button("Next", pager.next, variant="secondary", color="cyan") }}{% endif %}
+        </nav>
+    {% endif %}
+    {% if editor %}{{ action_form(editor) }}{% endif %}
+</div>
+{% endblock %}
