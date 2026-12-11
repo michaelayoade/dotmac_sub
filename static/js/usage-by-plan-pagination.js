@@ -28,20 +28,21 @@ document.addEventListener('DOMContentLoaded', () => {
       retry.type = 'button';
       retry.className = 'ml-2 underline font-medium';
       retry.textContent = 'Retry';
-      retry.addEventListener('click', () => navigate(pendingUrl));
+      retry.addEventListener('click', () => navigate(pendingNavigation.url, pendingNavigation.push));
       feedback.append(retry);
     }
   }
 
-  let pendingUrl = null;
+  let pendingNavigation = null;
   async function navigate(target, push = true) {
     const url = new URL(target, window.location.href);
     url.searchParams.delete('fragment');
-    pendingUrl = url;
+    pendingNavigation = { url, push };
     if (controller) controller.abort();
-    controller = new AbortController();
+    const requestController = new AbortController();
+    controller = requestController;
     const currentRequest = ++requestNumber;
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const timeout = window.setTimeout(() => requestController.abort(), 15000);
     results.setAttribute('aria-busy', 'true');
     setFeedback('Loading plans...');
     const fetchUrl = new URL(url);
@@ -50,7 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch(fetchUrl, {
         credentials: 'same-origin',
         headers: { 'Accept': 'text/html' },
-        signal: controller.signal,
+        signal: requestController.signal,
       });
       if (!response.ok) throw new Error('Request failed');
       const documentResult = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -95,6 +96,7 @@ document.addEventListener('DOMContentLoaded', () => {
     timer = window.setTimeout(() => form.requestSubmit(), 350);
   });
   window.addEventListener('popstate', () => {
+    window.clearTimeout(timer);
     search.value = new URL(window.location.href).searchParams.get('search') || '';
     navigate(window.location.href, false);
   });

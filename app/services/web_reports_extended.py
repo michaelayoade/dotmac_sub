@@ -799,20 +799,11 @@ def build_extended_report_export(
         rows = zip(data["chart_labels"], data["chart_data"], strict=True)
     elif kind is ExtendedReportExportKind.usage_by_plan:
         headers = ("plan", "price", "subscribers")
-        export_rows: list[Sequence[object]] = []
-        page = 1
-        while True:
-            result = get_usage_by_plan_data(
-                db,
-                query=billing_reporting.UsageByPlanQuery(
-                    page=page, search=query.search
-                ),
-            )
-            export_rows.extend((row.name, "", row.count) for row in result.rows)
-            if not result.has_next:
-                break
-            page += 1
-        rows = export_rows
+        result = get_usage_by_plan_data(
+            db,
+            query=billing_reporting.UsageByPlanQuery(page=None, search=query.search),
+        )
+        rows = ((row.name, "", row.count) for row in result.rows)
     elif kind is ExtendedReportExportKind.upcoming_charges:
         charge_rows: list[Sequence[object]] = []
         page = 1

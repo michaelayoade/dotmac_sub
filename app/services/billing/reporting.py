@@ -2376,12 +2376,12 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
 
 @dataclass(frozen=True, slots=True)
 class UsageByPlanQuery:
-    page: int = 1
+    page: int | None = 1
     per_page: int = 20
     search: str = ""
 
     def __post_init__(self) -> None:
-        if self.page < 1 or self.per_page != 20:
+        if (self.page is not None and self.page < 1) or self.per_page != 20:
             raise ValueError("Usage by Plan requires a positive page and 20 rows")
 
 
@@ -2414,9 +2414,7 @@ def get_subscription_count_by_offer(
     from app.models.catalog import CatalogOffer
 
     search = query.search.strip()
-    filters = (CatalogOffer.name.ilike(f"%{search}%"),) if search else ()
-    total = int(db.scalar(select(func.count(CatalogOffer.id)).where(*filters)) or 0)
-    page = min(query.page, max(1, (total + query.per_page - 1) // query.per_page))
+    filters = (CatalogOffer.name.icontains(search, autoescape=True),) if search else ()
     stmt = (
         select(
             CatalogOffer.name,
@@ -2428,13 +2426,17 @@ def get_subscription_count_by_offer(
         .order_by(
             func.count(Subscription.id).desc(), CatalogOffer.name, CatalogOffer.id
         )
-        .offset((page - 1) * query.per_page)
-        .limit(query.per_page)
     )
+    page = 1
+    total = None
+    if query.page is not None:
+        total = int(db.scalar(select(func.count(CatalogOffer.id)).where(*filters)) or 0)
+        page = min(query.page, max(1, (total + query.per_page - 1) // query.per_page))
+        stmt = stmt.offset((page - 1) * query.per_page).limit(query.per_page)
     rows = db.execute(stmt).all()
     return UsageByPlanPage(
         rows=tuple(UsageByPlanRow(name=r[0], count=r[1]) for r in rows),
         page=page,
         per_page=query.per_page,
-        total=total,
+        total=total if total is not None else len(rows),
     )
