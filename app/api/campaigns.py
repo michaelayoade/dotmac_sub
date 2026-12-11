@@ -152,6 +152,7 @@ def update_campaign(
     payload: CampaignUpdate,
     db: Session = Depends(get_db),
     confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
     try:
         campaign = comms_campaigns.update_campaign_committed(
@@ -159,6 +160,8 @@ def update_campaign(
             campaign_id=campaign_id,
             payload=payload,
             confirmation_token=confirmation_token,
+            require_review=True,
+            audit_actor=actor,
         )
     except DomainError as exc:
         raise HTTPException(status_code=409, detail=exc.message) from exc
@@ -183,6 +186,7 @@ def send_campaign_batch(
     batch_size: int = Query(default=100, ge=1, le=1000),
     db: Session = Depends(get_db),
     confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
     try:
         result = comms_campaigns.send_campaign_batch_committed(
@@ -190,6 +194,8 @@ def send_campaign_batch(
             campaign_id=campaign_id,
             batch_size=batch_size,
             confirmation_token=confirmation_token,
+            require_review=True,
+            audit_actor=actor,
         )
     except DomainError as exc:
         raise HTTPException(status_code=409, detail=exc.message) from exc
