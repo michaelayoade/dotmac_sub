@@ -1393,6 +1393,7 @@ def test_create_subscription_with_audit_uses_requested_free_ipv4(
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     pool, pool_error = web_network_ip_service.create_ip_pool(
         db_session,
@@ -1420,6 +1421,7 @@ def test_create_subscription_with_audit_uses_requested_free_ipv4(
     payload = {
         "account_id": subscriber.id,
         "offer_id": catalog_offer.id,
+        "provisioning_nas_device_id": create_form_nas.id,
     }
     form = FormData(
         [
@@ -1453,6 +1455,7 @@ def test_pending_subscription_create_does_not_mutate_live_service_credential(
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     live_profile = RadiusProfile(name="Live profile", is_active=True)
     db_session.add(live_profile)
@@ -1479,6 +1482,7 @@ def test_pending_subscription_create_does_not_mutate_live_service_credential(
         {
             "account_id": subscriber.id,
             "offer_id": catalog_offer.id,
+            "provisioning_nas_device_id": create_form_nas.id,
             "status": SubscriptionStatus.pending,
         },
         FormData([]),
@@ -1860,11 +1864,13 @@ def test_create_subscription_with_audit_persists_additional_routes(
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     _public_ip_addon(db_session, name="/29 IP", ip_prefix_length=29)
     payload = {
         "account_id": subscriber.id,
         "offer_id": catalog_offer.id,
+        "provisioning_nas_device_id": create_form_nas.id,
     }
     form = FormData(
         [
@@ -1905,11 +1911,13 @@ def test_create_subscription_with_audit_persists_public_ip_addon(
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     add_on = _public_ip_addon(db_session)
     payload = {
         "account_id": subscriber.id,
         "offer_id": catalog_offer.id,
+        "provisioning_nas_device_id": create_form_nas.id,
     }
     form = FormData(
         [
@@ -3443,6 +3451,7 @@ def test_create_subscription_with_audit_reconciles_active_subscription_after_cre
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     subscriber.subscriber_number = "SUB-000002"
     db_session.add(subscriber)
@@ -3450,6 +3459,7 @@ def test_create_subscription_with_audit_reconciles_active_subscription_after_cre
     payload = {
         "account_id": subscriber.id,
         "offer_id": catalog_offer.id,
+        "provisioning_nas_device_id": create_form_nas.id,
         "status": "active",
     }
     form = FormData(
@@ -3477,6 +3487,7 @@ def test_create_subscription_with_audit_prefers_generated_pppoe_credential_when_
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
 ):
     subscriber.subscriber_number = "SUB-000001"
     db_session.add(subscriber)
@@ -3511,6 +3522,7 @@ def test_create_subscription_with_audit_prefers_generated_pppoe_credential_when_
     payload = {
         "account_id": subscriber.id,
         "offer_id": catalog_offer.id,
+        "provisioning_nas_device_id": create_form_nas.id,
         "status": "active",
     }
     form = FormData([])
