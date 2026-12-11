@@ -74,6 +74,10 @@ from app.services.auth_dependencies import (
 )
 from app.services.catalog import offer_access_requirement
 from app.services.catalog.offer_access_requirement import OfferAccessRequirementError
+from app.services.catalog.subscriptions import (
+    SubscriptionNasRequirement,
+    SubscriptionRouterRequiredError,
+)
 
 router = APIRouter(
     dependencies=[
@@ -832,7 +836,14 @@ def delete_offer(
     tags=["subscriptions"],
 )
 def create_subscription(payload: SubscriptionCreate, db: Session = Depends(get_db)):
-    return catalog_service.subscriptions.create(db, payload)
+    try:
+        return catalog_service.subscriptions.create(
+            db=db,
+            payload=payload,
+            nas_requirement=SubscriptionNasRequirement.required,
+        )
+    except SubscriptionRouterRequiredError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
 
 
 @router.get(

@@ -92,6 +92,7 @@ from app.services.billing_tax_resolution import (
     resolve_catalog_price_tax,
     resolve_subscription_tax,
 )
+from app.services.catalog.subscriptions import SubscriptionNasRequirement
 from app.services.credential_crypto import (
     decrypt_credential,
     is_secret_reference_value,
@@ -3582,7 +3583,9 @@ def apply_create_quick_options(
 def create_subscription(db: Session, payload_data: dict[str, object]) -> Subscription:
     """Create subscription."""
     return catalog_service.subscriptions.create(
-        db=db, payload=SubscriptionCreate.model_validate(payload_data)
+        db=db,
+        payload=SubscriptionCreate.model_validate(payload_data),
+        nas_requirement=SubscriptionNasRequirement.required,
     )
 
 
