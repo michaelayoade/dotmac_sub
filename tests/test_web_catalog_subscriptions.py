@@ -89,6 +89,18 @@ def _credential_editor_by_default(monkeypatch):
     )
 
 
+@pytest.fixture
+def create_form_nas(db_session) -> NasDevice:
+    nas = NasDevice(
+        name="Subscription form router",
+        nas_ip="172.16.0.10",
+        shared_secret="plain:secret",
+    )
+    db_session.add(nas)
+    db_session.flush()
+    return nas
+
+
 def _public_ip_addon(
     db_session,
     *,
@@ -810,7 +822,7 @@ def test_first_subscription_invoice_honors_exempt_catalog_price(
     assert invoice.total == Decimal("10000.00")
 
 
-def test_subscription_create_activates_through_canonical_lifecycle(
+def test_subscription_create_rejects_missing_router(
     db_session,
     subscriber,
     catalog_offer,
@@ -821,6 +833,35 @@ def test_subscription_create_activates_through_canonical_lifecycle(
             {
                 "account_id": str(subscriber.id),
                 "offer_id": str(catalog_offer.id),
+            }
+        ),
+        request=None,
+        actor_id="operator-1",
+    )
+
+    assert result["form_context"]["error"] == "Router (All Devices) is required."
+    assert (
+        db_session.query(Subscription)
+        .filter(Subscription.subscriber_id == subscriber.id)
+        .filter(Subscription.offer_id == catalog_offer.id)
+        .count()
+        == 0
+    )
+
+
+def test_subscription_create_activates_through_canonical_lifecycle(
+    db_session,
+    subscriber,
+    catalog_offer,
+    create_form_nas,
+):
+    result = web_catalog_subscription_workflows_service.handle_subscription_create_form(
+        db_session,
+        form=FormData(
+            {
+                "account_id": str(subscriber.id),
+                "offer_id": str(catalog_offer.id),
+                "provisioning_nas_device_id": str(create_form_nas.id),
                 "status": "active",
                 "start_at": "2025-01-01T00:00",
                 "ipv4_method": "dynamic",
@@ -857,6 +898,7 @@ def test_subscription_create_keeps_pending_and_redirects_to_record_on_activation
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
     monkeypatch,
 ):
     captured = {}
@@ -884,6 +926,7 @@ def test_subscription_create_keeps_pending_and_redirects_to_record_on_activation
             {
                 "account_id": str(subscriber.id),
                 "offer_id": str(catalog_offer.id),
+                "provisioning_nas_device_id": str(create_form_nas.id),
                 "status": "active",
                 "ipv4_method": "dynamic",
             }
@@ -922,6 +965,7 @@ def test_subscription_create_applies_selected_lifecycle_state(
     db_session,
     subscriber,
     catalog_offer,
+    create_form_nas,
     selected_status,
     expected_status,
 ):
@@ -931,6 +975,7 @@ def test_subscription_create_applies_selected_lifecycle_state(
             {
                 "account_id": str(subscriber.id),
                 "offer_id": str(catalog_offer.id),
+                "provisioning_nas_device_id": str(create_form_nas.id),
                 "status": selected_status,
                 "ipv4_method": "dynamic",
             }

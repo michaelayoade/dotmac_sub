@@ -1196,7 +1196,13 @@ def handle_subscription_create_form(
 ) -> dict[str, object]:
     """Validate and create a subscription from the admin form."""
     subscription = core.parse_subscription_form(form)
-    error = core.resolve_account_id(db, subscription)
+    error = (
+        "Router (All Devices) is required."
+        if not subscription["provisioning_nas_device_id"]
+        else None
+    )
+    if not error:
+        error = core.resolve_account_id(db, subscription)
     if not error:
         error = core.validate_subscription_form(subscription, for_create=True)
     if not error:

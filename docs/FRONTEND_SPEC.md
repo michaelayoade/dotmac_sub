@@ -1624,6 +1624,12 @@ eligibility or fingerprints.
 
 #### Subscription Form
 
+When creating a subscription, Router (All Devices) is required. The staff member
+must select a router from the search results; typed text alone is not a selection.
+The create handler rejects a missing router before creating the subscription.
+Existing subscriptions display their assigned router without making the edit
+form require a new selection.
+
 ```python
 {
     "subscription": dict,                       # form data
