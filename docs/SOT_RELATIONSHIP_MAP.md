@@ -6161,7 +6161,11 @@ Service intent:
     prefixes represented by active IP-address offers and the active subscriber
     subscriptions that grant each prefix. ONT configuration consumes this
     owner instead of a copied dropdown list.
-2. `service_intent.catalog_validation`: owns catalog consistency checks.
+2. `service_intent.catalog_validation`: owns catalog consistency checks. Admin
+   and API subscription creation require a router after any existing customer
+   POP default has been considered. The catalog subscription creation service
+   rejects an external request that still has no router before it saves a
+   subscription. Legacy internal creation paths retain optional router intake.
 3. `service_intent.catalog_billing_governance`: owns billing-critical catalog
    mutation safety, audit, and operator alerts. Live pricing, cadence, and VAT
    basis are versioned rather than edited in place, and routes require

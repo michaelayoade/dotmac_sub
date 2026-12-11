@@ -1626,7 +1626,10 @@ eligibility or fingerprints.
 
 When creating a subscription, Router (All Devices) is required. The staff member
 must select a router from the search results; typed text alone is not a selection.
-The create handler rejects a missing router before creating the subscription.
+The create handler and the subscription creation service reject a missing
+router before creating the subscription. The public subscription API uses the
+same owner check, including when no router can be selected from the customer's
+POP.
 Existing subscriptions display their assigned router without making the edit
 form require a new selection.
 
