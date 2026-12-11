@@ -847,14 +847,20 @@ class TestAdminPagesRender:
             "submitted_to=2026-12-09"
         ) in text
 
-    def test_list_rejects_reversed_date_range(self, db_session, proof_env) -> None:
+    @pytest.mark.parametrize(
+        ("submitted_from", "submitted_to"),
+        [(date(2026, 12, 10), date(2026, 12, 9)), (date.min, None)],
+    )
+    def test_list_rejects_invalid_date_range(
+        self, db_session, proof_env, submitted_from: date, submitted_to: date | None
+    ) -> None:
         from app.web.admin.billing_payment_proofs import payment_proofs_list
 
         with pytest.raises(HTTPException) as exc:
             payment_proofs_list(
                 request=self._request("/admin/billing/payment-proofs"),
-                submitted_from=date(2026, 12, 10),
-                submitted_to=date(2026, 12, 9),
+                submitted_from=submitted_from,
+                submitted_to=submitted_to,
                 page=1,
                 per_page=25,
                 db=db_session,

@@ -53,13 +53,6 @@ REJECT_ACTION_KEY = "payment_proof.reject"
 CORRECT_DUPLICATE_ACTION_KEY = "payment_proof.correct_duplicate"
 
 
-def parse_list_status(value: str | None) -> PaymentProofStatus | None:
-    try:
-        return PaymentProofStatus(value) if value else None
-    except ValueError:
-        return None
-
-
 @dataclass(frozen=True)
 class PaymentProofListQuery:
     status: PaymentProofStatus | None = None
@@ -73,11 +66,14 @@ class PaymentProofListQuery:
         if self.page < 1 or not 10 <= self.per_page <= 100:
             raise ValueError("Invalid payment proof page size or number")
         if (
-            self.submitted_from is not None
+            self.submitted_from == date.min
+            or self.submitted_from is not None
             and self.submitted_to is not None
             and self.submitted_from > self.submitted_to
         ):
-            raise ValueError("Submitted from must be on or before submitted to")
+            raise ValueError(
+                "Submitted dates must be ordered and start after 0001-01-01"
+            )
 
 
 @dataclass(frozen=True)
@@ -475,26 +471,25 @@ def list_data(
     proofs_query = db.query(PaymentProof)
     if query.status is not None:
         proofs_query = proofs_query.filter(PaymentProof.status == query.status)
-    if query.subscriber_search:
-        term = query.subscriber_search.strip()
-        if term:
-            # Escape LIKE wildcards so a customer search remains literal.
-            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = f"%{escaped}%"
-            proofs_query = proofs_query.filter(
-                PaymentProof.account.has(
-                    or_(
-                        Subscriber.first_name.ilike(pattern, escape="\\"),
-                        Subscriber.last_name.ilike(pattern, escape="\\"),
-                        (Subscriber.first_name + " " + Subscriber.last_name).ilike(
-                            pattern, escape="\\"
-                        ),
-                        Subscriber.email.ilike(pattern, escape="\\"),
-                        Subscriber.account_number.ilike(pattern, escape="\\"),
-                        Subscriber.subscriber_number.ilike(pattern, escape="\\"),
+    if term := (query.subscriber_search or "").strip():
+        identity_fields = (
+            Subscriber.first_name,
+            Subscriber.last_name,
+            Subscriber.first_name + " " + Subscriber.last_name,
+            Subscriber.email,
+            Subscriber.account_number,
+            Subscriber.subscriber_number,
+        )
+        proofs_query = proofs_query.filter(
+            PaymentProof.account.has(
+                or_(
+                    *(
+                        field.icontains(term, autoescape=True)
+                        for field in identity_fields
                     )
                 )
             )
+        )
     if query.submitted_from is not None:
         lower = datetime.combine(
             query.submitted_from, time.min, tzinfo=APP_TIMEZONE
