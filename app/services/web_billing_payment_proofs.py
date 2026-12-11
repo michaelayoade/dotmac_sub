@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import selectinload
 
 from app.models.payment_proof import PaymentProof, PaymentProofStatus
@@ -32,6 +32,9 @@ from app.services.action_readiness import (
     ReadinessState,
 )
 from app.services.domain_errors import DomainError
+from app.services.list_query import (
+    PageMeta,
+)
 from app.services.owner_commands import CommandContext
 from app.services.payment_proofs import PaymentProofReviewEligibility
 from app.services.web_action_readiness import ReadinessPanel, readiness_panel
@@ -79,25 +82,13 @@ class PaymentProofListQuery:
 @dataclass(frozen=True)
 class PaymentProofListData:
     proofs: tuple[PaymentProof, ...]
-    filters: PaymentProofListQuery
+    meta: PageMeta
     submitted_count: int
-    total: int
-    total_pages: int
+    verified_count: int
 
-    def template_context(self) -> dict[str, object]:
-        return {
-            "proofs": self.proofs,
-            "statuses": tuple(status.value for status in PaymentProofStatus),
-            "status_filter": self.filters.status.value if self.filters.status else None,
-            "subscriber_search": self.filters.subscriber_search or "",
-            "submitted_from": self.filters.submitted_from,
-            "submitted_to": self.filters.submitted_to,
-            "submitted_count": self.submitted_count,
-            "page": self.filters.page,
-            "per_page": self.filters.per_page,
-            "total": self.total,
-            "total_pages": self.total_pages,
-        }
+    @property
+    def total(self) -> int:
+        return self.meta.total_items
 
 
 @dataclass(frozen=True)
@@ -500,27 +491,26 @@ def list_data(
             query.submitted_to, time.max, tzinfo=APP_TIMEZONE
         ).astimezone(UTC)
         proofs_query = proofs_query.filter(PaymentProof.created_at <= upper)
-    total = proofs_query.count()
+    counts = dict(
+        proofs_query.with_entities(PaymentProof.status, func.count(PaymentProof.id))
+        .group_by(PaymentProof.status)
+        .all()
+    )
+    meta = PageMeta.from_page(
+        page=query.page, per_page=query.per_page, total_items=sum(counts.values())
+    )
     proofs = (
         proofs_query.options(selectinload(PaymentProof.account))
         .order_by(PaymentProof.created_at.desc(), PaymentProof.id.desc())
-        .offset((query.page - 1) * query.per_page)
-        .limit(query.per_page)
+        .offset((meta.page - 1) * meta.per_page)
+        .limit(meta.per_page)
         .all()
     )
-    submitted_count = (
-        db.query(PaymentProof)
-        .filter(PaymentProof.status == PaymentProofStatus.submitted)
-        .count()
-    )
-    total_pages = (total + query.per_page - 1) // query.per_page if total else 1
-
     return PaymentProofListData(
         proofs=tuple(proofs),
-        filters=query,
-        submitted_count=submitted_count,
-        total=total,
-        total_pages=total_pages,
+        meta=meta,
+        submitted_count=counts.get(PaymentProofStatus.submitted, 0),
+        verified_count=counts.get(PaymentProofStatus.verified, 0),
     )
 
 

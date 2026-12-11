@@ -16,7 +16,11 @@ from jinja2 import (
 )
 
 from app.services.list_query import PageMeta
-from app.services.status_presentation import account_status_presentation
+from app.services.network.radius_sessions import SubscriptionSessionState
+from app.services.status_presentation import (
+    account_status_presentation,
+    customer_connectivity_status_presentation,
+)
 from app.services.web_customer_lists import build_customer_list_query
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -145,19 +149,11 @@ def test_customer_table_consumes_contract_urls_and_accessibility_state():
     assert "max-w-[188px]" in template
     assert 'aria-label="{{ customer.name }}"' in template
     assert 'aria-label="Select {{ customer.name }}"' in template
-    assert (
-        'class="flex items-center justify-end gap-1" data-customer-row-actions'
-        in template
-    )
+    assert "data-customer-row-actions" not in template
+    assert 'title="View details"' not in template
+    assert 'title="Edit"' not in template
+    assert 'title="More actions"' not in template
     assert "opacity-0 transition-opacity group-hover:opacity-100" not in template
-    assert (
-        "{% if can_activate_subscriptions and "
-        "customer.suspended_subscription_count %}" in template
-    )
-    assert (
-        "{% if can_suspend_subscriptions and customer.active_subscription_count %}"
-        in template
-    )
 
 
 def test_customer_status_surfaces_consume_semantic_presentation_owner():
@@ -365,7 +361,7 @@ def test_customer_bulk_actions_use_server_contract_and_explicit_selection_scope(
     assert "customers in the current filtered result" not in page
     assert "customer_bulk_action_contract.selection_enabled" in table
     assert "can_send_customer_messages" in route
-    assert "can_send_customer_messages" in table
+    assert "can_send_customer_messages" not in table
     assert ":disabled=\"selectionMode === 'filtered'\"" in table
 
 
@@ -535,3 +531,42 @@ def test_semantic_status_macro_renders_owner_label_tone_and_icon():
     assert "status-tone-warning" in html
     assert "M12 9v2" in html
     assert 'aria-label="Suspended status: warning"' in html
+
+
+def test_customer_connectivity_indicators_have_accessible_icons_without_time():
+    templates = Jinja2Templates(directory=str(PROJECT_ROOT / "templates"))
+    template = templates.env.from_string(
+        """
+        {% from "admin/customers/_connectivity_indicator.html" import customer_connectivity_indicator %}
+        {{ customer_connectivity_indicator(presentation, "customer-connectivity-example") }}
+        """
+    )
+    expected = {
+        SubscriptionSessionState.connected: ("Online", "positive"),
+        SubscriptionSessionState.stale: ("Away", "warning"),
+        SubscriptionSessionState.offline: ("Offline", "negative"),
+        SubscriptionSessionState.inactive: ("No active service", "neutral"),
+    }
+    for state, (label, tone) in expected.items():
+        html = template.render(
+            presentation=customer_connectivity_status_presentation(state)
+        )
+        assert label in html
+        assert f"status-tone-{tone}" in html
+        assert f'aria-label="Connectivity: {label}"' in html
+        assert 'aria-describedby="customer-connectivity-example"' in html
+        assert 'role="tooltip"' in html
+        assert "<svg" in html
+        assert "last seen" not in html.lower()
+
+    table = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
+        encoding="utf-8"
+    )
+    page = (PROJECT_ROOT / "templates/admin/customers/index.html").read_text(
+        encoding="utf-8"
+    )
+    assert ">Connectivity Status</th>" not in table
+    assert "Billing Status" in table
+    assert "customer_connectivity_indicator(customer.connectivity.presentation" in table
+    assert "Billing Status" in page
+    assert "customer.connectivity.observed_at" not in table

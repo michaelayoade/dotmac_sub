@@ -33,7 +33,8 @@ env:
 jobs:
   playwright:
     name: Playwright E2E
-    runs-on: ubuntu-latest
+    # Keep browser dependencies compatible with the pinned Playwright 1.46.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read

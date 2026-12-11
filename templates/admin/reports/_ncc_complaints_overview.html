@@ -1,0 +1,115 @@
+{% set filter_base = '/admin/reports/ncc-complaints' %}
+{% set active_cohort = list_query.filter_value('cohort') %}
+{% set change = overview.opened_change_percent %}
+{% macro opening_change() -%}
+  {% if change is not none %}
+  <span class="font-semibold {{ 'text-rose-700 dark:text-rose-300' if change > 0 else 'text-slate-700 dark:text-slate-200' }}">
+    {% if change > 0 %}↑ {{ change }}% up{% elif change < 0 %}↓ {{ change|abs }}% down{% else %}0% change{% endif %}
+  </span>
+  {% elif overview.prior_opened == 0 and overview.opened %}<span class="font-semibold">From 0</span>
+  {% endif %}
+{%- endmacro %}
+{% macro category_row(item, max_count) %}
+{% set selected = active_cohort == 'category' and (list_query.filter_value('category') or '') == item.name %}
+<a href="{{ list_query.url(filter_base, filters={'cohort': none if selected else 'category', 'category': none if selected else item.name}) }}"
+   class="flex items-start justify-between gap-2 rounded border-b border-slate-100 px-1 py-1 text-xs hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-600 dark:border-slate-700 dark:hover:bg-slate-700 {{ 'bg-amber-50 font-semibold dark:bg-slate-700' if selected }}"
+   {% if selected %}aria-current="true"{% endif %}>
+  <span class="min-w-0 flex-1 break-words">
+    {{ item.label }}
+    <span aria-hidden="true" class="mt-0.5 block h-1 overflow-hidden rounded bg-slate-100 dark:bg-slate-900">
+      <span class="block h-full rounded bg-amber-600 dark:bg-amber-400" style="width: {{ (100 * item.count / max_count)|round|int }}%"></span>
+    </span>
+  </span>
+  <span class="w-7 shrink-0 text-right font-semibold tabular-nums">{{ item.count }}</span>
+  {% if item.delta is not none %}
+  <span class="w-7 shrink-0 text-right tabular-nums text-slate-600 dark:text-slate-300" aria-label="{{ '%+d'|format(item.delta) }} versus prior week">{{ '%+d'|format(item.delta) }}</span>
+  {% endif %}
+</a>
+{% endmacro %}
+<section aria-labelledby="ncc-overview-title">
+  <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <h2 id="ncc-overview-title" class="text-sm font-semibold">Weekly overview</h2>
+    <p class="text-xs text-slate-600 dark:text-slate-300">
+      {{ date_from }} to {{ date_to }}{% if overview.days %} · vs {{ overview.days[0].prior_day }} to {{ overview.days[-1].prior_day }}{% endif %} · Lagos time
+    </p>
+  </div>
+  <div class="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+    {% for key, label, count in [
+      ('opened', 'Complaints opened', overview.opened),
+      ('pending', 'Pending resolution', overview.pending),
+      ('breached', 'Breached SLA', overview.breached if overview.measured else none),
+      ('filing', 'Needs filing review', overview.filing_review)
+    ] %}
+    {% set selected = active_cohort == key %}
+    {% set card_style = 'relative flex min-w-0 flex-col gap-1 rounded-lg border p-3 text-left focus-visible:outline-2 focus-visible:outline-amber-600 ' ~ ('border-amber-600 bg-amber-50 dark:border-amber-400 dark:bg-slate-700' if selected else 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800') %}
+    {% if count is not none %}
+    <a href="{{ list_query.url(filter_base, filters={'cohort': none if selected else key, 'category': none}) }}"
+       class="{{ card_style }} hover:border-amber-600 hover:bg-amber-50 dark:hover:bg-slate-700" {% if selected %}aria-current="true"{% endif %}>
+      <span aria-hidden="true" class="absolute right-3 top-2 text-base text-amber-700 dark:text-amber-300">↘</span>
+    {% else %}
+    <div class="{{ card_style }}">
+    {% endif %}
+      <span class="pr-4 text-sm font-semibold">{{ label }}</span>
+      <strong class="text-2xl leading-none tabular-nums">{{ count if count is not none else '—' }}</strong>
+      <span class="text-xs text-slate-600 dark:text-slate-300">
+        {% if key == 'opened' %}
+          {% if overview.days %}{{ opening_change() }}{% if change is not none or overview.opened %} · {% endif %}{{ overview.prior_opened }} prior week
+          {% else %}Opened in selected dates{% endif %}
+        {% elif key == 'pending' %}Still unresolved today
+        {% elif key == 'breached' %}{{ 'Resolved late · %s measured'|format(overview.measured) if overview.measured else 'No resolved SLA results' }}
+        {% elif count is none %}Filing status unavailable
+        {% else %}Tickets with blocking errors{% endif %}
+      </span>
+    {% if count is not none %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="mt-2.5 grid gap-2.5 lg:grid-cols-5">
+    <section class="min-w-0 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800 lg:col-span-3" aria-labelledby="ncc-openings-title">
+      <div class="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        <h3 id="ncc-openings-title" class="text-sm font-semibold">Daily complaint openings</h3>
+        <span class="text-xs">{{ opening_change() }}</span>
+      </div>
+      {% if overview.days %}
+      <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">{{ overview.opened }} selected week · {{ overview.prior_opened }} prior week</p>
+      <canvas class="mt-1 block h-28 w-full" data-ncc-openings-chart aria-hidden="true"></canvas>
+      <div class="flex flex-wrap items-start gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+        <span><span aria-hidden="true" class="mr-1 inline-block w-3 border-t-2 border-amber-600 align-middle dark:border-amber-400"></span>Selected week</span>
+        <span><span aria-hidden="true" class="mr-1 inline-block w-3 border-t-2 border-dashed border-slate-500 align-middle"></span>Prior week</span>
+        <details class="ml-auto">
+          <summary class="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-amber-600">Daily counts</summary>
+          <table class="mt-1 text-left tabular-nums" data-ncc-opening-counts>
+            <thead><tr><th scope="col" class="pr-2">Day</th><th scope="col" class="pr-2">Selected</th><th scope="col">Prior</th></tr></thead>
+            <tbody>
+            {% for day in overview.days %}
+              <tr><th scope="row" class="pr-2 font-normal" data-day="{{ day.day.strftime('%a') }}">{{ day.day.strftime('%a %d %b') }}</th><td class="pr-2">{{ day.count }}</td><td>{{ day.prior_count }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </details>
+      </div>
+      {% else %}
+      <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">Select a completed Monday–Sunday week to compare daily openings.</p>
+      {% endif %}
+    </section>
+
+    <section class="min-w-0 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800 lg:col-span-2" aria-labelledby="ncc-categories-title">
+      <h3 id="ncc-categories-title" class="text-sm font-semibold">Complaint categories</h3>
+      {% if overview.categories %}
+      {% set max_count = [1, overview.categories[0].count]|max %}
+      <p class="my-1 text-xs text-slate-600 dark:text-slate-300">
+        Tickets opened{% if overview.categories[0].delta is not none %} · Change from prior week{% elif overview.days %} · Prior categories use a different filing mapping{% endif %}
+      </p>
+      {% for item in overview.categories[:4] %}{{ category_row(item, max_count) }}{% endfor %}
+      {% if overview.categories|length > 4 %}
+      <details class="mt-1 text-xs">
+        <summary class="cursor-pointer rounded text-amber-700 focus-visible:outline-2 focus-visible:outline-amber-600 dark:text-amber-300">More categories</summary>
+        {% for item in overview.categories[4:] %}{{ category_row(item, max_count) }}{% endfor %}
+      </details>
+      {% endif %}
+      {% else %}
+      <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">{{ 'Filing categories are unavailable for these dates.' if ncc_filing_error else 'No complaints in the selected dates.' }}</p>
+      {% endif %}
+    </section>
+  </div>
+</section>

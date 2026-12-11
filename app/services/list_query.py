@@ -292,14 +292,27 @@ class PageMeta:
         *,
         total_is_exact: bool = True,
     ) -> PageMeta:
+        return cls.from_page(
+            page=query.page,
+            per_page=query.per_page,
+            total_items=total_items,
+            total_is_exact=total_is_exact,
+        )
+
+    @classmethod
+    def from_page(
+        cls, *, page: int, per_page: int, total_items: int, total_is_exact: bool = True
+    ) -> PageMeta:
+        if page < 1 or per_page < 1:
+            raise ValueError("Page and page size must be positive")
         safe_total = max(0, int(total_items))
-        total_pages = max(1, (safe_total + query.per_page - 1) // query.per_page)
-        page = min(query.page, total_pages)
-        start_item = (page - 1) * query.per_page + 1 if safe_total else 0
-        end_item = min(page * query.per_page, safe_total) if safe_total else 0
+        total_pages = max(1, (safe_total + per_page - 1) // per_page)
+        page = min(page, total_pages)
+        start_item = (page - 1) * per_page + 1 if safe_total else 0
+        end_item = min(page * per_page, safe_total) if safe_total else 0
         return cls(
             page=page,
-            per_page=query.per_page,
+            per_page=per_page,
             total_items=safe_total,
             total_pages=total_pages,
             start_item=start_item,

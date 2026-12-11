@@ -28,8 +28,9 @@ reporting-week CSV, stores its bytes and SHA-256 digest, and queues a required
 CSV attachment in one owner transaction.
 For a first occurrence, the unique `(schedule_key, scheduled_local_date)`
 constraint arbitrates concurrent attempts and prevents duplicate Tuesday runs.
-The report window is anchored to the configured Tuesday time, not the poll's
-arrival time, so a delayed poll or retry rebuilds the same bounded window.
+The report window is anchored to the configured occurrence instant and uses the
+completed Monday–Sunday week in Africa/Lagos. The schedule timezone controls when
+an occurrence is due. A delayed poll or retry rebuilds the same reporting window.
 
 ## Configuration and provenance
 
@@ -46,6 +47,16 @@ The on-screen complaints table uses the canonical typed list contract and shows
 screen: CSV exports and weekly delivery continue to use the complete
 bounded report snapshot.
 
+Choose columns stays open while operators select checkboxes, Show all, or Reset
+to default. Clicking or tapping outside the chooser closes it without consuming
+the outside action. Escape closes it and returns focus to Choose columns.
+Document-level dismissal handlers are registered once and also cover HTMX view
+replacement. Column preferences remain local to the operator's browser.
+Complaint Details opens a centered native modal on desktop and mobile, with
+explicit automatic margins to override the stylesheet reset and a scrollable
+body for long filing details. Both views consume the existing typed
+`NccComplaintsTableView` projection.
+
 The filing artifact is the single provider CSV required for Box upload, named
 `<ISO_WEEK>_<ISO_YEAR>_COMPLAINTS_DOTMAC.csv` such as
 `36_2026_COMPLAINTS_DOTMAC.csv`. It uses the NCC validated template's Data
@@ -55,8 +66,8 @@ template-header projection, as do on-demand export and weekly email attachment
 generation.
 
 The complaints resolver requires a native subscriber, customer-account, or
-customer-person link. It excludes customerless infrastructure tickets, tickets
-with explicit infrastructure selections, and tickets carrying a source approved
+customer-person link. It excludes ticket types marked Infrastructure in Ticket
+Settings, tickets with explicit infrastructure selections, and tickets carrying a source approved
 by the support owner as internal operational work. Missing filing data on a
 customer-linked complaint remains visible and fails workbook validation.
 Nigerian customer phones in local,
@@ -68,6 +79,14 @@ Configuration writes use a typed owner command, emit an event, and stage an
 audit record. The CRM migration utility is dry-run by default and accepts an
 operator-exported JSON document; it does not establish a new runtime CRM
 dependency.
+
+## Versioned filing
+
+The [NCC filing profile](NCC_FILING_PROFILES.md) takes precedence for a week covered
+by a published version. The page, manual filing CSV and weekly artifact use the
+same profile and row validator. Archived queued artifacts keep their original
+bytes, digest and profile reference. Weeks before the first effective date retain
+their historical projection.
 
 ## Failure, retry and repair
 

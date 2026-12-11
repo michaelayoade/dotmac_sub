@@ -1,6 +1,6 @@
 """Admin billing bank-transfer payment-proof routes."""
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -17,10 +17,25 @@ from app.services.action_forms import ActionFormSubmission
 from app.services.auth_dependencies import has_permission, require_permission
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
+from app.services.list_query import ListDefinition, ListFieldDefinition
 from app.services.owner_commands import CommandContext
 
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/billing", tags=["web-admin-billing"])
+
+
+PAYMENT_PROOF_LIST = ListDefinition(
+    key="payment_proofs",
+    fields=(
+        ListFieldDefinition("created_at", "Submitted", sortable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("subscriber", "Subscriber", filterable=True),
+        ListFieldDefinition("submitted_from", "Submitted from", filterable=True),
+        ListFieldDefinition("submitted_to", "Submitted to", filterable=True),
+    ),
+    default_sort="created_at",
+    per_page_options=tuple(range(10, 101)),
+)
 
 
 def _command_context(
@@ -76,14 +91,16 @@ def payment_proofs_list(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     state = web_payment_proofs_service.list_data(db, query=filters)
-    filter_params = {
-        "status": selected_status.value if selected_status else None,
-        "subscriber": filters.subscriber_search,
-        "submitted_from": submitted_from.isoformat() if submitted_from else None,
-        "submitted_to": submitted_to.isoformat() if submitted_to else None,
-    }
-    pagination_filters = urlencode(
-        {key: value for key, value in filter_params.items() if value is not None}
+    list_query = PAYMENT_PROOF_LIST.build_query(
+        search=None,
+        filters={
+            "status": selected_status.value if selected_status else None,
+            "subscriber": filters.subscriber_search,
+            "submitted_from": submitted_from,
+            "submitted_to": submitted_to,
+        },
+        page=state.meta.page,
+        per_page=state.meta.per_page,
     )
     from app.web.admin import get_current_user, get_sidebar_stats
 
@@ -91,10 +108,17 @@ def payment_proofs_list(
         "admin/billing/payment_proofs.html",
         {
             "request": request,
-            **state.template_context(),
-            "pagination_filters": f"&{pagination_filters}"
-            if pagination_filters
-            else "",
+            "proofs": state.proofs,
+            "statuses": tuple(status.value for status in PaymentProofStatus),
+            "status_filter": selected_status.value if selected_status else "",
+            "subscriber_search": filters.subscriber_search or "",
+            "submitted_from": submitted_from,
+            "submitted_to": submitted_to,
+            "submitted_count": state.submitted_count,
+            "verified_count": state.verified_count,
+            "total": state.total,
+            "list_query": list_query,
+            "page_meta": state.meta,
             "active_page": "payment_proofs",
             "active_menu": "billing",
             "current_user": get_current_user(request),

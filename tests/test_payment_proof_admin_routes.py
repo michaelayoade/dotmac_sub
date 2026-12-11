@@ -802,11 +802,20 @@ class TestAdminPagesRender:
         ] == [first_proof.id]
         assert results("Ada", date(2026, 12, 10)).total == 0
         assert results("Ada", end=date(2026, 12, 8)).total == 0
+        clamped = web_payment_proofs.list_data(
+            db_session,
+            query=web_payment_proofs.PaymentProofListQuery(
+                subscriber_search="Ada", page=999, per_page=10
+            ),
+        )
+        assert clamped.meta.page == 1
+        assert clamped.total == clamped.submitted_count == 1
+        assert clamped.verified_count == 0
 
     def test_list_renders_filters_and_preserves_them_in_pagination(
         self, db_session, proof_env
     ) -> None:
-        from app.models.payment_proof import PaymentProof
+        from app.models.payment_proof import PaymentProof, PaymentProofStatus
         from app.web.admin.billing_payment_proofs import payment_proofs_list
 
         for index in range(11):
@@ -816,10 +825,33 @@ class TestAdminPagesRender:
                     amount=5000,
                     file_path=str(proof_env["receipt"]),
                     reference=f"EXTRA-{index}",
+                    status=PaymentProofStatus.submitted,
                     created_at=datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
                 )
             )
+        proof = db_session.get(PaymentProof, uuid.UUID(proof_env["proof"]["id"]))
+        assert proof is not None
+        proof.status = PaymentProofStatus.verified
+        proof.created_at = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
         db_session.commit()
+        pages = [
+            web_payment_proofs.list_data(
+                db_session,
+                query=web_payment_proofs.PaymentProofListQuery(
+                    subscriber_search="proof.owner@example.com",
+                    submitted_from=date(2026, 12, 9),
+                    submitted_to=date(2026, 12, 9),
+                    page=page,
+                    per_page=10,
+                ),
+            )
+            for page in (1, 999)
+        ]
+        assert [page.meta.page for page in pages] == [1, 2]
+        assert all(
+            (page.total, page.submitted_count, page.verified_count) == (12, 11, 1)
+            for page in pages
+        )
         with (
             patch("app.web.admin.get_current_user", return_value={"id": "admin"}),
             patch("app.web.admin.get_sidebar_stats", return_value={}),
@@ -842,7 +874,6 @@ class TestAdminPagesRender:
         assert 'value="proof.owner@example.com"' in text
         assert 'value="2026-12-09"' in text
         assert (
-            "page=2&amp;per_page=10&amp;status=submitted&amp;"
             "subscriber=proof.owner%40example.com&amp;submitted_from=2026-12-09&amp;"
             "submitted_to=2026-12-09"
         ) in text

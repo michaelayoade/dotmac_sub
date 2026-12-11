@@ -1,0 +1,97 @@
+  <div data-ncc-complaints-view data-ncc-storage-key="ncc-complaints-columns-v1-{{ current_user.id | default('anonymous', true) }}">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <h2 class="font-semibold">{{ overview.filter_label if overview is defined and overview.filter_label else 'Complaint tickets' }}</h2>
+        {% if overview is defined and overview.filter_label %}
+        <span class="text-slate-600 dark:text-slate-300">· {{ page_meta.total_items }} tickets</span>
+        <a class="rounded text-xs text-amber-700 underline focus-visible:outline-2 focus-visible:outline-amber-600 dark:text-amber-300"
+           href="{{ list_query.url('/admin/reports/ncc-complaints', filters={'cohort': none, 'category': none}) }}">Clear filter</a>
+        {% endif %}
+      </div>
+      <details class="relative z-30 ml-auto" data-ncc-column-menu>
+        <summary class="cursor-pointer list-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Choose columns</summary>
+        <div class="absolute right-0 mt-2 w-72 rounded-lg border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+          <div class="mb-3 flex gap-3 border-b border-slate-200 pb-3 text-sm dark:border-slate-700">
+            <button type="button" data-ncc-show-all class="font-medium text-amber-700 hover:underline dark:text-amber-300">Show all</button>
+            <button type="button" data-ncc-reset-columns class="font-medium text-slate-700 hover:underline dark:text-slate-200">Reset to default</button>
+          </div>
+          <div class="max-h-72 space-y-1 overflow-y-auto" role="group" aria-label="Visible complaint columns">
+            {% for column in table_view.columns %}
+            <label class="flex cursor-pointer items-start gap-2 rounded px-1 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
+              <input type="checkbox" data-ncc-column-choice="{{ column.key }}" {% if column.default_visible %}checked{% endif %} {% if column.pinned %}disabled{% endif %} class="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+              <span>{{ column.label }}{% if column.pinned %} <span class="text-xs text-slate-500 dark:text-slate-400">(always shown)</span>{% endif %}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div id="complaints-table" class="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-xs">
+          <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-700">
+            <tr>
+              <th scope="col" class="px-3 py-2">Details</th>
+              {% for column in table_view.columns %}
+              <th scope="col" data-ncc-column="{{ column.key }}" {% if not column.default_visible %}hidden{% endif %} class="px-3 py-2 whitespace-nowrap">{{ column.label }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in table_view.rows %}
+            {% set row_index = loop.index0 %}
+            <tr class="border-b border-slate-100 dark:border-slate-700/50 {{ 'bg-red-50 dark:bg-red-900/10' if not row.filable }}">
+              <td class="px-3 py-2"><button type="button" data-ncc-open="ncc-complaint-{{ row_index }}" class="font-medium text-amber-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-amber-300" aria-label="View all details for complaint {{ row.ticket_id or loop.index }}">Details</button></td>
+              {% for column in table_view.columns %}
+              <td data-ncc-column="{{ column.key }}" {% if not column.default_visible %}hidden{% endif %} class="px-3 py-2 align-top">
+                {% if column.key == 'filing_status' %}
+                <span class="font-medium {{ 'text-emerald-700 dark:text-emerald-300' if row.filable else 'text-red-700 dark:text-red-300' }}" title="{{ row.validation }}">{{ row.value_for(column) }}</span>
+                {% else %}
+                <span class="block max-w-72 truncate" title="{{ row.value_for(column) }}">{{ row.value_for(column) or '—' }}</span>
+                {% endif %}
+              </td>
+              {% endfor %}
+            </tr>
+            {% else %}
+            <tr><td colspan="{{ table_view.columns|length + 1 }}" class="px-3 py-6 text-center text-slate-500">{{ 'No tickets match this filter.' if overview is defined and overview.filter_label else 'No customer complaints in this window.' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {{ list_pagination(
+          list_query,
+          page_meta,
+          '/admin/reports/ncc-complaints',
+          entity='complaints',
+          anchor='complaints-table'
+      ) }}
+    </div>
+
+    {% for row in table_view.rows %}
+    <dialog id="ncc-complaint-{{ loop.index0 }}" data-ncc-detail-dialog aria-labelledby="ncc-complaint-title-{{ loop.index0 }}" class="m-auto w-[calc(100vw-2rem)] max-w-4xl max-h-[calc(100vh-2rem)] rounded-lg border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/60 dark:border-slate-700 dark:bg-slate-800">
+      <div class="flex max-h-[calc(100vh-2rem)] flex-col">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+          <div>
+            <h2 id="ncc-complaint-title-{{ loop.index0 }}" class="text-lg font-semibold text-slate-900 dark:text-white">Complaint {{ row.ticket_id or loop.index }}</h2>
+            <p class="mt-1 text-sm {{ 'text-emerald-700 dark:text-emerald-300' if row.filable else 'text-red-700 dark:text-red-300' }}">{{ 'Ready to file' if row.filable else 'Needs filing details' }}</p>
+          </div>
+          <form method="dialog"><button type="submit" data-ncc-close class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200">Close</button></form>
+        </div>
+        <div class="space-y-6 overflow-y-auto px-5 py-5">
+          {% if not row.filable %}<p class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-900/10 dark:text-red-200">{{ row.validation }}</p>{% endif %}
+          {% for group in row.detail_groups %}
+          <section aria-label="{{ group.title }}">
+            <h3 class="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:text-white">{{ group.title }}</h3>
+            <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              {% for field in group.fields %}
+              <div class="min-w-0"><dt class="text-xs font-medium text-slate-500 dark:text-slate-400">{{ field.label }}</dt><dd class="mt-1 break-words whitespace-pre-wrap text-sm text-slate-900 dark:text-slate-100">{{ field.value or 'Not recorded' }}</dd></div>
+              {% endfor %}
+            </dl>
+          </section>
+          {% endfor %}
+        </div>
+      </div>
+    </dialog>
+    {% endfor %}
+  </div>

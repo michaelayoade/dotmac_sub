@@ -17,6 +17,7 @@ from app.models.subscriber import Subscriber
 from app.models.support import Ticket
 from app.services import control_registry, ncc_report_email, ticket_sla_reports
 from app.services.ai import engine as ai_engine
+from app.services.ncc_complaints_report import NccComplaintFilter
 from app.services.owner_commands import CommandContext
 from app.web.admin import reports as reports_web
 
@@ -152,6 +153,80 @@ def test_ncc_complaints_page_renders_twenty_rows_and_pagination(
     assert "Rendered complaint 20" not in body
     assert "Showing 1 to 20 of 21 complaints" in body
     assert "Page 2" in body
+    assert "Choose columns" in body
+    assert "Show all" in body
+    assert "Reset to default" in body
+    assert 'data-ncc-column="MSISDN" hidden' in body
+    assert 'data-ncc-open="ncc-complaint-0"' in body
+    assert 'id="ncc-complaint-0"' in body
+
+
+def test_ncc_weekly_overview_compares_weeks_and_filters_before_pagination(
+    db_session, monkeypatch
+):
+    _stub_admin(monkeypatch)
+    monkeypatch.setattr(reports_web, "can", lambda request, permission: True)
+    subscriber = _ncc_customer(db_session)
+    for index in range(20):
+        db_session.add(
+            Ticket(
+                title=f"Pending sample {index}",
+                subscriber_id=subscriber.id,
+                status="open",
+                priority="normal",
+                created_at=datetime(2026, 8, 3, 8, index, tzinfo=UTC),
+            )
+        )
+    db_session.add_all(
+        (
+            Ticket(
+                title="Closed late sample",
+                subscriber_id=subscriber.id,
+                status="closed",
+                priority="normal",
+                created_at=datetime(2026, 8, 3, 9, tzinfo=UTC),
+                due_at=datetime(2026, 8, 3, 10, tzinfo=UTC),
+                closed_at=datetime(2026, 8, 3, 11, tzinfo=UTC),
+            ),
+            Ticket(
+                title="Prior week sample",
+                subscriber_id=subscriber.id,
+                status="open",
+                priority="normal",
+                created_at=datetime(2026, 8, 2, 22, 59, tzinfo=UTC),
+            ),
+        )
+    )
+    db_session.commit()
+
+    request = _request()
+    request.state.auth = {"permission_keys": {"reports:ncc:export"}}
+    response = reports_web.reports_ncc_complaints(
+        request,
+        date_from="2026-08-03",
+        date_to="2026-08-09",
+        page=1,
+        per_page=20,
+        db=db_session,
+        cohort=NccComplaintFilter.breached,
+    )
+    body = unescape(response.body.decode())
+    overview = response.context["overview"]
+    assert (
+        overview.opened,
+        overview.pending,
+        overview.breached,
+        overview.measured,
+    ) == (21, 20, 1, 1)
+    assert overview.prior_opened == 1
+    assert overview.opened_change_percent == 2000
+    assert overview.days[-1].prior_count == 1
+    assert "Closed late sample" in body
+    assert "Pending sample" not in body
+    assert "Prior week sample" not in body
+    assert "Showing 1 to 1 of 1 complaints" in body
+    assert "Clear filter" in body
+    assert "Download full CSV" in body
 
 
 def test_ncc_complaints_page_tolerates_stale_per_page_values(db_session, monkeypatch):
@@ -224,7 +299,7 @@ def test_ncc_page_and_csv_show_only_customer_rows_with_matching_values(
         date_from="2026-08-01", date_to="2026-08-31", db=db_session
     ).body.decode()
 
-    assert ">Ada</td>" in body
+    assert "Ada Obi" in body
     assert "2348030000000" in body
     assert "NCC-CUSTOMER-1" in body
     assert "Shared cabinet outage" not in body

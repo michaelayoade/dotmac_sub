@@ -289,6 +289,7 @@ class EventType(enum.Enum):
         "ncc.weekly_delivery_configuration_changed"
     )
     ncc_weekly_report_queued = "ncc.weekly_report_queued"
+    ncc_filing_profile_changed = "ncc.filing_profile_changed"
 
     # Operations - vendor installation project lifecycle
     # Materials / vendor / ERP chain outputs

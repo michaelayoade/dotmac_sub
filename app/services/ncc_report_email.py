@@ -26,7 +26,7 @@ from app.models.ncc_reporting import NccWeeklyReportRun, NccWeeklyReportRunStatu
 from app.models.notification import NotificationChannel, NotificationStatus
 from app.models.subscription_engine import SettingValueType
 from app.schemas.settings import DomainSettingUpdate
-from app.services import ncc_complaints_report, ncc_workbook
+from app.services import ncc_complaints_report, ncc_filing, ncc_workbook
 from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.branding_config import get_brand
 from app.services.communication_intents import (
@@ -605,9 +605,10 @@ def _download_url(run_id: UUID) -> str:
 
 
 def _completed_reporting_week_window(
-    local_date: date, timezone: str
+    scheduled_at: datetime,
 ) -> tuple[datetime, datetime, str]:
-    tzinfo = ZoneInfo(timezone)
+    tzinfo = ncc_filing.LAGOS
+    local_date = scheduled_at.astimezone(tzinfo).date()
     current_week_start = local_date - timedelta(days=local_date.weekday())
     reporting_start = current_week_start - timedelta(days=7)
     reporting_end = current_week_start - timedelta(days=1)
@@ -739,7 +740,7 @@ def run_due_delivery(
             tzinfo=ZoneInfo(config.timezone),
         )
         start, end, reporting_week_label = _completed_reporting_week_window(
-            scheduled_local.date(), config.timezone
+            scheduled_local
         )
         run = existing or NccWeeklyReportRun(
             schedule_key=SCHEDULE_KEY,
@@ -777,26 +778,18 @@ def run_due_delivery(
                     start=start, end=end
                 ),
             )
-            records = snapshot.record_mappings()
-            csv_rows = ncc_workbook.template_export_rows(records)
-            not_filable_count = sum(
-                1
-                for row in csv_rows
-                if not ncc_workbook.validation_status(row).startswith("[OK]")
-            )
+            filing = ncc_filing.filing_for_report(db=db, snapshot=snapshot)
+            not_filable_count = filing.not_filable_count
             _raise_if_report_not_filable(
-                row_count=snapshot.total_complaints,
+                row_count=filing.row_count,
                 not_filable_count=not_filable_count,
             )
-            artifact = ncc_workbook.build_csv(
-                csv_rows, list(ncc_workbook.TEMPLATE_COLUMNS)
-            )
-            expected_header = ",".join(ncc_workbook.TEMPLATE_COLUMNS).encode()
-            if not artifact.startswith(expected_header):
+            if filing.version_id is not None and not filing.row_count:
                 raise _error(
                     "artifact_generation_failed",
-                    "The generated NCC CSV is invalid.",
+                    "A published NCC filing requires at least one complaint.",
                 )
+            artifact = filing.csv
             if len(artifact) > MAX_EMAIL_ATTACHMENT_BYTES:
                 raise _error(
                     "artifact_generation_failed",
@@ -852,6 +845,7 @@ def run_due_delivery(
                     "The NCC CSV delivery could not be queued.",
                 )
             notification = intent.queued[0]
+            run.filing_profile_id = filing.version_id
             run.artifact_filename = filename
             run.artifact_content_type = CSV_CONTENT_TYPE
             run.artifact_content = artifact
