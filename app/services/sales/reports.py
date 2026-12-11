@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import TypedDict
 from uuid import UUID
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.catalog import Subscription, SubscriptionStatus
@@ -28,6 +28,8 @@ from app.models.sales import (
 )
 from app.models.system_user import SystemUser
 from app.services.display_format import currency_code
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 
 OPEN_LEAD_STATUSES = (
     LeadStatus.new.value,
@@ -37,6 +39,133 @@ OPEN_LEAD_STATUSES = (
     LeadStatus.negotiation.value,
 )
 CLOSED_LEAD_STATUSES = (LeadStatus.won.value, LeadStatus.lost.value)
+
+
+@dataclass(frozen=True, slots=True)
+class SalesTrendQuery:
+    start_at: datetime
+    end_at: datetime
+
+
+def _trend_values(daily: dict[date, int], *, query: SalesTrendQuery) -> tuple[int, ...]:
+    return tuple(
+        sum(
+            count
+            for day, count in daily.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in report_trend_buckets(
+            date_from=query.start_at.date(), date_to=query.end_at.date()
+        )
+    )
+
+
+def lead_activity_trend(db: Session, *, query: SalesTrendQuery) -> ChartProjection:
+    """Lead creation and wins by their own recorded event dates."""
+    buckets = report_trend_buckets(
+        date_from=query.start_at.date(), date_to=query.end_at.date()
+    )
+    end_before = query.end_at + datetime.resolution
+    common = (Lead.is_active.is_(True), Lead.owner_agent_id.is_not(None))
+    created_day = func.date(Lead.created_at)
+    won_day = func.date(Lead.closed_at)
+    created = _trend_values(
+        {
+            date.fromisoformat(str(day)): int(count)
+            for day, count in db.execute(
+                select(created_day, func.count(Lead.id))
+                .where(
+                    *common,
+                    Lead.created_at >= query.start_at,
+                    Lead.created_at < end_before,
+                )
+                .group_by(created_day)
+            )
+        },
+        query=query,
+    )
+    won = _trend_values(
+        {
+            date.fromisoformat(str(day)): int(count)
+            for day, count in db.execute(
+                select(won_day, func.count(Lead.id))
+                .where(
+                    *common,
+                    Lead.status == LeadStatus.won.value,
+                    Lead.closed_at >= query.start_at,
+                    Lead.closed_at < end_before,
+                )
+                .group_by(won_day)
+            )
+        },
+        query=query,
+    )
+    if not any(created) and not any(won):
+        return ChartProjection.empty("No lead creation or wins in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(
+            ChartSeries(label="Leads created", values=created),
+            ChartSeries(label="Leads won", values=won),
+        ),
+        as_of=datetime.now(UTC),
+    )
+
+
+def sales_order_activity_trend(
+    db: Session, *, query: SalesTrendQuery
+) -> ChartProjection:
+    """Order creation and recorded payments by event date."""
+    buckets = report_trend_buckets(
+        date_from=query.start_at.date(), date_to=query.end_at.date()
+    )
+    end_before = query.end_at + datetime.resolution
+    common = (
+        SalesOrder.is_active.is_(True),
+        SalesOrder.owner_agent_id.is_not(None),
+    )
+    created_day = func.date(SalesOrder.created_at)
+    paid_day = func.date(SalesOrder.paid_at)
+    created = _trend_values(
+        {
+            date.fromisoformat(str(day)): int(count)
+            for day, count in db.execute(
+                select(created_day, func.count(SalesOrder.id))
+                .where(
+                    *common,
+                    SalesOrder.created_at >= query.start_at,
+                    SalesOrder.created_at < end_before,
+                )
+                .group_by(created_day)
+            )
+        },
+        query=query,
+    )
+    paid = _trend_values(
+        {
+            date.fromisoformat(str(day)): int(count)
+            for day, count in db.execute(
+                select(paid_day, func.count(SalesOrder.id))
+                .where(
+                    *common,
+                    SalesOrder.paid_at >= query.start_at,
+                    SalesOrder.paid_at < end_before,
+                )
+                .group_by(paid_day)
+            )
+        },
+        query=query,
+    )
+    if not any(created) and not any(paid):
+        return ChartProjection.empty("No order creation or payments in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(
+            ChartSeries(label="Orders created", values=created),
+            ChartSeries(label="Orders paid", values=paid),
+        ),
+        as_of=datetime.now(UTC),
+    )
 
 
 @dataclass(frozen=True)

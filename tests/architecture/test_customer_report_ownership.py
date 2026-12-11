@@ -24,7 +24,9 @@ def test_customer_report_adapter_only_composes_owner_reads():
     route = Path("app/web/admin/reports.py").read_text(encoding="utf-8")
     report = Path("app/services/web_reports.py").read_text(encoding="utf-8")
     assert "get_customer_report_overview(" in route
-    assert "get_subscribers_report_data(" in route
+    assert "get_customer_report_details(" in route
+    assert "get_customer_report_page(" in route
+    assert "get_customer_report_period_usage(" in route
     assert "customer_report_growth_series(" in report
     assert "period_usage_by_subscriber(" in report
     assert "monthly_customer_growth_series(db)" not in report

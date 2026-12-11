@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from app.services import display_format, service_team_lifecycle
+from app.services import display_format, service_team_lifecycle, ticket_resolution_notes
 from app.services.action_forms import (
     ActionConfirmation,
+    ActionField,
+    ActionFieldKind,
     ActionForm,
     ActionHiddenValue,
     ActionTone,
@@ -203,18 +205,39 @@ def _claim_action(
 def _complete_action(
     item: WorkqueueItem,
     *,
+    db: Session,
     audience: WorkqueueAudience,
     service_team_id: UUID | None,
     include_snoozed: bool,
 ) -> ActionForm:
     source_label = _KIND_LABELS[item.item_kind].rstrip("s").lower()
+    policy = (
+        ticket_resolution_notes.policy(db)
+        if item.item_kind is ItemKind.ticket
+        else None
+    )
     return ActionForm(
         key=f"workqueue.complete.{item.item_kind.value}.{item.item_id}",
         title=f"Resolve this {source_label}",
         description=("Complete the item through its canonical source lifecycle owner."),
         action_url="/admin/workqueue/complete",
         submit_label="Complete through owner",
-        fields=(),
+        fields=(
+            ActionField(
+                key="resolution_notes",
+                label="Resolution notes",
+                kind=ActionFieldKind.textarea,
+                required=True,
+                min_length=policy.min_length,
+                max_length=policy.max_length,
+                help_text=(
+                    f"{policy.help_text} Minimum {policy.min_length} characters "
+                    "after trimming surrounding whitespace."
+                ),
+            ),
+        )
+        if policy
+        else (),
         hidden_values=_action_hidden_values(
             item,
             ActionKind.complete,
@@ -282,6 +305,7 @@ def _row(
         complete_action=(
             _complete_action(
                 item,
+                db=db,
                 audience=audience,
                 service_team_id=service_team_id,
                 include_snoozed=include_snoozed,

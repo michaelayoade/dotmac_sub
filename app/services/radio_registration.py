@@ -350,10 +350,10 @@ def register_radio_mac(
     elif device.device_type in (None, DeviceType.other):
         device.device_type = DeviceType.wireless_radio
 
-    # A successful (re-)registration resolves any lingering conflict review
+    # A successful (re-)registration records evidence for a lingering conflict review
     # item for this MAC; "not adopted by UISP" items stay open until the sync
     # actually confirms the device.
-    unmatched_radio_queue.close_open_items_for_mac(
+    unmatched_radio_queue.observe_resolutions_for_mac(
         db,
         mac_compact=compact,
         resolution=f"Radio MAC registered to subscriber {subscription.subscriber_id}.",

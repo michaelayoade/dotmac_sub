@@ -138,7 +138,12 @@ def test_empty_shared_scope_requires_explicit_review_and_blocks_direct_close(
     db_session.commit()
     with pytest.raises(DomainError, match="confirmation"):
         support.Tickets.update(
-            db_session, str(command.ticket_id), TicketUpdate(status="closed")
+            db_session,
+            str(command.ticket_id),
+            TicketUpdate(
+                status="closed",
+                resolution_notes="Repair completed and stable service was verified with the customer.",
+            ),
         )
 
 

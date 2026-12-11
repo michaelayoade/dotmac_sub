@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from app.models.team_inbox import (
     InboxConversationStatus,
 )
 from app.services.owner_commands import CommandContext
+from app.services.support import SupportTicketError
 from app.services.workqueue import WorkqueuePrincipal
 from app.services.workqueue.aggregator import build_workqueue
 from app.services.workqueue.commands import (
@@ -195,14 +197,33 @@ def test_ticket_complete_is_atomic_and_replays_after_item_leaves_queue(db_sessio
             action=ActionKind.complete,
         ),
         confirmed=True,
+        resolution_notes="Repaired the connection and verified stable service with the customer.",
     )
 
+    with pytest.raises(SupportTicketError, match="resolution notes"):
+        execute_action(db_session, replace(command, resolution_notes=None))
+    db_session.refresh(ticket)
+    assert ticket.status == TicketStatus.open.value
+    assert (
+        db_session.query(IdempotencyKey)
+        .filter(IdempotencyKey.key == str(command.context.idempotency_key))
+        .count()
+        == 0
+    )
     first = execute_action(db_session, command)
     second = execute_action(db_session, command)
 
     assert first.result == "completed"
     assert second.replayed is True
     assert db_session.get(Ticket, ticket.id).status == TicketStatus.closed.value
+    with pytest.raises(WorkqueueActionError, match="idempotency key"):
+        execute_action(
+            db_session,
+            replace(
+                command,
+                resolution_notes="A different resolution was recorded after checking stable service.",
+            ),
+        )
 
 
 def test_conversation_claim_participates_in_workqueue_root_transaction(db_session):

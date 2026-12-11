@@ -125,8 +125,29 @@ SUPPORT_RESOLUTION_FORM = register(
     )
 )
 
+SUPPORT_CLOSURE_FORM = register(
+    FormContract(
+        key="support.close_with_resolution_notes",
+        title="Close ticket",
+        entity="support_ticket",
+        command_owner="support.ticket_lifecycle",
+        consequences=(
+            FormConsequence(
+                "close_ticket",
+                "Closes this ticket only if all closure requirements are met. Notes and status are saved together.",
+            ),
+        ),
+    )
+)
+
 
 HIGH_IMPACT_EDITORS: tuple[HighImpactEditor, ...] = (
+    HighImpactEditor(
+        key="support.close_with_resolution_notes",
+        surface="admin support ticket closure dialog",
+        status="contracted",
+        contract_key="support.close_with_resolution_notes",
+    ),
     HighImpactEditor(
         key="integrations.nextcloud_talk.credentials",
         surface="admin installed Nextcloud Talk credential setup",

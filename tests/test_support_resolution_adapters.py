@@ -33,6 +33,7 @@ from app.services.support_resolution_contracts import (
     SupportResolutionRequestCommand,
     SupportResolutionRequestOutcome,
 )
+from app.services.ticket_resolution_notes import ResolutionNotesPolicy
 from app.web.admin import support_resolution as web
 
 
@@ -70,6 +71,9 @@ def rig(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> AdapterRig:
             current_request_id=None,
             requested_at=None,
             deadline=None,
+            notes_policy=ResolutionNotesPolicy(
+                4000, "Describe the repair and outcome."
+            ),
         ),
         outcome=SupportResolutionRequestOutcome(
             request_id=request_id,
@@ -153,6 +157,7 @@ def body(intent: UUID | None = None) -> dict[str, object]:
         "reason": "Verified repair",
         "grace_hours": 24,
         "confirmed": True,
+        "resolution_notes": "Repaired the connection and verified stable service with the customer.",
     }
 
 
@@ -207,6 +212,10 @@ def test_api_preserves_exact_intent_context_and_server_admission(
     assert command.context.actor == str(rig.access.principal_id)
     assert command.access == rig.access
     assert command.ticket_id == rig.snapshot.ticket_id
+    assert (
+        command.resolution_notes
+        == "Repaired the connection and verified stable service with the customer."
+    )
 
 
 @pytest.mark.parametrize(
@@ -218,6 +227,7 @@ def test_api_preserves_exact_intent_context_and_server_admission(
         ("grace_hours", -1),
         ("grace_hours", 10**20),
         ("reason", " "),
+        ("resolution_notes", ""),
     ],
 )
 def test_api_invalid_or_injected_input_never_reaches_owner(
@@ -314,6 +324,7 @@ def test_browser_owner_refusal_preserves_original_values_and_no_success(
             data={
                 "intent_id": str(intent),
                 "reason": "Repair <original>",
+                "resolution_notes": "Replaced <router> and verified service.",
                 "grace_hours": "36",
                 "confirmed": "yes",
                 "_csrf_token": "csrf-test",
@@ -323,6 +334,7 @@ def test_browser_owner_refusal_preserves_original_values_and_no_success(
     assert (
         str(intent) in response.text
         and "Repair &lt;original&gt;" in response.text
+        and "Replaced &lt;router&gt; and verified service." in response.text
         and 'value="36"' in response.text
     )
     assert "Reload current readiness" in response.text and "disabled" in response.text
@@ -342,6 +354,7 @@ def test_browser_validation_and_success_receipt(rig: AdapterRig) -> None:
             data={
                 "intent_id": str(intent),
                 "reason": "Original reason",
+                "resolution_notes": "Repaired the connection and verified stable service with the customer.",
                 "grace_hours": "oops",
                 "confirmed": "yes",
                 "_csrf_token": "csrf-test",
@@ -358,6 +371,7 @@ def test_browser_validation_and_success_receipt(rig: AdapterRig) -> None:
             data={
                 "intent_id": str(intent),
                 "reason": "Original reason",
+                "resolution_notes": "Repaired the connection and verified stable service with the customer.",
                 "grace_hours": "24",
                 "confirmed": "yes",
                 "_csrf_token": "csrf-test",

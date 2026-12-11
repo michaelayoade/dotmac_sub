@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
+
+import pytest
 
 from app.models.service_team import ServiceTeam, ServiceTeamType
 from app.models.support import Ticket, TicketStatus
@@ -19,6 +21,21 @@ from app.models.ticket_workflow import (
 from app.services import ticket_sla_reports
 from app.services.dynamic_filters import FilterCondition, parse_filter_payload
 from app.web.admin import reports as reports_web
+
+
+@pytest.mark.parametrize(
+    ("date_from", "date_to", "message"),
+    [
+        (date(2026, 1, 1), date.max, "before 9999-12-31"),
+        (date(2026, 12, 31), date(2026, 1, 1), "must not follow"),
+        (date(2025, 1, 1), date(2026, 12, 31), "limited to 366 days"),
+    ],
+)
+def test_ticket_sla_trend_refuses_invalid_windows(
+    date_from: date, date_to: date, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        ticket_sla_reports.TicketSlaTrendQuery(date_from=date_from, date_to=date_to)
 
 
 def test_ticket_sla_queue_is_compact_without_horizontal_scrolling() -> None:
@@ -58,9 +75,9 @@ def test_ticket_sla_breakdowns_use_roomier_responsive_columns() -> None:
         '{% call card("SLA Breach Queue"', 1
     )[0]
 
-    assert "lg:grid-cols-2 2xl:grid-cols-4" in template
-    assert breakdowns.count("min-w-0 break-words") == 4
-    assert breakdowns.count("shrink-0 whitespace-nowrap") == 4
+    assert "lg:grid-cols-2 2xl:grid-cols-3" in template
+    assert breakdowns.count("min-w-0 break-words") == 3
+    assert breakdowns.count("shrink-0 whitespace-nowrap") == 3
 
 
 def test_ticket_sla_drilldowns_use_the_ticket_list_filter_contract() -> None:

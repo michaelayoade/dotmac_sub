@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import case, distinct, func
@@ -21,6 +21,8 @@ from app.models.ticket_workflow import (
     SlaClockStatus,
     WorkflowEntityType,
 )
+from app.services.report_trend_periods import report_trend_buckets
+from app.services.ui_contracts import ChartProjection, ChartSeries
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +30,79 @@ class TicketSlaExportQuery:
     start_at: datetime | None = None
     end_at: datetime | None = None
     open_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class TicketSlaTrendQuery:
+    date_from: date
+    date_to: date
+
+    def __post_init__(self) -> None:
+        if self.date_to == date.max:
+            raise ValueError("SLA trend end date must be before 9999-12-31")
+        if self.date_from > self.date_to:
+            raise ValueError("Start date must not follow end date")
+        if self.date_to - self.date_from >= timedelta(days=366):
+            raise ValueError("SLA trends are limited to 366 days")
+
+
+def ticket_sla_trend_chart(
+    db: Session, *, query: TicketSlaTrendQuery
+) -> ChartProjection:
+    """Historical SLA clocks by start date, including zero-activity buckets."""
+    buckets = report_trend_buckets(date_from=query.date_from, date_to=query.date_to)
+    breached_expr = case(
+        (
+            (SlaClock.status == SlaClockStatus.breached.value)
+            | SlaClock.breached_at.is_not(None),
+            1,
+        ),
+        else_=0,
+    )
+    day_expression = func.date(SlaClock.started_at)
+    daily = {
+        date.fromisoformat(str(day)): (int(started or 0), int(breached or 0))
+        for day, started, breached in (
+            _ticket_clock_query(db)
+            .filter(
+                SlaClock.started_at >= buckets[0].start_at,
+                SlaClock.started_at < buckets[-1].end_before,
+            )
+            .with_entities(
+                day_expression,
+                func.count(SlaClock.id),
+                func.sum(breached_expr),
+            )
+            .group_by(day_expression)
+            .all()
+        )
+    }
+    started_values = tuple(
+        sum(
+            started
+            for day, (started, _) in daily.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in buckets
+    )
+    breached_values = tuple(
+        sum(
+            breached
+            for day, (_, breached) in daily.items()
+            if bucket.start_at.date() <= day < bucket.end_before.date()
+        )
+        for bucket in buckets
+    )
+    if not any(started_values):
+        return ChartProjection.empty("No ticket SLA clocks started in this period.")
+    return ChartProjection.present(
+        labels=tuple(bucket.label for bucket in buckets),
+        series=(
+            ChartSeries(label="SLA starts", values=started_values),
+            ChartSeries(label="Eventually breached", values=breached_values),
+        ),
+        as_of=datetime.now(UTC),
+    )
 
 
 @dataclass(frozen=True, slots=True)

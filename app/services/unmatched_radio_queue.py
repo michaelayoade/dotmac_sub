@@ -10,10 +10,10 @@ Semantics:
 - Dedupe: at most ONE open item per radio MAC (``metadata.radio_mac``,
   bare lowercase hex). Re-detections bump ``metadata.occurrences`` instead of
   spawning new tickets.
-- Auto-close: the hourly review (``evaluate``) resolves an item as soon as
+- Resolution observation: the hourly review (``evaluate``) records when
   the radio becomes matched (a UISP-confirmed ``cpe_devices`` row exists for
   the MAC) or, for conflict items, once the MAC no longer maps to more than
-  one subscriber.
+  one subscriber. Staff must add resolution notes and close the ticket.
 - Sources:
   1. validation-time conflicts from radio registration
      (app/services/radio_registration.py),
@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -45,6 +46,7 @@ from app.models.service_team import ServiceTeam
 from app.models.support import Ticket, TicketChannel, TicketStatus
 from app.schemas.support import TicketCreate
 from app.services import support as support_service
+from app.services.support_ticket_contracts import InternalResolutionObservation
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,16 @@ _CLOSED_STATUSES = {
     TicketStatus.canceled.value,
     "merged",  # Rolling-deploy compatibility until the status backfill completes.
 }
+
+
+@dataclass(frozen=True, slots=True)
+class UnmatchedRadioReviewOutcome:
+    awaiting_resolution_notes_conflict_cleared: int
+    awaiting_resolution_notes_ap_resolved: int
+    awaiting_resolution_notes_matched: int
+    placeholders_retired: int
+    opened_not_adopted: int
+    bumped_not_adopted: int
 
 
 def _now() -> datetime:
@@ -203,24 +215,20 @@ def _prepare_close_graph(db: Session, tickets: tuple[Ticket, ...]) -> None:
     )
 
 
-def close_item(db: Session, ticket: Ticket, resolution: str) -> None:
-    now = _now()
-    support_service.transition_ticket_status(
-        ticket,
-        TicketStatus.closed,
-        source="unmatched_radio_queue",
+def record_resolution_observation(db: Session, ticket: Ticket, resolution: str) -> bool:
+    outcome = support_service.tickets.stage_internal_resolution_observation_participant(
+        db,
+        observation=InternalResolutionObservation(
+            ticket_id=ticket.id,
+            source=support_service.InternalOperationalTicketSource.unmatched_radio_queue,
+            body=resolution,
+            observed_at=_now(),
+        ),
     )
-    ticket.resolved_at = now
-    ticket.closed_at = now
-    meta = dict(ticket.metadata_ or {})
-    meta["resolution"] = resolution
-    meta["resolved_by"] = "unmatched_radio_queue"
-    ticket.metadata_ = meta
-    db.flush()
-    logger.info("unmatched_radio_item_closed ticket=%s: %s", ticket.id, resolution)
+    return outcome.recorded
 
 
-def close_open_items_for_mac(
+def observe_resolutions_for_mac(
     db: Session,
     *,
     mac_compact: str,
@@ -229,16 +237,15 @@ def close_open_items_for_mac(
 ) -> int:
     candidates = tuple(open_items(db))
     _prepare_close_graph(db, candidates)
-    closed = 0
+    recorded = 0
     for ticket in candidates:
         meta = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
         if meta.get("radio_mac") != mac_compact:
             continue
         if reasons is not None and meta.get("reason") not in reasons:
             continue
-        close_item(db, ticket, resolution)
-        closed += 1
-    return closed
+        recorded += int(record_resolution_observation(db, ticket, resolution))
+    return recorded
 
 
 def _confirmed_rows_by_mac(db: Session) -> dict[str, CPEDevice]:
@@ -294,19 +301,19 @@ def evaluate(
     *,
     now: datetime | None = None,
     grace_hours: int = DEFAULT_GRACE_HOURS,
-) -> dict:
-    """Hourly review: auto-close resolved items, retire superseded
+) -> UnmatchedRadioReviewOutcome:
+    """Hourly review: observe resolved conditions, retire superseded
     placeholders, and open items for registered radios the UISP sync has not
     confirmed within the grace period. Flushes; the caller commits.
     """
     now = now or _now()
-    stats: Counter = Counter()
+    stats: Counter[str] = Counter()
     confirmed = _confirmed_rows_by_mac(db)
 
     # Fence the whole batch before the first Ticket write.
     candidates = tuple(open_items(db))
     _prepare_close_graph(db, candidates)
-    # 1. Auto-close items whose condition no longer holds.
+    # 1. Record changed conditions for staff resolution review; do not auto-close.
     for ticket in candidates:
         meta = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
         mac = meta.get("radio_mac")
@@ -314,26 +321,29 @@ def evaluate(
             continue
         if meta.get("reason") == REASON_CONFLICT:
             if _mac_owner_count(db, mac) <= 1:
-                close_item(db, ticket, "MAC no longer maps to multiple subscribers.")
-                stats["closed_conflict_cleared"] += 1
+                stats["awaiting_resolution_notes_conflict_cleared"] += int(
+                    record_resolution_observation(
+                        db, ticket, "MAC no longer maps to multiple subscribers."
+                    )
+                )
         elif meta.get("reason") == REASON_AP_UNRESOLVED:
-            # Matched all along — the gap was the AP edge. Closed only once
+            # Matched all along — the gap was the AP edge. Observe only once
             # the confirmed row is parented to a topology node.
             row = confirmed.get(mac)
             if row is not None and row.parent_network_device_id is not None:
-                close_item(
+                recorded = record_resolution_observation(
                     db,
                     ticket,
                     f"Radio parented: device {row.id} now has a serving AP node.",
                 )
-                stats["closed_ap_resolved"] += 1
+                stats["awaiting_resolution_notes_ap_resolved"] += int(recorded)
         elif mac in confirmed:
-            close_item(
+            recorded = record_resolution_observation(
                 db,
                 ticket,
                 f"Radio matched: UISP-confirmed device {confirmed[mac].id}.",
             )
-            stats["closed_matched"] += 1
+            stats["awaiting_resolution_notes_matched"] += int(recorded)
 
     # 2. Manual placeholders (registered at install, uisp_device_id NULL).
     placeholders = (
@@ -386,4 +396,15 @@ def evaluate(
         stats["opened_not_adopted" if created else "bumped_not_adopted"] += 1
 
     db.flush()
-    return dict(stats)
+    return UnmatchedRadioReviewOutcome(
+        awaiting_resolution_notes_conflict_cleared=stats[
+            "awaiting_resolution_notes_conflict_cleared"
+        ],
+        awaiting_resolution_notes_ap_resolved=stats[
+            "awaiting_resolution_notes_ap_resolved"
+        ],
+        awaiting_resolution_notes_matched=stats["awaiting_resolution_notes_matched"],
+        placeholders_retired=stats["placeholders_retired"],
+        opened_not_adopted=stats["opened_not_adopted"],
+        bumped_not_adopted=stats["bumped_not_adopted"],
+    )

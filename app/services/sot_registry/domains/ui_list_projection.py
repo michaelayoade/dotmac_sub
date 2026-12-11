@@ -81,7 +81,9 @@ DOMAIN = DomainSOT(
             notes=(
                 "Read-only Self-Care report projections compose native owner facts. "
                 "They never copy CRM retention notes, dispositions, follow-ups, "
-                "campaign state, outreach history, or engagement records. Agent "
+                "campaign state, outreach history, or engagement records. "
+                "Report trends expose verified native event dates through typed "
+                "chart projections, without inferring missing historical evidence. Agent "
                 "analytics include only active service-team members, retain nullable "
                 "SLA configuration, and never rewrite legacy assignment rows."
             ),

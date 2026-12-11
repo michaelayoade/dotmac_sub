@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -117,6 +118,54 @@ def test_customer_report_activity_filters_before_limiting(db_session):
     assert feed[0]["message"] == "Report Operator Filtered Customer Report"
     assert "From 2026-01-01" in feed[0]["detail"]
     assert "Status: active" in feed[0]["detail"]
+
+
+def test_report_activity_is_scoped_before_limiting(db_session):
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    events = [
+        AuditEvent(
+            actor_type=AuditActorType.user,
+            actor_id="archived-report-operator",
+            action="GET",
+            entity_type=path,
+            is_success=True,
+            occurred_at=start + timedelta(seconds=index),
+            metadata_={"actor_name": "Report Operator"},
+        )
+        for index, path in enumerate(
+            (
+                "/admin/reports/network",
+                "/admin/reports/network/export",
+                "/admin/reports/customers",
+                "/admin/reports/revenue",
+                "/admin/reports/network/details",
+            )
+        )
+    ]
+    events.extend(
+        AuditEvent(
+            actor_type=AuditActorType.system,
+            action="GET",
+            entity_type="/admin/reports/unrelated",
+            is_success=True,
+            occurred_at=start + timedelta(minutes=index + 1),
+        )
+        for index in range(205)
+    )
+    db_session.add_all(events)
+    db_session.commit()
+
+    network = audit_helpers.recent_report_activity(
+        db_session, report=audit_helpers.ReportActivityScope.network
+    )
+    revenue = audit_helpers.recent_report_activity(
+        db_session, report=audit_helpers.ReportActivityScope.revenue
+    )
+
+    assert len(network) == 2
+    assert all("Reports Network" in item["message"] for item in network)
+    assert len(revenue) == 1
+    assert "Reports Revenue" in revenue[0]["message"]
 
 
 def test_log_audit_event_derives_system_user_actor_name_when_id_missing(db_session):

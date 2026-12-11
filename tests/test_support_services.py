@@ -44,6 +44,7 @@ from app.services.customer_identity_resolution import (
 from app.services.customer_support_links import ticket_customer_any_link_filter
 from app.services.domain_errors import DomainError
 from tests.staff_identity_fixtures import add_bound_staff_user
+from tests.support_resolution_helpers import resolution_staff_id
 
 
 def _ticket_payload(subscriber_id):
@@ -515,8 +516,9 @@ def test_ticket_legacy_resolved_create_and_update_are_stored_as_closed(
             title="Legacy create",
             subscriber_id=subscriber.id,
             status="resolved",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
         ),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
     )
     assert created.status == "closed"
 
@@ -527,8 +529,11 @@ def test_ticket_legacy_resolved_create_and_update_are_stored_as_closed(
     closed = support_service.tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status="resolved"),
-        actor_id=str(subscriber.id),
+        TicketUpdate(
+            status="resolved",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
     assert closed.status == "closed"
     assert closed.closed_at is not None
@@ -545,8 +550,11 @@ def test_crm_provenance_does_not_create_a_second_write_owner(db_session, subscri
     updated = support_service.tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status="closed"),
-        actor_id=str(subscriber.id),
+        TicketUpdate(
+            status="closed",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
     assert updated.status == "closed"
     comment = support_service.tickets.create_comment(
@@ -570,8 +578,9 @@ def test_resolution_confirmation_request_mints_token(db_session, subscriber):
     updated, token_row = support_service.tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
         grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     assert updated.status == TicketStatus.pending_confirmation.value
@@ -600,8 +609,9 @@ def test_resolution_confirmation_notifications_disabled_by_default(
     support_service.tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
         grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     assert db_session.query(Notification).count() == 0
@@ -640,8 +650,9 @@ def test_resolution_confirmation_queues_customer_notifications(
     support_service.tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
         grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     rows = (
@@ -681,7 +692,10 @@ def test_resolution_confirmation_confirm_closes_ticket(db_session, subscriber):
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
     _, token_row = support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id), actor_id=str(subscriber.id)
+        db_session,
+        str(ticket.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     confirmed = support_service.tickets.confirm_resolution(db_session, token_row)
@@ -698,7 +712,10 @@ def test_resolution_confirmation_dispute_reopens_ticket(db_session, subscriber):
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
     _, token_row = support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id), actor_id=str(subscriber.id)
+        db_session,
+        str(ticket.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     disputed = support_service.tickets.dispute_resolution(
@@ -722,8 +739,9 @@ def test_auto_confirm_pending_closes_after_grace_window(
     updated, _ = support_service.tickets.request_resolution_confirmation(
         db_session,
         str(ticket.id),
-        actor_id=str(subscriber.id),
+        actor_id=str(resolution_staff_id(db_session)),
         grace_hours=24,
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
     future = datetime.now(UTC) + timedelta(hours=25)
 
@@ -740,7 +758,9 @@ def test_auto_confirm_pending_closes_after_grace_window(
     assert updated.status == TicketStatus.closed.value
 
 
-def test_auto_confirm_pending_ignores_crm_provenance(db_session, subscriber):
+def test_legacy_pending_confirmation_without_notes_remains_pending(
+    db_session, subscriber
+):
     ticket = support_service.tickets.create(
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
@@ -755,12 +775,12 @@ def test_auto_confirm_pending_ignores_crm_provenance(db_session, subscriber):
 
     count = support_service.tickets.auto_confirm_pending(db_session)
 
-    assert count == 1
+    assert count == 0
     db_session.refresh(ticket)
     db_session.refresh(token_row)
-    assert ticket.status == TicketStatus.closed.value
-    assert token_row.is_active is False
-    assert token_row.responded_at is not None
+    assert ticket.status == TicketStatus.pending_confirmation.value
+    assert token_row.is_active is True
+    assert token_row.responded_at is None
 
 
 def test_authenticated_selfcare_resolution_uses_same_confirmation_owner(
@@ -770,7 +790,10 @@ def test_authenticated_selfcare_resolution_uses_same_confirmation_owner(
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
     support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id), actor_id=str(subscriber.id)
+        db_session,
+        str(ticket.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     confirmed = support_service.tickets.respond_to_resolution_for_customer(
@@ -786,7 +809,10 @@ def test_authenticated_selfcare_dispute_reopens_with_reason(db_session, subscrib
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
     support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id), actor_id=str(subscriber.id)
+        db_session,
+        str(ticket.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
 
     reopened = support_service.tickets.respond_to_resolution_for_customer(
@@ -808,7 +834,10 @@ def test_authenticated_selfcare_rejects_expired_confirmation(db_session, subscri
         db_session, _ticket_payload(subscriber.id), actor_id=str(subscriber.id)
     )
     _, token = support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id), actor_id=str(subscriber.id)
+        db_session,
+        str(ticket.id),
+        actor_id=str(resolution_staff_id(db_session)),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
     )
     token.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     db_session.commit()
@@ -827,13 +856,19 @@ def test_resolution_confirmation_rejects_closed_ticket(db_session, subscriber):
     support_service.tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status=TicketStatus.closed.value),
-        actor_id=str(subscriber.id),
+        TicketUpdate(
+            status=TicketStatus.closed.value,
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
 
     with pytest.raises(DomainError) as exc:
         support_service.tickets.request_resolution_confirmation(
-            db_session, str(ticket.id), actor_id=str(subscriber.id)
+            db_session,
+            str(ticket.id),
+            actor_id=str(resolution_staff_id(db_session)),
+            resolution_notes="Repair completed and stable service was verified with the customer.",
         )
 
     assert exc.value.code == "resolution_confirmation_not_eligible"
@@ -848,7 +883,10 @@ def test_resolution_confirmation_accepts_crm_provenance(
     ticket.metadata_ = {"crm_ticket_id": str(uuid4())}
     db_session.commit()
     _, token_row = support_service.tickets.request_resolution_confirmation(
-        db_session, str(ticket.id)
+        db_session,
+        str(ticket.id),
+        resolution_notes="Repair completed and stable service was verified with the customer.",
+        actor_id=str(resolution_staff_id(db_session)),
     )
 
     confirmed = support_service.tickets.confirm_resolution(db_session, token_row)
@@ -863,8 +901,11 @@ def test_native_ticket_writes_remain_enabled(db_session, subscriber):
     updated = support_service.tickets.update(
         db_session,
         str(ticket.id),
-        TicketUpdate(status="closed"),
-        actor_id=str(subscriber.id),
+        TicketUpdate(
+            status="closed",
+            resolution_notes="Repair completed and stable service was verified with the customer.",
+        ),
+        actor_id=str(resolution_staff_id(db_session)),
     )
 
     assert updated.status == "closed"

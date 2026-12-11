@@ -1,7 +1,10 @@
 """Migration-local baseline adoption refuses data and schema drift."""
 
+from collections.abc import Callable, Iterator
+
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import URL
 
 from scripts.migrations.completion_schema_contract import COMPLETION_TABLES
 from scripts.migrations.engineering_schema_contract import (
@@ -26,6 +29,16 @@ from tests.integration.test_project_engineering_plan_acceptance import (
 
 native_engine = migrated_engine_fixture
 scope = native_scope_fixture
+
+
+@pytest.fixture
+def adoption_engine(cloned_database: Callable[[str], URL]) -> Iterator[Engine]:
+    """The frozen adoption contract belongs to678, before later extensions."""
+    engine = create_engine(cloned_database("678_support_resolution_completion_basis"))
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.parametrize(
@@ -65,7 +78,7 @@ scope = native_scope_fixture
     ],
 )
 def test_precreated_schema_is_verified_before_adoption(
-    native_engine: Engine, statement: str, table_name: str
+    adoption_engine: Engine, statement: str, table_name: str
 ) -> None:
     expected = (
         ENGINEERING_TABLES
@@ -79,7 +92,7 @@ def test_precreated_schema_is_verified_before_adoption(
         CreationParentTable.review_decision,
         CreationParentTable.support_request,
     )
-    with native_engine.begin() as db:
+    with adoption_engine.begin() as db:
         verify_precreated_tables(
             db,
             expected=expected,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.stored_file import StoredFile
+from app.models.support import TicketStatus, parse_ticket_status
 from app.services import support as support_service
 from app.services import web_custom_fields as web_custom_fields_service
 from app.services import web_support_ticket_bulk as support_ticket_bulk_service
@@ -35,11 +36,19 @@ from app.services import (
     web_support_ticket_bulk_actions as support_ticket_bulk_actions_service,
 )
 from app.services import web_support_tickets as support_web_service
-from app.services.auth_dependencies import can, load_permission_keys, require_permission
+from app.services.auth_dependencies import (
+    can,
+    load_permission_keys,
+    require_permission,
+    require_permission_admission,
+)
 from app.services.domain_errors import DomainError
 from app.services.file_storage import build_content_disposition, file_uploads
 from app.services.list_query import ListQuery
 from app.services.object_storage import ObjectNotFoundError
+from app.services.owner_commands import CommandContext
+from app.services.permission_admission import PermissionAdmission
+from app.services.support_resolution_contracts import CloseTicketCommand
 from app.web.admin.field_note_access import resolve_staff_field_note_access
 from app.web.request_parsing import parse_json_body
 
@@ -1194,21 +1203,75 @@ def ticket_quick_status(
     request: Request,
     ticket_id: UUID,
     status: str = Form(...),
+    resolution_notes: str = Form(""),
+    intent_id: UUID = Form(default_factory=uuid4),
+    expected_cycle: int | None = Form(None, ge=0),
+    access: PermissionAdmission = Depends(
+        require_permission_admission("support:ticket:update")
+    ),
     db: Session = Depends(get_db),
 ):
     try:
-        support_web_service.quick_update_ticket(
-            db,
-            request=request,
-            ticket_id=str(ticket_id),
-            actor_id=_actor_id(request),
-            fields={"status": status},
-        )
-    except support_web_service.WebSupportTicketInputError as exc:
+        if parse_ticket_status(status) == TicketStatus.closed:
+            if expected_cycle is None:
+                raise support_service.SupportTicketError(
+                    code="resolution_notes_stale",
+                    message="Open the ticket and record resolution notes before closing it.",
+                )
+            support_service.close_ticket(
+                db,
+                command=CloseTicketCommand(
+                    ticket_id=ticket_id,
+                    expected_cycle=expected_cycle,
+                    resolution_notes=resolution_notes,
+                    access=access,
+                    context=CommandContext(
+                        command_id=intent_id,
+                        correlation_id=intent_id,
+                        actor=str(access.principal_id),
+                        scope="support.ticket:close_with_resolution_notes",
+                        reason="Staff recorded ticket resolution",
+                        idempotency_key=str(intent_id),
+                    ),
+                ),
+            )
+        else:
+            support_web_service.quick_update_ticket(
+                db,
+                request=request,
+                ticket_id=str(ticket_id),
+                actor_id=str(access.principal_id),
+                fields={"status": status},
+            )
+    except DomainError as exc:
+        if parse_ticket_status(status) == TicketStatus.closed:
+            if not can(request, "support:ticket:read"):
+                raise HTTPException(status_code=422, detail=exc.message) from exc
+            context = _ctx(request, db)
+            context.update(
+                support_web_service.build_ticket_detail_context(
+                    db,
+                    ticket_lookup=str(ticket_id),
+                    actor_id=str(access.principal_id),
+                )
+            )
+            context.update(
+                action_error=exc.message,
+                closure_notes=resolution_notes,
+                closure_intent_id=str(intent_id),
+                show_closure_notes=True,
+            )
+            return templates.TemplateResponse(
+                "admin/support/tickets/detail.html", context, status_code=422
+            )
         query = urlencode({"action_error": exc.message})
         return RedirectResponse(
             url=f"/admin/support/tickets/{ticket_id}?{query}", status_code=303
         )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Select a valid ticket status"
+        ) from exc
     return RedirectResponse(url=f"/admin/support/tickets/{ticket_id}", status_code=303)
 
 

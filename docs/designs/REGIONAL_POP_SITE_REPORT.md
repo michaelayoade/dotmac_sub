@@ -29,6 +29,17 @@ NAS devices, active customers, suspended customers, and those three financial
 measures. The previous separate currency collection cards are removed. The
 report filters have padded controls.
 
+The regional overview's Total Customers card links to the matching all-region
+Customer Report cohort when the viewer has customer read access. Regional row
+counts remain plain values: the customer register uses a narrower account-type
+scope, so its region filter cannot list the exact population counted here.
+
+The collection trend uses the same successful-payment eligibility and
+customer-to-region allocation as the selected view. It shows only the report's
+primary currency, labels that currency, and groups payment dates into daily,
+weekly, or monthly points for the selected inclusive range. Changing between
+regional and POP site views changes the membership weights used by the trend.
+
 The read is fresh on each request. A missing site or NAS link is visible as an
 Unassigned or missing count; the network operations owner repairs the canonical
 link, and the projection rebuilds by rerunning the report. No report cache or

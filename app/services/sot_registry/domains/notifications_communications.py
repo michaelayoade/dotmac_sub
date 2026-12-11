@@ -4994,7 +4994,8 @@ DOMAIN = DomainSOT(
             ),
             notes=(
                 "Performance cohorts default to 30 days and reject ranges over "
-                "366 days. "
+                "366 days. Conversation entry trends use the same team links and "
+                "first-message-or-created timestamp as team performance cohorts. "
                 "Escalations are current unresolved facts and are paginated in SQL."
             ),
             contract=_team_inbox_contract(

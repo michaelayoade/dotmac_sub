@@ -50,7 +50,12 @@
 
 {# Canonical list footer: result announcement, page-size state, and navigation
    all come from ListQuery/PageMeta. No caller assembles query strings. #}
-{% macro list_pagination(list_query, page_meta, base_url, entity='results', anchor=None, compact_range=false) %}
+{% macro _list_page_attributes(list_query, base_url, page, fragment, hx_endpoint=None, hx_target=None) -%}
+{% set url = list_query.url(base_url, page=page) ~ fragment -%}
+href="{{ url }}"{% if hx_endpoint and hx_target %} hx-get="{{ list_query.url(hx_endpoint, page=page) }}" hx-target="{{ hx_target }}" hx-swap="outerHTML" hx-push-url="{{ url }}"{% endif %}
+{%- endmacro %}
+
+{% macro list_pagination(list_query, page_meta, base_url, entity='results', anchor=None, compact_range=false, hx_endpoint=None, hx_target=None) %}
 {% set _fragment = '#' ~ anchor if anchor else '' %}
 {% if page_meta.total_items > 0 %}
 <div class="border-t border-slate-200 bg-slate-50/50 px-6 py-3 dark:border-slate-700 dark:bg-slate-800/50">
@@ -76,7 +81,7 @@
             {% if page_meta.total_pages > 1 %}
             <nav class="flex items-center gap-1" aria-label="{{ entity|capitalize }} pagination">
                 {% if page_meta.has_previous %}
-                <a href="{{ list_query.url(base_url, page=page_meta.page - 1) }}{{ _fragment }}" aria-label="Previous page"
+                <a {{ _list_page_attributes(list_query, base_url, page_meta.page - 1, _fragment, hx_endpoint, hx_target) }} aria-label="Previous page"
                    class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-400 dark:hover:bg-slate-700">Previous</a>
                 {% endif %}
                 {% for page in page_meta.navigation %}
@@ -85,12 +90,12 @@
                     {% elif page == page_meta.page %}
                     <span aria-current="page" class="rounded-lg bg-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-900 dark:bg-slate-700 dark:text-white">{{ page }}</span>
                     {% else %}
-                    <a href="{{ list_query.url(base_url, page=page) }}{{ _fragment }}" aria-label="Page {{ page }}"
+                    <a {{ _list_page_attributes(list_query, base_url, page, _fragment, hx_endpoint, hx_target) }} aria-label="Page {{ page }}"
                        class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-400 dark:hover:bg-slate-700">{{ page }}</a>
                     {% endif %}
                 {% endfor %}
                 {% if page_meta.has_next %}
-                <a href="{{ list_query.url(base_url, page=page_meta.page + 1) }}{{ _fragment }}" aria-label="Next page"
+                <a {{ _list_page_attributes(list_query, base_url, page_meta.page + 1, _fragment, hx_endpoint, hx_target) }} aria-label="Next page"
                    class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-400 dark:hover:bg-slate-700">Next</a>
                 {% endif %}
             </nav>

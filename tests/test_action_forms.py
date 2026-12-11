@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
+from jinja2 import Environment, FileSystemLoader
 
 from app.services.action_forms import (
     ActionConfirmation,
@@ -137,3 +141,50 @@ def test_select_fields_require_unique_declared_options() -> None:
                 ActionOption(value="same", label="Two"),
             ),
         )
+
+
+@pytest.mark.parametrize("minimum,maximum", [(0, 100), (-1, 100), (51, 50)])
+def test_action_fields_reject_invalid_length_ranges(minimum: int, maximum: int) -> None:
+    with pytest.raises(ValueError, match="min_length"):
+        ActionField(
+            key="notes",
+            label="Notes",
+            kind=ActionFieldKind.textarea,
+            min_length=minimum,
+            max_length=maximum,
+        )
+
+
+@pytest.mark.parametrize("kind", [ActionFieldKind.text, ActionFieldKind.textarea])
+def test_action_form_renders_owner_supplied_length_limits(
+    kind: ActionFieldKind,
+) -> None:
+    env = Environment(
+        loader=FileSystemLoader(Path(__file__).resolve().parents[1] / "templates"),
+        autoescape=True,
+    )
+    form = ActionForm(
+        key="support.notes",
+        title="Resolution notes",
+        description="Record the verified repair outcome.",
+        action_url="/preview",
+        submit_label="Save",
+        fields=(
+            ActionField(
+                key="notes",
+                label="Notes",
+                kind=kind,
+                required=True,
+                min_length=50,
+                max_length=80,
+            ),
+        ),
+    )
+    html = env.from_string(
+        '{% from "components/forms/action_form.html" import action_form with context %}'
+        "{{ action_form(form) }}"
+    ).render(
+        form=form, request=SimpleNamespace(state=SimpleNamespace(csrf_token="test"))
+    )
+    assert 'minlength="50"' in html
+    assert 'maxlength="80"' in html

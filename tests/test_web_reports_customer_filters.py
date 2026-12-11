@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 from app.models.bandwidth import BandwidthSample
 from app.models.subscriber import SubscriberStatus, UserType
@@ -64,52 +65,123 @@ def test_customer_growth_chart_has_readable_height_and_two_scales():
         encoding="utf-8"
     )
 
-    assert 'id="subscriber-growth-chart"' in page_template
-    assert "height: 260px; min-height: 260px;" in page_template
-    assert "yAxisID: 'yTotal'" in page_template
-    assert "yAxisID: 'yNew'" in page_template
+    assert '"subscriber-growth-chart"' in page_template
+    assert "min_height=260" in page_template
+    assert "secondary_axis=true" in page_template
 
 
-def test_customer_report_lazily_loads_details_in_requested_order():
+def test_customer_report_loads_summary_before_optional_drilldowns():
     page = Path("templates/admin/reports/subscribers.html").read_text(encoding="utf-8")
     details = Path("templates/admin/reports/_subscribers_details.html").read_text(
         encoding="utf-8"
     )
-    assert 'hx-trigger="revealed once"' in page
+    assert 'hx-trigger="load"' in page
     assert 'hx-get="/admin/reports/customers/content?' in page
-    assert "Active Customers by Plan" not in page
+    assert "Customers by Plan" not in page
+    assert details.index("By Status") < details.index("Matching Customers")
+    assert details.index("Recent Sign-ups") < details.index("Matching Customers")
     assert (
-        details.index("Customer Growth Trend")
-        < details.index("Active Customers by Plan")
+        details.index("Customer growth trend")
+        < details.index("Customers by Plan")
         < details.index("Regional Breakdown")
     )
-    assert details.count('value_size="24px"') == 2
+    assert 'hx-get="/admin/reports/customers/usage?' in details
+    assert 'hx-get="{{ matching_customers_data_url }}"' in details
+    assert (
+        "hx-push-url=\"{{ 'false' if show_customers else matching_customers_url }}\""
+        in details
+    )
 
 
-def test_matching_customers_scrolls_beyond_fifteen_and_has_page_search():
-    page_template = Path("templates/admin/reports/_subscribers_details.html").read_text(
+def test_customer_report_content_links_to_canonical_matching_customer_page(
+    monkeypatch,
+):
+    from starlette.requests import Request
+
+    from app.web.admin import reports as report_routes
+
+    details = web_reports.CustomerReportDetails(
+        total_subscribers=0,
+        status_breakdown={},
+        recent_subscribers=(),
+        date_from="2026-01-01",
+        date_to="",
+        status_filter="active",
+        growth_data={"labels": [], "total": [], "new": []},
+        growth_chart=web_reports.ChartProjection.empty("No customer history"),
+        plan_distribution={},
+        regional_breakdown=(),
+    )
+    monkeypatch.setattr(
+        report_routes.web_reports_service,
+        "get_customer_report_details",
+        lambda _db, *, query: details,
+    )
+    monkeypatch.setattr(
+        report_routes, "recent_customer_report_activity", lambda _db: []
+    )
+    monkeypatch.setattr(
+        report_routes.templates,
+        "TemplateResponse",
+        lambda _name, context: context,
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/admin/reports/customers/content",
+            "headers": [],
+            "query_string": b"",
+        }
+    )
+    context = report_routes.reports_subscribers_content(
+        request,
+        date_from=date(2026, 1, 1),
+        status=SubscriberStatus.active,
+        page=2,
+        per_page=10,
+        search="Ada & Sons",
+        sort="created_at",
+        dir="asc",
+        show_customers=False,
+        db=object(),
+    )
+    assert context["show_customers"] is False
+    assert context["growth_chart"] is details.growth_chart
+    page_url = urlparse(context["matching_customers_url"])
+    data_url = urlparse(context["matching_customers_data_url"])
+    assert page_url.path == "/admin/reports/customers"
+    assert page_url.fragment == "matching-customers"
+    assert data_url.path == "/admin/reports/customers/table"
+    assert parse_qs(page_url.query) == parse_qs(data_url.query)
+    assert parse_qs(page_url.query)["search"] == ["Ada & Sons"]
+    assert parse_qs(page_url.query)["page"] == ["2"]
+    assert parse_qs(page_url.query)["dir"] == ["asc"]
+    assert parse_qs(page_url.query)["show_customers"] == ["true"]
+
+
+def test_matching_customers_has_server_search_and_accessible_table():
+    page_template = Path("templates/admin/reports/_subscribers_table.html").read_text(
         encoding="utf-8"
     )
 
-    assert "customers|length > 15" in page_template
-    assert "max-height: 48rem; overflow-y: auto;" in page_template
     assert 'id="matching-customers-search"' in page_template
-    assert "Search displayed customers..." in page_template
-    assert "data-matching-customer-row" in page_template
-    assert 'id="matching-customers-no-results"' in page_template
-    assert 'class="h-[43.75rem] overflow-auto"' not in page_template
+    assert 'name="search"' in page_template
+    assert "Search all customers" in page_template
+    assert 'scope="col"' in page_template
+    assert 'scope="row"' in page_template
+    assert 'aria-sort="{{' in page_template
+    assert 'tabindex="0" role="region"' in page_template
+    assert "data-matching-customer-row" not in page_template
 
 
-def test_status_and_recent_signup_cards_use_matching_scrollable_heights():
+def test_status_and_recent_signup_cards_do_not_clip_content():
     page_template = Path("templates/admin/reports/_subscribers_details.html").read_text(
         encoding="utf-8"
     )
 
-    assert page_template.count('style="height: 13.02rem; overflow: hidden;"') == 2
-    assert page_template.count('style="height: calc(13.02rem - 3.5625rem);"') == 2
+    assert 'style="height: 13.02rem; overflow: hidden;"' not in page_template
     assert "height: 63px; min-height: 63px; max-height: 63px;" in page_template
-    assert 'style="min-height: 180px;"' not in page_template
-    assert 'class="h-[31rem] [&>div]:h-full"' not in page_template
 
 
 def test_customer_report_includes_usage_for_filtered_period(
@@ -130,20 +202,29 @@ def test_customer_report_includes_usage_for_filtered_period(
     )
     db_session.commit()
 
-    data = web_reports.get_subscribers_report_data(
-        db_session,
-        date_from="2026-01-01",
-        date_to="2026-01-31",
-        status="active",
+    cohort = web_reports.CustomerReportOverviewQuery(
+        date_from=date(2026, 1, 1),
+        date_to=date(2026, 1, 31),
+        status=SubscriberStatus.active,
     )
+    page = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(cohort=cohort),
+    )
+    usage = web_reports.get_customer_report_period_usage(db_session, query=cohort)
 
-    customer = data["customers"][0]
+    customer = page.customers[0]
     assert customer.email == subscriber.email
+    assert customer.detail_url == f"/admin/customers/person/{subscriber.id}"
+    assert (page.usage_date_from, page.usage_date_to) == (
+        "2026-01-01",
+        "2026-01-31",
+    )
     assert customer.period_avg_mbps == 5
     assert customer.period_usage_gb > 0
-    assert data["total_usage_gb"] == customer.period_usage_gb
-    assert data["usage_date_from"] == "2026-01-01"
-    assert data["usage_date_to"] == "2026-01-31"
+    assert usage.total_usage_gb == customer.period_usage_gb
+    assert usage.usage_date_from == "2026-01-01"
+    assert usage.usage_date_to == "2026-01-31"
 
     csv_content = web_reports.build_subscribers_export_csv(
         db_session,
@@ -207,12 +288,15 @@ def test_customer_report_prefers_recorded_bytes_over_samples_and_fills_history(
     assert rows[0].usage_bytes == 5 * 1024**3
     assert rows[0].source == usage_summary.PeriodUsageSource.recorded
 
-    data = web_reports.get_subscribers_report_data(
-        db_session, date_from="2026-01-01", date_to="2026-01-31"
+    usage = web_reports.get_customer_report_period_usage(
+        db_session,
+        query=web_reports.CustomerReportOverviewQuery(
+            date_from=date(2026, 1, 1), date_to=date(2026, 1, 31)
+        ),
     )
-    assert data["total_usage_gb"] == 5
-    assert data["usage_has_data"]
-    assert not data["usage_includes_estimate"]
+    assert usage.total_usage_gb == 5
+    assert usage.usage_has_data
+    assert not usage.usage_includes_estimate
 
     db_session.add(
         BandwidthSample(
@@ -241,13 +325,17 @@ def test_customer_report_marks_missing_usage_as_unavailable(db_session, subscrib
     subscriber.created_at = datetime(2026, 1, 10, tzinfo=UTC)
     db_session.commit()
 
-    data = web_reports.get_subscribers_report_data(
-        db_session, date_from="2026-01-01", date_to="2026-01-31"
+    cohort = web_reports.CustomerReportOverviewQuery(
+        date_from=date(2026, 1, 1), date_to=date(2026, 1, 31)
+    )
+    usage = web_reports.get_customer_report_period_usage(db_session, query=cohort)
+    page = web_reports.get_customer_report_page(
+        db_session, query=web_reports.CustomerReportPageQuery(cohort=cohort)
     )
 
-    assert data["total_usage_gb"] == 0
-    assert not data["usage_has_data"]
-    assert data["customers"][0].period_usage_source == (
+    assert usage.total_usage_gb == 0
+    assert not usage.usage_has_data
+    assert page.customers[0].period_usage_source == (
         usage_summary.PeriodUsageSource.unavailable
     )
 
@@ -269,10 +357,12 @@ def test_recent_signups_use_a_view_model_without_mutating_subscriber(
     subscriber.created_at = datetime(2026, 1, 10, tzinfo=UTC)
     db_session.commit()
 
-    data = web_reports.get_subscribers_report_data(db_session)
+    details = web_reports.get_customer_report_details(
+        db_session, query=web_reports.CustomerReportOverviewQuery()
+    )
 
     recent = next(
-        row for row in data["recent_subscribers"] if row.name == subscriber.name
+        row for row in details.recent_subscribers if row.name == subscriber.name
     )
     assert recent.derived_status == SubscriberStatus.active
     assert subscriber.status == SubscriberStatus.active

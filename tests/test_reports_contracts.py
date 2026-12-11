@@ -8,9 +8,10 @@ the exact filtered customer-report cohort that produced each number
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 from app.models.catalog import Subscription, SubscriptionStatus
 from app.models.lifecycle import LifecycleEventType, SubscriptionLifecycleEvent
@@ -39,7 +40,7 @@ def _make_subscriber(
     sub = Subscriber(
         first_name="Report",
         last_name=label,
-        email=f"{label}-{id(object())}@example.test",
+        email=f"{label}-{uuid4()}@example.test",
         status=status,
         is_active=is_active,
         updated_at=updated_at,
@@ -106,8 +107,10 @@ def test_subscribers_report_returns_kpi_contracts(db_session):
     _make_subscriber(db_session, AccountStatus.active)
     _make_subscriber(db_session, AccountStatus.suspended)
 
-    data = web_reports.get_subscribers_report_data(db_session)
-    kpis = data["subscriber_kpis"]
+    overview = web_reports.get_customer_report_overview(
+        db_session, query=web_reports.CustomerReportOverviewQuery()
+    )
+    kpis = overview.subscriber_kpis
 
     assert set(kpis) == {"total", "new_this_month", "active", "suspended"}
     for kpi in kpis.values():
@@ -143,11 +146,14 @@ def test_subscribers_kpi_value_unchanged_by_page_status_filter(db_session):
     _make_subscriber(db_session, AccountStatus.active)
     _make_subscriber(db_session, AccountStatus.suspended)
 
-    unfiltered = web_reports.get_subscribers_report_data(db_session)["subscriber_kpis"]
+    unfiltered = web_reports.get_customer_report_overview(
+        db_session, query=web_reports.CustomerReportOverviewQuery()
+    ).subscriber_kpis
     # Operator narrows the table to active-only; the overview tiles must not move.
-    filtered = web_reports.get_subscribers_report_data(
-        db_session, status=AccountStatus.active.value
-    )["subscriber_kpis"]
+    filtered = web_reports.get_customer_report_overview(
+        db_session,
+        query=web_reports.CustomerReportOverviewQuery(status=AccountStatus.active),
+    ).subscriber_kpis
 
     for key in ("total", "active", "suspended"):
         assert filtered[key].value.value == unfiltered[key].value.value
@@ -164,10 +170,13 @@ def test_subscribers_kpi_value_unchanged_by_page_status_filter(db_session):
 def test_subscribers_kpi_preserves_active_date_filter(db_session):
     _make_subscriber(db_session, AccountStatus.active)
 
-    data = web_reports.get_subscribers_report_data(
-        db_session, date_from="2026-01-01", date_to="2026-06-30"
+    overview = web_reports.get_customer_report_overview(
+        db_session,
+        query=web_reports.CustomerReportOverviewQuery(
+            date_from=date(2026, 1, 1), date_to=date(2026, 6, 30)
+        ),
     )
-    active_url = data["subscriber_kpis"]["active"].cohort_url
+    active_url = overview.subscriber_kpis["active"].cohort_url
     query = parse_qs(urlparse(active_url).query)
     assert query["date_from"] == ["2026-01-01"]
     assert query["date_to"] == ["2026-06-30"]
@@ -219,6 +228,95 @@ def test_customer_report_overview_does_not_load_detail_rows(db_session, monkeypa
 
     assert overview.subscriber_kpis["total"].value.value == 1
     assert overview.status_filter == AccountStatus.active.value
+
+    monkeypatch.setattr(
+        web_reports.usage_summary_service,
+        "period_usage_by_subscriber",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("the summary must not aggregate usage")
+        ),
+    )
+    details = web_reports.get_customer_report_details(
+        db_session,
+        query=web_reports.CustomerReportOverviewQuery(status=AccountStatus.active),
+    )
+    assert details.total_subscribers == 1
+
+
+def test_customer_report_page_bounds_usage_work_and_searches_whole_cohort(
+    db_session, monkeypatch
+):
+    for index in range(12):
+        row = _make_subscriber(db_session, AccountStatus.active)
+        row.first_name = f"Report{index:02d}"
+        row.created_at = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=index)
+    db_session.commit()
+    usage_batch_sizes: list[int] = []
+
+    def record_usage(_db, *, query):
+        usage_batch_sizes.append(len(query.subscriber_ids))
+        return ()
+
+    monkeypatch.setattr(
+        web_reports.usage_summary_service,
+        "period_usage_by_subscriber",
+        record_usage,
+    )
+    cohort = web_reports.CustomerReportOverviewQuery(status=AccountStatus.active)
+    page = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=cohort, page=2, per_page=10, search="Report"
+        ),
+    )
+    assert page.total == 12
+    assert len(page.customers) == 2
+    assert tuple(row.name for row in page.customers) == (
+        "Report01 active",
+        "Report00 active",
+    )
+    assert page.has_previous
+    assert not page.has_next
+    assert usage_batch_sizes == [2]
+    assert page.meta.start_item == 11
+    assert page.meta.end_item == 12
+    assert "show_customers=true" in page.list_query.url("/admin/reports/customers")
+
+    last = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=cohort, page=99, per_page=10, search="Report"
+        ),
+    )
+    assert last.page == 2
+    assert len(last.customers) == 2
+
+    ascending = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=cohort, per_page=10, search="Report", sort_dir="asc"
+        ),
+    )
+    assert ascending.customers[0].name == "Report00 active"
+    assert ascending.list_query.sort_dir == "asc"
+
+    full_name = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=cohort, search="Report00 active"
+        ),
+    )
+    assert full_name.total == 1
+    assert full_name.customers[0].name == "Report00 active"
+
+    missing = web_reports.get_customer_report_page(
+        db_session,
+        query=web_reports.CustomerReportPageQuery(
+            cohort=cohort, search="not-a-customer"
+        ),
+    )
+    assert missing.total == 0
+    assert missing.customers == ()
 
 
 # --------------------------------------------------------------------------
@@ -335,12 +433,17 @@ def test_churn_report_kpi_drilldowns_preserve_selected_period(db_session):
         period="3m",
         date_from="2026-06-01",
         date_to="2026-08-31",
+        status=AccountStatus.canceled.value,
     )
 
-    query = parse_qs(urlparse(report.churn_kpis["cancelled"].cohort_url).query)
-    assert query["period"] == ["3m"]
-    assert query["date_from"] == ["2026-06-01"]
-    assert query["date_to"] == ["2026-08-31"]
+    for key in ("cancelled", "churn_rate", "retention_rate"):
+        url = report.churn_kpis[key].cohort_url
+        assert urlparse(url).path == "/admin/reports/churn"
+        query = parse_qs(urlparse(url).query)
+        assert query["period"] == ["3m"]
+        assert query["date_from"] == ["2026-06-01"]
+        assert query["date_to"] == ["2026-08-31"]
+        assert query["status"] == ["canceled"]
 
 
 def test_churn_report_uses_lifecycle_event_after_subscriber_resumes(

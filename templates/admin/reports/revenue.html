@@ -1,11 +1,12 @@
 {% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, report_chart_card, table_head, table_row, empty_state, action_button, metric_row, animation_styles %}
+{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, report_trend_card, table_head, table_row, empty_state, action_button, metric_row, animation_styles, report_date_filter %}
 
 {% block title %}Revenue Report - Admin{% endblock %}
 
 {% block charts_js %}
 <script src="/static/js/vendor/echarts.min.js"></script>
 <script src="/static/js/echarts-charts.js"></script>
+<script src="/static/js/report-trends.js"></script>
 {% endblock %}
 
 {% block content %}
@@ -15,66 +16,46 @@
     {# Page Header #}
     {% call page_header(
         title="Revenue Report",
-        subtitle="Track revenue trends and billing performance",
+        subtitle="Track collections and billing performance",
         icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>',
         color="teal",
         color2="cyan"
     ) %}
         {% if can(request, "reports:billing:export") %}
-        <form method="GET" action="/admin/reports/revenue/export" class="flex items-center gap-2">
-            <label for="days" class="sr-only">Export period</label>
-            <select id="days" name="days" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-                <option value="30">Last 30 Days</option>
-                <option value="90">Last 90 Days</option>
-                <option value="365">Last Year</option>
-            </select>
-            <button type="submit" class="group inline-flex items-center px-4 py-2.5 text-sm gap-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700 shadow-sm transition-all hover:border-slate-300 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:bg-slate-700">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                Export
-            </button>
-        </form>
+        <a href="/admin/reports/revenue/export?date_from={{ date_from }}&amp;date_to={{ date_to }}" class="group inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:border-slate-300 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:bg-slate-700">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            Export
+        </a>
         {% endif %}
     {% endcall %}
 
+    {% call report_date_filter(
+        action="/admin/reports/revenue",
+        clear_url="/admin/reports/revenue",
+        date_from=date_from,
+        date_to=date_to,
+        id_prefix="revenue",
+        description="Dates apply to collections, the trend, and payments. Other cards show current or lifetime figures. Maximum range: 366 days.",
+        required=true
+    ) %}{% endcall %}
+
     {# KPI Cards #}
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-fade-in-up" style="animation-delay: 50ms;">
-        {{ stats_card("Total Collections", "₦" ~ "{:,.2f}".format(total_revenue), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="emerald", color2="teal", change=revenue_growth, compact_value=True) }}
-        {{ stats_card("Recurring Revenue", "₦" ~ "{:,.2f}".format(recurring_revenue), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>', color="blue", color2="indigo", compact_value=True) }}
-        {{ stats_card("Outstanding", "₦" ~ "{:,.2f}".format(outstanding_amount), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="amber", color2="orange", compact_value=True) }}
-        {{ stats_card("Collection Rate", "%.1f"|format(collection_rate) ~ "%", icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="violet", color2="purple", compact_value=True) }}
+        {{ stats_card("Total Collections", "₦" ~ "{:,.2f}".format(total_collections), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="emerald", color2="teal", compact_value=True) }}
+        {{ stats_card("Recurring Revenue (current)", "₦" ~ "{:,.2f}".format(recurring_revenue), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>', color="blue", color2="indigo", compact_value=True) }}
+        {{ stats_card("Outstanding (current)", "₦" ~ "{:,.2f}".format(outstanding_amount), icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="amber", color2="orange", compact_value=True) }}
+        {{ stats_card("Lifetime Collection Rate", "%.1f"|format(collection_rate) ~ "%", icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', color="violet", color2="purple", compact_value=True) }}
     </div>
 
     {# Compact report detail row #}
     <section data-revenue-overview-grid class="grid gap-6 lg:grid-cols-2 lg:items-start">
     <div class="min-w-0 animate-fade-in-up" style="animation-delay: 100ms;">
-    {% call report_chart_card("Revenue Trend", revenue_chart, "revenue-chart", color="teal", min_height=240) %}
-        <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const ctx = document.getElementById('revenue-chart');
-            if (!ctx) return;
-            const chartData = {
-                labels: {{ revenue_chart.labels | tojson | safe }},
-                datasets: [
-                    {
-                        label: 'Collections',
-                        data: {{ revenue_chart.series[0].values | tojson | safe }},
-                        borderColor: '#14b8a6',
-                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
-                        fill: true,
-                        tension: 0.4
-                    }
-                ]
-            };
-            const chart = DotmacCharts.createAreaChart(ctx, chartData, {});
-            DotmacCharts.registerChart('revenue-chart', chart);
-        });
-        </script>
-    {% endcall %}
+    {{ report_trend_card("Collections trend", revenue_chart, "revenue-chart", range_label=date_from ~ " – " ~ date_to, description="Successful collections in the selected period. Short ranges use daily or weekly points.", mode="area", color="teal") }}
     </div>
 
     {# Recent Payments #}
     <div class="min-w-0 animate-fade-in-up" style="animation-delay: 150ms;">
-    {% call card("Recent Payments", color="teal", padding=False) %}
+    {% call card("Payments in Period", color="teal", padding=False) %}
         {% if recent_payments %}
         <div class="max-h-[288px] overflow-x-hidden overflow-y-auto">
             <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700">
@@ -92,7 +73,7 @@
                 ]) }}
                 <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
                     {% for payment in recent_payments %}
-                    {% call table_row(payment.id) %}
+                    {% call table_row(color="teal") %}
                         <td class="truncate px-4 py-3 text-sm text-slate-900 dark:text-white">
                             {{ payment.paid_at | app_datetime('%b %d, %Y', include_tz=False) if payment.paid_at else (payment.created_at | app_datetime('%b %d, %Y', '-', include_tz=False)) }}
                         </td>
@@ -117,14 +98,14 @@
             </table>
         </div>
         {% else %}
-        <table class="min-w-full"><tbody>{{ empty_state("No recent payments", "Payments will appear here as they are recorded.") }}</tbody></table>
+        <table class="min-w-full"><tbody>{{ empty_state("No payments in this period", "Try another date range to see completed payments.") }}</tbody></table>
         {% endif %}
     {% endcall %}
     </div>
     </section>
 
     {% set activity_title = "Reports Activity" %}
-    {% set activity_link = "/admin/system/audit" %}
+    {% set activity_link = "/admin/system/audit" if can(request, "audit:read") else "" %}
     {% include "components/data/recent_activity_panel.html" %}
 </div>
 

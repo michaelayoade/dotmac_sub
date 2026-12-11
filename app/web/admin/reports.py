@@ -3,7 +3,7 @@
 import csv
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from html import escape
 from io import StringIO
@@ -28,6 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.http_query import OptionalDateQuery
 from app.models.billing import InvoiceDiscountSource, InvoiceStatus
 from app.models.catalog import SubscriptionStatus
 from app.models.sales import QuoteStatus
@@ -52,8 +53,9 @@ from app.services import web_document_discount_report as discount_report_service
 from app.services import web_reports as web_reports_service
 from app.services import web_reports_extended as web_reports_ext_service
 from app.services.audit_helpers import (
-    recent_activity_for_paths,
+    ReportActivityScope,
     recent_customer_report_activity,
+    recent_report_activity,
 )
 from app.services.auth_dependencies import (
     can,
@@ -71,6 +73,7 @@ from app.services.ncc_filing_profile import (
 )
 from app.services.owner_commands import CommandContext
 from app.services.sales import reports as sales_reports_service
+from app.services.ui_contracts import ChartProjection
 from app.timezone import APP_TIMEZONE
 
 templates = Jinja2Templates(directory="templates")
@@ -155,6 +158,9 @@ class SalesReportContext(TypedDict):
     date_from: str
     date_to: str
     note: str
+    trend_chart: ChartProjection
+    trend_range: str
+    trend_note: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -605,7 +611,13 @@ def _sales_report_window(
     date_from: str | None, date_to: str | None
 ) -> tuple[datetime, datetime]:
     end_at = _parse_date_end(date_to) or datetime.now(UTC)
-    start_at = _parse_date_start(date_from) or end_at - timedelta(days=30)
+    start_at = _parse_date_start(date_from) or datetime.combine(
+        end_at.date() - timedelta(days=29), time.min, UTC
+    )
+    if start_at > end_at:
+        raise HTTPException(
+            status_code=422, detail="Start date must not follow end date"
+        )
     return start_at, end_at
 
 
@@ -621,6 +633,10 @@ def _sales_lead_report_context(
         db,
         start_at=start_at,
         end_at=end_at,
+    )
+    trend_chart = sales_reports_service.lead_activity_trend(
+        db,
+        query=sales_reports_service.SalesTrendQuery(start_at=start_at, end_at=end_at),
     )
     names = _sales_agent_names(db, {row.agent_id for row in report})
     rows: list[SalesReportRow] = [
@@ -667,6 +683,9 @@ def _sales_lead_report_context(
             "native blocked/suspended-to-active lifecycle event; CRM engagement "
             "history is not included."
         ),
+        "trend_chart": trend_chart,
+        "trend_range": f"{start_at.date().isoformat()} – {end_at.date().isoformat()}",
+        "trend_note": "Lead creation and wins use their recorded event dates; other KPIs follow their existing period rules.",
     }
 
 
@@ -678,6 +697,10 @@ def _sales_order_report_context(
         db,
         start_at=start_at,
         end_at=end_at,
+    )
+    trend_chart = sales_reports_service.sales_order_activity_trend(
+        db,
+        query=sales_reports_service.SalesTrendQuery(start_at=start_at, end_at=end_at),
     )
     names = _sales_agent_names(db, {row.agent_id for row in report})
     rows: list[SalesReportRow] = [
@@ -727,6 +750,9 @@ def _sales_order_report_context(
         "date_from": date_from or "",
         "date_to": date_to or "",
         "note": "Order KPIs are scoped by sales-order creation date; values are grouped by currency.",
+        "trend_chart": trend_chart,
+        "trend_range": f"{start_at.date().isoformat()} – {end_at.date().isoformat()}",
+        "trend_note": "Trend points use order creation and payment dates; table KPIs remain an order-creation cohort.",
     }
 
 
@@ -852,10 +878,23 @@ def sales_order_performance_export(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_revenue(request: Request, db: Session = Depends(get_db)):
+def reports_revenue(
+    request: Request,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+):
     from app.web.admin import get_current_user, get_sidebar_stats
 
-    report_data = web_reports_service.get_revenue_report_data(db=db)
+    try:
+        report_data = web_reports_service.get_revenue_report_data(
+            db=db,
+            query=web_reports_service.RevenueReportQuery(
+                date_from=date_from, date_to=date_to
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     context = {
         "request": request,
@@ -863,15 +902,18 @@ def reports_revenue(request: Request, db: Session = Depends(get_db)):
         "active_menu": "reports",
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
-        "total_revenue": report_data.total_revenue,
-        "revenue_growth": report_data.revenue_growth,
+        "date_from": report_data.date_from.isoformat(),
+        "date_to": report_data.date_to.isoformat(),
+        "total_collections": report_data.total_collections,
         "recurring_revenue": report_data.recurring_revenue,
         "outstanding_amount": report_data.outstanding_amount,
         "outstanding_count": report_data.outstanding_count,
         "collection_rate": report_data.collection_rate,
         "recent_payments": report_data.recent_payments,
         "revenue_chart": report_data.revenue_chart,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
+        "recent_activities": recent_report_activity(
+            db, report=ReportActivityScope.revenue
+        ),
     }
     return templates.TemplateResponse("admin/reports/revenue.html", context)
 
@@ -880,8 +922,21 @@ def reports_revenue(request: Request, db: Session = Depends(get_db)):
     "/revenue/export",
     dependencies=[Depends(require_permission("reports:billing:export"))],
 )
-def reports_revenue_export(days: int | None = None, db: Session = Depends(get_db)):
-    content = web_reports_service.build_revenue_export_csv(db=db, days=days)
+def reports_revenue_export(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    days: int | None = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        content = web_reports_service.build_revenue_export_csv(
+            db=db,
+            query=web_reports_service.RevenueReportQuery(
+                date_from=date_from, date_to=date_to, days=days
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(
         content,
         media_type="text/csv",
@@ -917,17 +972,22 @@ def reports_regional_performance(
     if view not in {"regions", "pop-sites"}:
         raise HTTPException(status_code=400, detail="Unsupported regional report view")
     try:
+        report_query = _regional_report_query(
+            date_from=date_from, date_to=date_to, region_id=region_id
+        )
         report_data = (
             web_reports_service.get_pop_site_regional_report_data
             if view == "pop-sites"
             else web_reports_service.get_regional_report_data
         )(
             db,
-            query=_regional_report_query(
-                date_from=date_from,
-                date_to=date_to,
-                region_id=region_id,
-            ),
+            query=report_query,
+        )
+        trend_chart = web_reports_service.regional_collections_trend(
+            db,
+            query=report_query,
+            view=view,
+            currency=report_data.primary_currency,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -940,7 +1000,10 @@ def reports_regional_performance(
         "sidebar_stats": get_sidebar_stats(db),
         "report": report_data,
         "report_view": view,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
+        "trend_chart": trend_chart,
+        "recent_activities": recent_report_activity(
+            db, report=ReportActivityScope.regional_performance
+        ),
     }
     return templates.TemplateResponse(
         "admin/reports/regional_performance.html", context
@@ -985,6 +1048,28 @@ def reports_regional_performance_export(
     )
 
 
+def _customer_report_cohort(
+    *, date_from: date | None, date_to: date | None, status: str | None
+) -> web_reports_service.CustomerReportOverviewQuery:
+    if date_to == date.max:
+        raise HTTPException(
+            status_code=422, detail="End date must be before 9999-12-31"
+        )
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(
+            status_code=422, detail="Start date must not follow end date"
+        )
+    try:
+        selected_status = AccountStatus(status) if status else None
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Select a valid account status"
+        ) from exc
+    return web_reports_service.CustomerReportOverviewQuery(
+        date_from=date_from, date_to=date_to, status=selected_status
+    )
+
+
 @router.get(
     "/customers",
     response_class=HTMLResponse,
@@ -997,24 +1082,24 @@ def reports_regional_performance_export(
 )
 def reports_subscribers(
     request: Request,
-    date_from: date | None = None,
-    date_to: date | None = None,
-    status: AccountStatus | None = None,
+    date_from: OptionalDateQuery = None,
+    date_to: OptionalDateQuery = None,
+    status: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=10, le=200),
+    search: str = Query(default="", max_length=120),
+    sort: Literal["created_at"] = "created_at",
+    dir: Literal["asc", "desc"] = "desc",
+    show_customers: bool = False,
     eager: bool = False,
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
 
-    overview = web_reports_service.get_customer_report_overview(
-        db,
-        query=web_reports_service.CustomerReportOverviewQuery(
-            date_from=date_from,
-            date_to=date_to,
-            status=status,
-        ),
+    cohort = _customer_report_cohort(
+        date_from=date_from, date_to=date_to, status=status
     )
+    overview = web_reports_service.get_customer_report_overview(db, query=cohort)
 
     context: dict[str, object] = {
         "request": request,
@@ -1028,18 +1113,31 @@ def reports_subscribers(
         "date_to": overview.date_to,
         "status_filter": overview.status_filter,
         "status_options": overview.status_options,
+        "page": page,
+        "per_page": per_page,
+        "search": search,
+        "sort": sort,
+        "dir": dir,
+        "show_customers": show_customers,
         "eager": eager,
     }
     if eager:
-        context.update(
-            web_reports_service.get_subscribers_report_data(
-                db,
-                date_from=overview.date_from or None,
-                date_to=overview.date_to or None,
-                status=overview.status_filter or None,
+        details = web_reports_service.get_customer_report_details(db, query=cohort)
+        context.update(asdict(details))
+        context["growth_chart"] = details.growth_chart
+        context["customer_page"] = web_reports_service.get_customer_report_page(
+            db,
+            query=web_reports_service.CustomerReportPageQuery(
+                cohort=cohort,
                 page=page,
                 per_page=per_page,
-            )
+                search=search,
+                sort_by=sort,
+                sort_dir=dir,
+            ),
+        )
+        context["usage_report"] = asdict(
+            web_reports_service.get_customer_report_period_usage(db, query=cohort)
         )
         context["recent_activities"] = recent_customer_report_activity(db)
     return templates.TemplateResponse("admin/reports/subscribers.html", context)
@@ -1052,28 +1150,113 @@ def reports_subscribers(
 )
 def reports_subscribers_content(
     request: Request,
-    date_from: date | None = None,
-    date_to: date | None = None,
-    status: AccountStatus | None = None,
+    date_from: OptionalDateQuery = None,
+    date_to: OptionalDateQuery = None,
+    status: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=10, le=200),
+    search: str = Query(default="", max_length=120),
+    sort: Literal["created_at"] = "created_at",
+    dir: Literal["asc", "desc"] = "desc",
+    show_customers: bool = False,
     db: Session = Depends(get_db),
 ):
-    report_data = web_reports_service.get_subscribers_report_data(
-        db,
-        date_from=date_from.isoformat() if date_from else None,
-        date_to=date_to.isoformat() if date_to else None,
-        status=status.value if status else None,
-        page=page,
-        per_page=per_page,
+    cohort = _customer_report_cohort(
+        date_from=date_from, date_to=date_to, status=status
+    )
+    details = web_reports_service.get_customer_report_details(db, query=cohort)
+    list_query = web_reports_service.customer_report_list_query(
+        web_reports_service.CustomerReportPageQuery(
+            cohort=cohort,
+            page=page,
+            per_page=per_page,
+            search=search,
+            sort_by=sort,
+            sort_dir=dir,
+        )
     )
     return templates.TemplateResponse(
         "admin/reports/_subscribers_details.html",
         {
             "request": request,
-            **report_data,
+            **asdict(details),
+            "growth_chart": details.growth_chart,
+            "eager": False,
+            "show_customers": show_customers,
+            "matching_customers_url": list_query.url("/admin/reports/customers")
+            + "#matching-customers",
+            "matching_customers_data_url": list_query.url(
+                "/admin/reports/customers/table"
+            ),
             "recent_activities": recent_customer_report_activity(db),
         },
+    )
+
+
+@router.get(
+    "/customers/table",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("customer:read"))],
+)
+def reports_customers_table(
+    request: Request,
+    date_from: OptionalDateQuery = None,
+    date_to: OptionalDateQuery = None,
+    status: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=10, le=200),
+    search: str = Query(default="", max_length=120),
+    sort: Literal["created_at"] = "created_at",
+    dir: Literal["asc", "desc"] = "desc",
+    db: Session = Depends(get_db),
+):
+    cohort = _customer_report_cohort(
+        date_from=date_from, date_to=date_to, status=status
+    )
+    customer_page = web_reports_service.get_customer_report_page(
+        db,
+        query=web_reports_service.CustomerReportPageQuery(
+            cohort=cohort,
+            page=page,
+            per_page=per_page,
+            search=search,
+            sort_by=sort,
+            sort_dir=dir,
+        ),
+    )
+    return templates.TemplateResponse(
+        "admin/reports/_subscribers_table.html",
+        {
+            "request": request,
+            "customer_page": customer_page,
+            "date_from": date_from.isoformat() if date_from else "",
+            "date_to": date_to.isoformat() if date_to else "",
+            "status_filter": cohort.status.value if cohort.status else "",
+        },
+    )
+
+
+@router.get(
+    "/customers/usage",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("customer:read"))],
+)
+def reports_customers_usage(
+    request: Request,
+    date_from: OptionalDateQuery = None,
+    date_to: OptionalDateQuery = None,
+    status: str | None = None,
+    db: Session = Depends(get_db),
+):
+    usage = web_reports_service.get_customer_report_period_usage(
+        db,
+        query=_customer_report_cohort(
+            date_from=date_from, date_to=date_to, status=status
+        ),
+    )
+    return templates.TemplateResponse(
+        "admin/reports/_subscribers_usage.html",
+        {"request": request, "usage_report": asdict(usage)},
     )
 
 
@@ -1202,7 +1385,9 @@ def reports_churn(
         "status_filter": report_data.status_filter,
         "date_from": report_data.date_from,
         "date_to": report_data.date_to,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
+        "recent_activities": recent_report_activity(
+            db, report=ReportActivityScope.churn
+        ),
     }
     return templates.TemplateResponse("admin/reports/churn.html", context)
 
@@ -1296,7 +1481,9 @@ def reports_network(
         "network_as_of": report_data.as_of,
         "device_health_chart": report_data.device_health_chart,
         "ip_pool_chart": report_data.ip_pool_chart,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
+        "recent_activities": recent_report_activity(
+            db, report=ReportActivityScope.network
+        ),
     }
     return templates.TemplateResponse("admin/reports/network.html", context)
 
@@ -1350,9 +1537,13 @@ def reports_technician(
         "technician_stats": report_data["technician_stats"],
         "job_type_breakdown": report_data["job_type_breakdown"],
         "recent_completions": report_data["recent_completions"],
+        "trend_chart": report_data["trend_chart"],
+        "trend_range": report_data["trend_range"],
         "date_from": report_data["date_from"],
         "date_to": report_data["date_to"],
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
+        "recent_activities": recent_report_activity(
+            db, report=ReportActivityScope.technician
+        ),
     }
     return templates.TemplateResponse("admin/reports/technician.html", context)
 
@@ -1426,6 +1617,18 @@ def reports_ticket_sla(
 
     start_at = _parse_date_start(date_from)
     end_at = _parse_date_end(date_to)
+    trend_to = end_at.date() if end_at else datetime.now(UTC).date()
+    trend_from = (
+        start_at.date()
+        if start_at
+        else trend_to - timedelta(days=min(29, trend_to.toordinal() - 1))
+    )
+    try:
+        trend_query = ticket_sla_reports_service.TicketSlaTrendQuery(
+            date_from=trend_from, date_to=trend_to
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     report_summary = ticket_sla_reports_service.summary(
         db=db,
         query=ticket_sla_reports_service.TicketSlaSummaryQuery(
@@ -1461,6 +1664,9 @@ def reports_ticket_sla(
             per_page=15,
         ),
     )
+    trend_chart = ticket_sla_reports_service.ticket_sla_trend_chart(
+        db, query=trend_query
+    )
     context = {
         "request": request,
         "active_page": "reports-ticket-sla",
@@ -1473,10 +1679,10 @@ def reports_ticket_sla(
         "summary": report_summary,
         "team_drilldown_urls": team_drilldown_urls,
         "region_drilldown_urls": region_drilldown_urls,
-        "trend": ticket_sla_reports_service.trend_daily(db, start_at, end_at),
+        "trend_chart": trend_chart,
+        "trend_range": f"{trend_from.isoformat()} – {trend_to.isoformat()}",
         "violations": violation_page.rows,
         "violation_page": violation_page,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
     return templates.TemplateResponse("admin/reports/ticket_sla.html", context)
 
@@ -1623,6 +1829,7 @@ def reports_support_csat(
     rows = support_csat_service.report_rows(db, query)
     summary = support_csat_service.report_summary(db, query)
     trend = support_csat_service.report_trend(db, query)
+    trend_chart = support_csat_service.report_trend_chart(points=trend, query=query)
     agent_options, team_options, channel_options = (
         support_csat_service.report_filter_options(db)
     )
@@ -1648,10 +1855,10 @@ def reports_support_csat(
         "rows": _csat_report_rows(rows),
         "summary": summary,
         "trend": trend,
+        "trend_chart": trend_chart,
         "agent_options": agent_options,
         "team_options": team_options,
         "channel_options": channel_options,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
     return templates.TemplateResponse("admin/reports/support_csat.html", context)
 
@@ -1966,6 +2173,9 @@ def reports_inbox_performance(
         cast(int, row["response_sla_breached_count"]) for row in team_rows
     )
     responded_total = sum(cast(int, row["responded_count"]) for row in team_rows)
+    trend_chart = team_inbox_metrics_service.inbox_conversation_trend(
+        db, query=summary_query
+    )
     context = {
         "request": request,
         "active_page": "reports-inbox-performance",
@@ -1976,6 +2186,7 @@ def reports_inbox_performance(
         "include_inactive": include_inactive,
         "date_from": effective_from,
         "date_to": effective_to,
+        "trend_chart": trend_chart,
         "team_rows": team_rows,
         "team_table_rows": team_table_rows,
         "team_search": (team_search or "").strip(),
@@ -1998,7 +2209,6 @@ def reports_inbox_performance(
         "breach_rate_percent": _percent(
             breached_total / inbound_total if inbound_total else None
         ),
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
     return templates.TemplateResponse("admin/reports/inbox_performance.html", context)
 
@@ -2106,7 +2316,6 @@ def reports_inbox_escalations(
         "per_page": per_page,
         "has_previous": page > 1,
         "has_next": page * per_page < escalation_page.total_count,
-        "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
     return templates.TemplateResponse("admin/reports/inbox_escalations.html", context)
 

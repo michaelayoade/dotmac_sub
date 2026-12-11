@@ -8,6 +8,7 @@ from uuid import UUID
 from app.services.action_readiness import ActionReadiness
 from app.services.owner_commands import CommandContext
 from app.services.permission_admission import PermissionAdmission
+from app.services.ticket_resolution_notes import ResolutionNotesPolicy
 from app.services.topology.outage_completion_contracts import (
     ComplaintResolutionScope,
     ReviewedComplaintResolutionScope,
@@ -18,10 +19,27 @@ from app.services.topology.outage_completion_contracts import (
 class SupportResolutionRequestCommand:
     context: CommandContext
     ticket_id: UUID
+    resolution_notes: str
     actor_id: UUID | None = None
     grace_hours: int = 24
     access: PermissionAdmission | None = None
     reviewed_shared_scopes: tuple[ReviewedComplaintResolutionScope, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CloseTicketCommand:
+    context: CommandContext
+    ticket_id: UUID
+    resolution_notes: str
+    access: PermissionAdmission
+    expected_cycle: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CloseTicketOutcome:
+    ticket_id: UUID
+    status: Literal["closed"]
+    resolution_note_id: UUID
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -40,6 +58,7 @@ class SupportResolutionPreview:
     current_request_id: UUID | None
     requested_at: datetime | None
     deadline: datetime | None
+    notes_policy: ResolutionNotesPolicy
     shared_scopes: tuple[ComplaintResolutionScope, ...] = ()
 
 
