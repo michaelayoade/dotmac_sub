@@ -1,5 +1,6 @@
 """Admin billing bank-transfer payment-proof routes."""
 
+from typing import TypedDict
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -11,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.api.payment_proof_errors import payment_proof_http_status
 from app.db import get_db
 from app.http_query import OptionalDateQuery
-from app.models.payment_proof import PaymentProofStatus
 from app.services import web_billing_payment_proofs as web_payment_proofs_service
 from app.services.action_forms import ActionFormSubmission
 from app.services.auth_dependencies import has_permission, require_permission
@@ -35,6 +35,22 @@ PAYMENT_PROOF_LIST = ListDefinition(
     ),
     default_sort="created_at",
     per_page_options=tuple(range(10, 101)),
+)
+
+
+class ProofStatusOption(TypedDict):
+    value: str
+    label: str
+
+
+_PROOF_STATUS_OPTIONS: tuple[ProofStatusOption, ...] = (
+    {"value": "", "label": "All statuses"},
+    *(
+        ProofStatusOption(
+            value=status.value, label=status.value.replace("_", " ").title()
+        )
+        for status in web_payment_proofs_service.PROOF_STATUSES
+    ),
 )
 
 
@@ -75,10 +91,15 @@ def payment_proofs_list(
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    try:
-        selected_status = PaymentProofStatus(status) if status else None
-    except ValueError:
-        selected_status = None
+    selected_status = next(
+        (
+            item
+            for item in web_payment_proofs_service.PROOF_STATUSES
+            if item.value == status
+        ),
+        None,
+    )
+    status_value = selected_status.value if selected_status else ""
     try:
         filters = web_payment_proofs_service.PaymentProofListQuery(
             status=selected_status,
@@ -94,7 +115,7 @@ def payment_proofs_list(
     list_query = PAYMENT_PROOF_LIST.build_query(
         search=None,
         filters={
-            "status": selected_status.value if selected_status else None,
+            "status": status_value or None,
             "subscriber": filters.subscriber_search,
             "submitted_from": submitted_from,
             "submitted_to": submitted_to,
@@ -109,8 +130,8 @@ def payment_proofs_list(
         {
             "request": request,
             "proofs": state.proofs,
-            "statuses": tuple(status.value for status in PaymentProofStatus),
-            "status_filter": selected_status.value if selected_status else "",
+            "status_options": _PROOF_STATUS_OPTIONS,
+            "status_filter": status_value,
             "subscriber_search": filters.subscriber_search or "",
             "submitted_from": submitted_from,
             "submitted_to": submitted_to,

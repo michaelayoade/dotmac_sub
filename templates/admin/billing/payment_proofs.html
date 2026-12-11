@@ -54,11 +54,7 @@
         <form method="get" action="/admin/billing/payment-proofs" class="flex flex-wrap items-end gap-4">
             <div class="sm:w-48">
                 <label for="proof-status" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Status</label>
-                {% set status_choices = namespace(items=[{"value": "", "label": "All statuses"}]) %}
-                {% for status in statuses %}
-                {% set status_choices.items = status_choices.items + [{"value": status, "label": status | replace('_', ' ') | title}] %}
-                {% endfor %}
-                {{ filter_select("status", status_choices.items, status_filter, color="emerald", attrs={"id": "proof-status"}) }}
+                {{ filter_select("status", status_options, status_filter, color="emerald", attrs={"id": "proof-status"}) }}
             </div>
             <div class="min-w-52 flex-1 sm:max-w-xs">
                 <label for="proof-subscriber" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Subscriber</label>

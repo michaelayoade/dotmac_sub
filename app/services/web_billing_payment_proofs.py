@@ -32,9 +32,7 @@ from app.services.action_readiness import (
     ReadinessState,
 )
 from app.services.domain_errors import DomainError
-from app.services.list_query import (
-    PageMeta,
-)
+from app.services.list_query import PageMeta
 from app.services.owner_commands import CommandContext
 from app.services.payment_proofs import PaymentProofReviewEligibility
 from app.services.web_action_readiness import ReadinessPanel, readiness_panel
@@ -54,6 +52,7 @@ _IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 VERIFY_ACTION_KEY = "payment_proof.verify"
 REJECT_ACTION_KEY = "payment_proof.reject"
 CORRECT_DUPLICATE_ACTION_KEY = "payment_proof.correct_duplicate"
+PROOF_STATUSES = tuple(PaymentProofStatus)
 
 
 @dataclass(frozen=True)
