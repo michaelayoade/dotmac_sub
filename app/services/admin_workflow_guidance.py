@@ -2507,6 +2507,12 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         _action("review-sales-orders", "Review sales orders", 2),
         _action("verify-sales-identity", "Verify sales identity", 3),
     ),
+    "sales-campaigns": (
+        _action("draft-campaign", "Create a campaign draft", 0),
+        _action("build-campaign-audience", "Prepare the sequence and audience", 1),
+        _action("review-campaign-delivery", "Review campaign delivery", 2),
+        _action("track-campaign-delivery", "Manage senders and track delivery", 3),
+    ),
     "sales-lead-intake": (
         _action("review-lead-intake", "Review lead intake rollout", 0),
         _action(
@@ -2942,7 +2948,13 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
     AdminHelpNavigationSection(
         "sales",
         "Sales",
-        ("sales-overview", "sales-lead-intake", "sales-quotes", "sales-orders"),
+        (
+            "sales-overview",
+            "sales-lead-intake",
+            "sales-campaigns",
+            "sales-quotes",
+            "sales-orders",
+        ),
         LEAD_READ_PERMISSION,
     ),
     AdminHelpNavigationSection(

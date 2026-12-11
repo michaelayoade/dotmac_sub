@@ -229,11 +229,12 @@
     {{ nav_link("Surveys", "/admin/surveys", icon_reports, "surveys", permission="customer:read") }}
     {{ nav_link("Sales", "/admin/sales", icon_sales, "sales", permission="crm:lead:read") }}
     {% if "admin" in (request.state.auth|default({}, true)).get("roles", []) %}
+    {% set sales_campaign_label = "Campaigns" %}
     <div x-show="!sidebarCollapsed">
-        {{ subnav_link("Campaigns", "/admin/sales/campaigns", "sales-campaigns") }}
+        {{ subnav_link(sales_campaign_label, "/admin/sales/campaigns", "sales-campaigns") }}
     </div>
     <div x-show="sidebarCollapsed" x-cloak>
-        {{ nav_link("Campaigns", "/admin/sales/campaigns", icon_sales, "sales-campaigns") }}
+        {{ nav_link(sales_campaign_label, "/admin/sales/campaigns", icon_sales, "sales-campaigns") }}
     </div>
     {% endif %}
     {{ nav_link("Service Requests", "/admin/service-requests", icon_provisioning, "service-requests", permission="provisioning:read") }}
