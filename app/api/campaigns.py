@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_staff_audit_actor
 from app.db import get_db
-from app.models.notification import SuppressionReason, SuppressionScope
+from app.models.notification import (
+    NotificationChannel,
+    SuppressionReason,
+    SuppressionScope,
+)
+from app.schemas.action_readiness import ActionReadinessRead
 from app.schemas.campaigns import (
     CampaignAudienceBuildRead,
     CampaignCreate,
+    CampaignDetailRead,
+    CampaignImpactPreviewRead,
     CampaignRead,
     CampaignRecipientRead,
     CampaignSenderCreate,
@@ -26,7 +35,10 @@ from app.schemas.campaigns import (
 from app.schemas.common import ListResponse
 from app.schemas.notification import CommunicationSuppressionRead
 from app.services import comms_campaigns, communication_eligibility
+from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import require_user_auth
+from app.services.db_session_adapter import db_session_adapter
+from app.services.domain_errors import DomainError
 from app.services.response import list_response
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
@@ -139,8 +151,20 @@ def update_campaign(
     campaign_id: UUID,
     payload: CampaignUpdate,
     db: Session = Depends(get_db),
+    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    campaign = comms_campaigns.update_campaign_committed(db, campaign_id, payload)
+    try:
+        campaign = comms_campaigns.update_campaign_committed(
+            db=db,
+            campaign_id=campaign_id,
+            payload=payload,
+            confirmation_token=confirmation_token,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
     return _campaign_read(campaign)
 
 
@@ -161,13 +185,60 @@ def send_campaign_batch(
     campaign_id: UUID,
     batch_size: int = Query(default=100, ge=1, le=1000),
     db: Session = Depends(get_db),
+    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    result = comms_campaigns.send_campaign_batch_committed(
-        db,
-        campaign_id,
-        batch_size=batch_size,
-    )
+    try:
+        result = comms_campaigns.send_campaign_batch_committed(
+            db=db,
+            campaign_id=campaign_id,
+            batch_size=batch_size,
+            confirmation_token=confirmation_token,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
     return CampaignSendRead(**result.__dict__)
+
+
+def _impact_read(
+    preview: comms_campaigns.CampaignImpactPreview,
+) -> CampaignImpactPreviewRead:
+    return CampaignImpactPreviewRead(
+        readiness=ActionReadinessRead.from_projection(
+            preview.readiness, include_staff_detail=True
+        ),
+        selected=preview.selected,
+        eligible=preview.eligible,
+        skipped=preview.skipped,
+        confirmation_token=preview.confirmation_token,
+        additional_pending=preview.additional_pending,
+    )
+
+
+@router.get("/{campaign_id}/send/preview", response_model=CampaignImpactPreviewRead)
+def preview_campaign_send(
+    campaign_id: UUID,
+    batch_size: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+) -> CampaignImpactPreviewRead:
+    return _impact_read(
+        comms_campaigns.preview_campaign_send(
+            db=db, campaign_id=campaign_id, batch_size=batch_size
+        )
+    )
+
+
+@router.get("/{campaign_id}/schedule/preview", response_model=CampaignImpactPreviewRead)
+def preview_campaign_schedule(
+    campaign_id: UUID, scheduled_at: datetime, db: Session = Depends(get_db)
+) -> CampaignImpactPreviewRead:
+    return _impact_read(
+        comms_campaigns.preview_campaign_schedule(
+            db=db, campaign_id=campaign_id, scheduled_at=scheduled_at
+        )
+    )
 
 
 @router.get(
@@ -323,35 +394,51 @@ def list_campaign_suppressions(
 )
 def create_campaign_suppression(
     payload: SuppressionCreate,
-    auth=Depends(require_user_auth),
-    db: Session = Depends(get_db),
-):
+    actor: AuditActor = Depends(require_staff_audit_actor),
+) -> CommunicationSuppressionRead:
     # Scope is pinned to `marketing`. An operator suppressing someone from the
     # campaign screen is recording a marketing refusal -- it is not authority to
     # stop sending that customer their invoice. `all` is for hard bounces and
     # erasure requests, and this is not the endpoint that sets it.
-    suppression = communication_eligibility.suppress_committed(
-        db,
-        channel=payload.channel,
-        address=payload.address,
-        scope=SuppressionScope.marketing,
-        reason=SuppressionReason.manual,
-        subscriber_id=payload.subscriber_id,
-        note=payload.note,
-        created_by=_actor_id(auth) or "admin",
-    )
-    return suppression
+    try:
+        with db_session_adapter.owner_command_session() as db:
+            return communication_eligibility.suppress_committed(
+                db=db,
+                channel=payload.channel,
+                address=payload.address,
+                scope=SuppressionScope.marketing,
+                reason=SuppressionReason.manual,
+                subscriber_id=payload.subscriber_id,
+                note=payload.note,
+                audit_actor=actor,
+            )
+    except communication_eligibility.InvalidSuppressionAddress as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.delete("/suppressions", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/suppressions", status_code=status.HTTP_204_NO_CONTENT, response_model=None
+)
 def delete_campaign_suppression(
-    channel: str = Query(...),
-    address: str = Query(...),
+    channel: NotificationChannel,
+    address: str = Query(min_length=1, max_length=320),
+    actor: AuditActor = Depends(require_staff_audit_actor),
+) -> None:
+    with db_session_adapter.owner_command_session() as db:
+        communication_eligibility.unsuppress_marketing_committed(
+            db=db, channel=channel, address=address, audit_actor=actor
+        )
+
+
+@router.get("/{campaign_id}", response_model=CampaignDetailRead)
+def read_campaign_detail(
+    campaign_id: UUID,
     db: Session = Depends(get_db),
-):
-    communication_eligibility.unsuppress_marketing_committed(
-        db, channel=channel, address=address
-    )
+) -> CampaignDetailRead:
+    try:
+        return comms_campaigns.read_campaign_detail(db=db, campaign_id=campaign_id)
+    except comms_campaigns.CampaignDetailNotFound as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
 
 
 def _unsubscribe(token: str, db: Session) -> CampaignUnsubscribeRead:

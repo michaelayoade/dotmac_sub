@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import secrets
 import zoneinfo
@@ -35,6 +36,15 @@ from app.models.subscriber import Reseller, Subscriber, SubscriberStatus
 from app.models.team_inbox import (
     InboxConversation,
 )
+from app.schemas.campaigns import (
+    CampaignCreate,
+    CampaignDetailRead,
+    CampaignSenderCreate,
+    CampaignSenderUpdate,
+    CampaignStepCreate,
+    CampaignStepUpdate,
+    CampaignUpdate,
+)
 from app.services import (
     communication_eligibility,
     team_inbox_campaigns,
@@ -42,6 +52,14 @@ from app.services import (
     team_outbound,
 )
 from app.services import email as email_service
+from app.services.action_readiness import (
+    ActionableBlocker,
+    ActionReadiness,
+    BlockerEvidence,
+    ReadinessState,
+)
+from app.services.audit_adapter import AuditActor, AuditRecord, audit_adapter
+from app.services.bulk_actions import membership_scope_token
 from app.services.common import coerce_uuid
 from app.services.communication_intents import (
     CommunicationClass,
@@ -49,6 +67,8 @@ from app.services.communication_intents import (
     submit,
 )
 from app.services.customer_identity_normalization import normalize_phone_identifier
+from app.services.domain_errors import DomainError
+from app.services.notification import evaluate_customer_notification_policy
 from app.services.settings_spec import resolve_boolean
 
 NON_CONTACTABLE_STATUSES = {
@@ -89,6 +109,37 @@ class CampaignSendResult:
     suppressed: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class CampaignImpactPreview:
+    readiness: ActionReadiness
+    selected: int
+    eligible: int
+    skipped: int
+    confirmation_token: str | None
+    additional_pending: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _AudienceCandidate:
+    subscriber: Subscriber
+    address: str | None
+    email: str | None
+    blocked_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ImpactMember:
+    reference: UUID
+    address: str | None
+    step_id: UUID | None
+    eligible: bool
+
+    def fingerprint_material(self) -> str:
+        return json.dumps(
+            (self.reference, self.address, self.step_id, self.eligible), default=str
+        )
+
+
 @dataclass(frozen=True)
 class CampaignStepMaterializeResult:
     campaign_id: UUID
@@ -124,11 +175,33 @@ def _assert_periodic_campaign_admission_enabled(db: Session) -> None:
     )
 
 
-def _campaign_or_404(db: Session, campaign_id: str | UUID) -> Campaign:
+def _active_campaign(db: Session, campaign_id: str | UUID) -> Campaign | None:
     campaign = db.get(Campaign, coerce_uuid(campaign_id))
-    if campaign is None or not campaign.is_active:
+    return campaign if campaign is not None and campaign.is_active else None
+
+
+def _campaign_or_404(db: Session, campaign_id: str | UUID) -> Campaign:
+    campaign = _active_campaign(db, campaign_id)
+    if campaign is None:
         raise HTTPException(status_code=404, detail="Campaign not found")
     return campaign
+
+
+class CampaignDetailNotFound(DomainError):
+    def __init__(self) -> None:
+        super().__init__(
+            code="communications.campaigns.detail_not_found",
+            message="Campaign not found",
+            retryable=False,
+        )
+
+
+def read_campaign_detail(db: Session, *, campaign_id: UUID) -> CampaignDetailRead:
+    """Return saved editor values without changing the campaign or its audience."""
+    campaign = _active_campaign(db, campaign_id)
+    if campaign is None:
+        raise CampaignDetailNotFound
+    return CampaignDetailRead.model_validate(campaign, from_attributes=True)
 
 
 def _campaign_for_update_or_404(db: Session, campaign_id: str | UUID) -> Campaign:
@@ -296,6 +369,7 @@ def _segment_query(db: Session, campaign: Campaign):
         )
         query = query.filter(Subscriber.billing_mode.in_([str(item) for item in modes]))
 
+    query = query.order_by(Subscriber.id)
     limit = segment.get("limit")
     if isinstance(limit, int) and limit > 0:
         query = query.limit(limit)
@@ -386,7 +460,7 @@ def _sender_or_404(db: Session, sender_id: str | UUID) -> CampaignSender:
     return sender
 
 
-def create_sender(db: Session, payload) -> CampaignSender:
+def create_sender(db: Session, payload: CampaignSenderCreate) -> CampaignSender:
     sender = CampaignSender(
         name=payload.name,
         sender_key=payload.sender_key.strip().lower(),
@@ -398,7 +472,9 @@ def create_sender(db: Session, payload) -> CampaignSender:
     return sender
 
 
-def update_sender(db: Session, sender_id: str | UUID, payload) -> CampaignSender:
+def update_sender(
+    db: Session, sender_id: str | UUID, payload: CampaignSenderUpdate
+) -> CampaignSender:
     sender = _sender_or_404(db, sender_id)
     for field_name, value in payload.model_dump(exclude_unset=True).items():
         if field_name == "metadata":
@@ -445,8 +521,16 @@ def _validate_step_content(campaign: Campaign, step: CampaignStep) -> None:
         raise HTTPException(status_code=400, detail="Step subject is required")
 
 
-def create_campaign_step(db: Session, campaign_id: str | UUID, payload) -> CampaignStep:
-    campaign = _campaign_or_404(db, campaign_id)
+def create_campaign_step(
+    db: Session,
+    campaign_id: str | UUID,
+    payload: CampaignStepCreate,
+    *,
+    require_review: bool = False,
+) -> CampaignStep:
+    campaign = _campaign_for_update_or_404(db, campaign_id)
+    if require_review:
+        _require_unstarted_campaign(campaign)
     if campaign.campaign_type != CampaignType.nurture.value:
         raise HTTPException(status_code=409, detail="Only nurture campaigns have steps")
     if campaign.status == CampaignStatus.sending.value:
@@ -489,9 +573,16 @@ def create_campaign_step(db: Session, campaign_id: str | UUID, payload) -> Campa
 
 
 def update_campaign_step(
-    db: Session, campaign_id: str | UUID, step_id: str | UUID, payload
+    db: Session,
+    campaign_id: str | UUID,
+    step_id: str | UUID,
+    payload: CampaignStepUpdate,
+    *,
+    require_review: bool = False,
 ) -> CampaignStep:
-    campaign = _campaign_or_404(db, campaign_id)
+    campaign = _campaign_for_update_or_404(db, campaign_id)
+    if require_review:
+        _require_unstarted_campaign(campaign)
     step = _step_or_404(db, campaign.id, step_id)
     if campaign.status == CampaignStatus.sending.value:
         raise HTTPException(
@@ -515,9 +606,15 @@ def update_campaign_step(
 
 
 def delete_campaign_step(
-    db: Session, campaign_id: str | UUID, step_id: str | UUID
+    db: Session,
+    campaign_id: str | UUID,
+    step_id: str | UUID,
+    *,
+    require_review: bool = False,
 ) -> None:
-    campaign = _campaign_or_404(db, campaign_id)
+    campaign = _campaign_for_update_or_404(db, campaign_id)
+    if require_review:
+        _require_unstarted_campaign(campaign)
     step = _step_or_404(db, campaign.id, step_id)
     sent = (
         db.query(CampaignRecipient.id)
@@ -561,9 +658,15 @@ def within_send_window(campaign: Campaign, now: datetime) -> bool:
 
 
 def create_campaign(
-    db: Session, payload, *, created_by_system_user_id: str | UUID | None = None
+    db: Session,
+    payload: CampaignCreate,
+    *,
+    created_by_system_user_id: str | UUID | None = None,
+    require_review: bool = False,
 ) -> Campaign:
     if payload.scheduled_at is not None:
+        if require_review:
+            raise _preview_conflict()
         _assert_periodic_campaign_admission_enabled(db)
     campaign = Campaign(
         name=payload.name,
@@ -597,13 +700,44 @@ def create_campaign(
     return campaign
 
 
-def update_campaign(db: Session, campaign_id: str | UUID, payload) -> Campaign:
-    campaign = _campaign_or_404(db, campaign_id)
+def update_campaign(
+    db: Session,
+    campaign_id: str | UUID,
+    payload: CampaignUpdate,
+    *,
+    confirmation_token: str | None = None,
+    require_review: bool = False,
+) -> Campaign:
+    campaign = _campaign_for_update_or_404(db, campaign_id)
     if campaign.status == CampaignStatus.sending.value:
         raise HTTPException(
             status_code=409, detail="Sending campaigns cannot be edited"
         )
     changes = payload.model_dump(exclude_unset=True)
+    if require_review:
+        if payload.status == CampaignStatus.scheduled.value:
+            if confirmation_token is None:
+                raise _preview_conflict()
+        elif changes.keys() == {"status"} and payload.status in {
+            CampaignStatus.paused.value,
+            CampaignStatus.canceled.value,
+        }:
+            _require_pause_or_cancel(campaign, proposed_status=payload.status)
+        elif {"status", "scheduled_at"} & changes.keys():
+            raise _preview_conflict()
+        else:
+            _require_unstarted_campaign(campaign)
+    if confirmation_token is not None:
+        if (
+            changes.keys() != {"status", "scheduled_at"}
+            or payload.status != CampaignStatus.scheduled.value
+            or payload.scheduled_at is None
+        ):
+            raise _preview_conflict()
+        _verify_confirmation(
+            _schedule_preview(db, campaign=campaign, scheduled_at=payload.scheduled_at),
+            confirmation_token,
+        )
     if (
         changes.get("status") == CampaignStatus.scheduled.value
         and campaign.status != CampaignStatus.scheduled.value
@@ -663,17 +797,9 @@ def list_campaign_recipients(
     )
 
 
-def build_recipient_list(
-    db: Session,
-    campaign_id: str | UUID,
-    *,
-    limit: int | None = None,
-) -> CampaignAudienceBuildResult:
-    campaign = _campaign_or_404(db, campaign_id)
-    _validate_campaign_values(campaign)
-    created = 0
-    existing = 0
-    skipped: Counter[str] = Counter()
+def _audience_candidates(
+    db: Session, *, campaign: Campaign, limit: int | None = None
+) -> tuple[_AudienceCandidate, ...]:
     query = _segment_query(db, campaign)
     if limit is not None and limit > 0:
         query = query.limit(limit)
@@ -688,42 +814,70 @@ def build_recipient_list(
     )
     financially_excluded = _financial_excluded(db, campaign, subscribers)
 
-    for subscriber in subscribers:
+    def candidate(subscriber: Subscriber) -> _AudienceCandidate:
         address, email = _recipient_address(campaign, subscriber)
-        if not address:
-            skipped["missing_address"] += 1
-            continue
-        if (
-            subscriber.status.value in NON_CONTACTABLE_STATUSES
-            or not subscriber.is_active
-        ):
-            skipped["inactive_subscriber"] += 1
-            continue
-        if subscriber.reseller is not None and not subscriber.reseller.is_active:
-            skipped["inactive_reseller"] += 1
-            continue
-        if address in blocked:
-            skipped["suppressed"] += 1
-            continue
-        if subscriber.id in financially_excluded:
-            skipped["financial_position"] += 1
-            continue
-        already_exists = (
-            db.query(CampaignRecipient.id)
-            .filter(CampaignRecipient.campaign_id == campaign.id)
-            .filter(CampaignRecipient.subscriber_id == subscriber.id)
-            .filter(CampaignRecipient.step_id.is_(None))
-            .first()
-            is not None
+        reason = (
+            "missing_address"
+            if not address
+            else _campaign_recipient_blocker(subscriber, address, blocked)
         )
-        if already_exists:
+        if reason is None and subscriber.id in financially_excluded:
+            reason = "financial_position"
+        return _AudienceCandidate(subscriber, address, email, reason)
+
+    return tuple(candidate(subscriber) for subscriber in subscribers)
+
+
+def _campaign_recipient_blocker(
+    subscriber: Subscriber, address: str, blocked: set[str]
+) -> str | None:
+    if not subscriber.is_active or subscriber.status.value in NON_CONTACTABLE_STATUSES:
+        return "inactive_subscriber"
+    if subscriber.reseller is not None and not subscriber.reseller.is_active:
+        return "inactive_reseller"
+    if address in blocked:
+        return "suppressed"
+    return None
+
+
+def _base_recipient_subscribers(db: Session, *, campaign_id: UUID) -> set[UUID]:
+    return {
+        subscriber_id
+        for (subscriber_id,) in db.query(CampaignRecipient.subscriber_id)
+        .filter(CampaignRecipient.campaign_id == campaign_id)
+        .filter(CampaignRecipient.step_id.is_(None))
+        .all()
+    }
+
+
+def build_recipient_list(
+    db: Session,
+    campaign_id: str | UUID,
+    *,
+    limit: int | None = None,
+    require_review: bool = False,
+) -> CampaignAudienceBuildResult:
+    campaign = _campaign_for_update_or_404(db, campaign_id)
+    _validate_campaign_values(campaign)
+    if require_review:
+        _require_unstarted_campaign(campaign)
+    created = 0
+    existing = 0
+    skipped: Counter[str] = Counter()
+    recorded_subscribers = _base_recipient_subscribers(db, campaign_id=campaign.id)
+    for candidate in _audience_candidates(db, campaign=campaign, limit=limit):
+        if candidate.blocked_reason:
+            skipped[candidate.blocked_reason] += 1
+            continue
+        if candidate.subscriber.id in recorded_subscribers:
             existing += 1
             continue
+        assert candidate.address is not None
         recipient = CampaignRecipient(
             campaign_id=campaign.id,
-            subscriber_id=subscriber.id,
-            address=address,
-            email=email,
+            subscriber_id=candidate.subscriber.id,
+            address=candidate.address,
+            email=candidate.email,
             status=CampaignRecipientStatus.pending.value,
             unsubscribe_token=_new_unsubscribe_token(),
             metadata_={"source": "native_campaign_audience"},
@@ -949,33 +1103,412 @@ def _render_message_for_recipient(
     )
 
 
+def _pending_campaign_recipients(
+    db: Session, *, campaign_id: UUID, batch_size: int | None = None
+) -> list[CampaignRecipient]:
+    query = (
+        db.query(CampaignRecipient)
+        .filter(CampaignRecipient.campaign_id == campaign_id)
+        .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
+        .order_by(CampaignRecipient.created_at.asc(), CampaignRecipient.id.asc())
+    )
+    if batch_size is not None:
+        query = query.limit(batch_size)
+    return query.all()
+
+
+def _campaign_can_queue(
+    db: Session,
+    *,
+    campaign: Campaign,
+    subscriber: Subscriber,
+    address: str,
+) -> bool:
+    return (
+        subscriber.marketing_opt_in
+        and evaluate_customer_notification_policy(
+            db,
+            subscriber_id=subscriber.id,
+            channel=NotificationChannel(campaign.channel),
+            category=MARKETING_CATEGORY,
+            event_type="campaign.send",
+            recipient=address,
+            requested_status=NotificationStatus.queued,
+        ).accepted
+    )
+
+
+def _impact_preview(
+    db: Session,
+    *,
+    campaign: Campaign,
+    action: str,
+    requested_scope: str,
+    members: list[_ImpactMember],
+    blocker: str | None = None,
+    verified_sender: tuple[dict[str, object], str | None] | None = None,
+    verified_steps: list[CampaignStep] | None = None,
+    remaining: list[_ImpactMember] | None = None,
+) -> CampaignImpactPreview:
+    now = _now()
+    eligible = sum(member.eligible for member in members)
+    sender = verified_sender
+    try:
+        _validate_campaign_values(campaign)
+        if eligible and sender is None:
+            sender = _sender_delivery_metadata(db, campaign)
+    except HTTPException as exc:
+        if exc.status_code not in {400, 409}:
+            raise
+        blocker = blocker or str(exc.detail)
+    if not eligible and blocker is None:
+        blocker = "No eligible recipients were found. Build or review the audience."
+
+    owner = "communications.campaigns"
+    blockers = (
+        (
+            ActionableBlocker(
+                code="campaign_" + action + "_blocked",
+                owner=owner,
+                staff_detail=blocker,
+                customer_message="The campaign action is not available.",
+                evidence=BlockerEvidence(summary=blocker, observed_at=now),
+            ),
+        )
+        if blocker
+        else ()
+    )
+    readiness = ActionReadiness(
+        action_key="campaign_" + action,
+        subject_type="campaign",
+        subject_id=str(campaign.id),
+        owner=owner,
+        evaluated_at=now,
+        state=ReadinessState.blocked if blockers else ReadinessState.ready,
+        blockers=blockers,
+    )
+    token = None
+    if readiness.is_ready:
+        detail = CampaignDetailRead.model_validate(campaign, from_attributes=True)
+        steps = (
+            verified_steps
+            if verified_steps is not None
+            else list_campaign_steps(db, campaign.id)
+        )
+        scope = json.dumps(
+            (
+                action,
+                requested_scope,
+                detail.model_dump(mode="json"),
+                sender,
+                [
+                    (
+                        step.id,
+                        step.step_index,
+                        step.is_active,
+                        step.delay_days,
+                        step.delay_hours,
+                        step.subject,
+                        step.body_text,
+                        step.body_html,
+                    )
+                    for step in steps
+                ],
+            ),
+            default=str,
+            sort_keys=True,
+        )
+        token = membership_scope_token(
+            scope,
+            [member.fingerprint_material() for member in members]
+            + [
+                "remaining:" + member.fingerprint_material()
+                for member in remaining or []
+            ],
+        )
+    return CampaignImpactPreview(
+        readiness,
+        len(members),
+        eligible,
+        len(members) - eligible,
+        token,
+        len(remaining or []),
+    )
+
+
+def _pending_impact(
+    db: Session,
+    *,
+    campaign: Campaign,
+    recipients: list[CampaignRecipient],
+    check_queue_policy: bool = True,
+) -> list[_ImpactMember]:
+    blocked = _blocked_addresses(
+        db,
+        channel=campaign.channel,
+        addresses=[recipient.address for recipient in recipients],
+    )
+    return [
+        _ImpactMember(
+            recipient.id,
+            recipient.address,
+            recipient.step_id,
+            _campaign_recipient_blocker(
+                recipient.subscriber, recipient.address, blocked
+            )
+            is None
+            and recipient.subscriber.marketing_opt_in
+            and (
+                not check_queue_policy
+                or _campaign_can_queue(
+                    db,
+                    campaign=campaign,
+                    subscriber=recipient.subscriber,
+                    address=recipient.address,
+                )
+            ),
+        )
+        for recipient in recipients
+    ]
+
+
+def _send_preview(
+    db: Session,
+    *,
+    campaign: Campaign,
+    batch_size: int,
+    members: list[_ImpactMember],
+    remaining: list[_ImpactMember],
+    verified_sender: tuple[dict[str, object], str | None] | None = None,
+    verified_steps: list[CampaignStep] | None = None,
+) -> CampaignImpactPreview:
+    return _impact_preview(
+        db,
+        campaign=campaign,
+        action="send",
+        requested_scope=str(batch_size),
+        members=members,
+        remaining=remaining,
+        verified_sender=verified_sender,
+        verified_steps=verified_steps,
+        blocker=(
+            "Campaign is not sendable" if not _campaign_sendable(campaign) else None
+        ),
+    )
+
+
+def preview_campaign_send(
+    db: Session, *, campaign_id: UUID, batch_size: int
+) -> CampaignImpactPreview:
+    campaign = _campaign_or_404(db, campaign_id)
+    pending = _pending_campaign_recipients(db, campaign_id=campaign.id)
+    return _send_preview(
+        db,
+        campaign=campaign,
+        batch_size=batch_size,
+        members=_pending_impact(
+            db,
+            campaign=campaign,
+            recipients=pending[:batch_size],
+        ),
+        remaining=_pending_impact(
+            db,
+            campaign=campaign,
+            recipients=pending[batch_size:],
+            check_queue_policy=False,
+        ),
+    )
+
+
+def _schedule_preview(
+    db: Session, *, campaign: Campaign, scheduled_at: datetime
+) -> CampaignImpactPreview:
+    blocker = None
+    if scheduled_at.utcoffset() is None or scheduled_at <= _now():
+        blocker = "Choose a future scheduled time with a timezone."
+    elif campaign.sending_started_at is not None or campaign.status in {
+        CampaignStatus.sending.value,
+        CampaignStatus.completed.value,
+        CampaignStatus.canceled.value,
+    }:
+        blocker = "This campaign cannot be scheduled in its current status."
+    elif not resolve_boolean(db, SettingDomain.comms, "campaign_processing_enabled"):
+        blocker = "Scheduled campaign admission is disabled."
+
+    pending = _pending_campaign_recipients(db, campaign_id=campaign.id)
+    members = _pending_impact(
+        db, campaign=campaign, recipients=pending, check_queue_policy=False
+    )
+    existing = _base_recipient_subscribers(db, campaign_id=campaign.id)
+    members.extend(
+        _ImpactMember(
+            candidate.subscriber.id,
+            candidate.address,
+            None,
+            candidate.blocked_reason is None,
+        )
+        for candidate in _audience_candidates(db, campaign=campaign)
+        if candidate.subscriber.id not in existing
+    )
+    return _impact_preview(
+        db,
+        campaign=campaign,
+        action="schedule",
+        requested_scope=(
+            scheduled_at.astimezone(UTC).isoformat()
+            if scheduled_at.utcoffset() is not None
+            else scheduled_at.isoformat()
+        ),
+        members=members,
+        blocker=blocker,
+    )
+
+
+def preview_campaign_schedule(
+    db: Session, *, campaign_id: UUID, scheduled_at: datetime
+) -> CampaignImpactPreview:
+    return _schedule_preview(
+        db, campaign=_campaign_or_404(db, campaign_id), scheduled_at=scheduled_at
+    )
+
+
+def _preview_conflict() -> DomainError:
+    return DomainError(
+        code="campaign_preview_changed",
+        message="The campaign or its impact changed. Review a fresh preview before confirming.",
+        retryable=False,
+    )
+
+
+def _require_unstarted_campaign(campaign: Campaign | CampaignDetailRead) -> None:
+    if campaign.sending_started_at is not None or campaign.status not in {
+        CampaignStatus.draft.value,
+        CampaignStatus.paused.value,
+    }:
+        raise DomainError(
+            code="campaign_edit_unavailable",
+            message="Only unstarted drafts and paused campaigns can be edited. Pause a scheduled campaign first.",
+            retryable=False,
+        )
+
+
+def _require_pause_or_cancel(
+    campaign: Campaign | CampaignDetailRead, *, proposed_status: str
+) -> None:
+    allowed_sources = {CampaignStatus.scheduled.value}
+    if campaign.campaign_type == CampaignType.nurture.value:
+        allowed_sources.add(CampaignStatus.completed.value)
+    if proposed_status == CampaignStatus.canceled.value:
+        allowed_sources.update(
+            {
+                CampaignStatus.draft.value,
+                CampaignStatus.paused.value,
+                CampaignStatus.failed.value,
+            }
+        )
+    if campaign.status not in allowed_sources:
+        raise DomainError(
+            code="campaign_transition_unavailable",
+            message="This action is unavailable from the campaign's current status.",
+            retryable=False,
+        )
+
+
+def _campaign_sendable(campaign: Campaign | CampaignDetailRead) -> bool:
+    return campaign.status not in {
+        CampaignStatus.canceled.value,
+        CampaignStatus.completed.value,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignStaffActions:
+    edit: bool
+    edit_steps: bool
+    send: bool
+    pause: bool
+    cancel: bool
+
+
+def staff_campaign_actions(campaign: CampaignDetailRead) -> CampaignStaffActions:
+    """Evaluate the same transition preconditions the write owner enforces."""
+    try:
+        _require_unstarted_campaign(campaign)
+        edit = True
+    except DomainError:
+        edit = False
+
+    def transition_allowed(status: CampaignStatus) -> bool:
+        try:
+            _require_pause_or_cancel(campaign, proposed_status=status)
+        except DomainError:
+            return False
+        return True
+
+    return CampaignStaffActions(
+        edit=edit,
+        edit_steps=edit and campaign.campaign_type == CampaignType.nurture.value,
+        send=_campaign_sendable(campaign),
+        pause=transition_allowed(CampaignStatus.paused),
+        cancel=transition_allowed(CampaignStatus.canceled),
+    )
+
+
+def _verify_confirmation(preview: CampaignImpactPreview, token: str) -> None:
+    if preview.confirmation_token is None or not secrets.compare_digest(
+        preview.confirmation_token.encode(), token.encode()
+    ):
+        raise _preview_conflict()
+
+
 def send_campaign_batch(
     db: Session,
     campaign_id: str | UUID,
     *,
     batch_size: int = 100,
     now: datetime | None = None,
+    confirmation_token: str | None = None,
+    require_review: bool = False,
 ) -> CampaignSendResult:
     campaign = _campaign_for_update_or_404(db, campaign_id)
     _validate_campaign_values(campaign)
     current_time = now or _now()
-    if campaign.status in {
-        CampaignStatus.canceled.value,
-        CampaignStatus.completed.value,
-    }:
+    if not _campaign_sendable(campaign):
         raise HTTPException(status_code=409, detail="Campaign is not sendable")
+    if require_review and confirmation_token is None:
+        raise _preview_conflict()
+    pending = _pending_campaign_recipients(
+        db,
+        campaign_id=campaign.id,
+        batch_size=batch_size if confirmation_token is None else None,
+    )
+    recipients = pending[:batch_size]
+    campaign_steps = list_campaign_steps(db, campaign.id)
+    sender = _sender_delivery_metadata(db, campaign) if recipients else ({}, None)
+    approved: set[UUID] | None = None
+    if confirmation_token is not None:
+        members = _pending_impact(db, campaign=campaign, recipients=recipients)
+        _verify_confirmation(
+            _send_preview(
+                db,
+                campaign=campaign,
+                batch_size=batch_size,
+                members=members,
+                remaining=_pending_impact(
+                    db,
+                    campaign=campaign,
+                    recipients=pending[batch_size:],
+                    check_queue_policy=False,
+                ),
+                verified_sender=sender,
+                verified_steps=campaign_steps,
+            ),
+            confirmation_token,
+        )
+        approved = {member.reference for member in members if member.eligible}
     if campaign.sending_started_at is None:
         campaign.sending_started_at = current_time
     campaign.status = CampaignStatus.sending.value
-
-    recipients = (
-        db.query(CampaignRecipient)
-        .filter(CampaignRecipient.campaign_id == campaign.id)
-        .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
-        .order_by(CampaignRecipient.created_at.asc(), CampaignRecipient.id.asc())
-        .limit(batch_size)
-        .all()
-    )
 
     # Re-check suppression at send time, not just at audience-build time: an
     # unsubscribe can land in between, and a suppressed address must never be
@@ -985,31 +1518,29 @@ def send_campaign_batch(
         channel=campaign.channel,
         addresses=[recipient.address for recipient in recipients],
     )
-    steps = {step.id: step for step in list_campaign_steps(db, campaign.id)}
-    delivery_metadata, from_address = (
-        _sender_delivery_metadata(db, campaign) if recipients else ({}, None)
-    )
+    steps = {step.id: step for step in campaign_steps}
+    delivery_metadata, from_address = sender
 
     queued = sent = failed = skipped = suppressed = 0
     for recipient in recipients:
-        subscriber = recipient.subscriber
-        if (
-            not subscriber.is_active
-            or subscriber.status.value in NON_CONTACTABLE_STATUSES
-        ):
-            recipient.status = CampaignRecipientStatus.skipped.value
-            recipient.failed_reason = "inactive_subscriber"
-            skipped += 1
-            continue
-        if subscriber.reseller is not None and not subscriber.reseller.is_active:
-            recipient.status = CampaignRecipientStatus.skipped.value
-            recipient.failed_reason = "inactive_reseller"
-            skipped += 1
-            continue
-        if recipient.address in blocked:
+        blocker = _campaign_recipient_blocker(
+            recipient.subscriber, recipient.address, blocked
+        )
+        if blocker == "suppressed":
             recipient.status = CampaignRecipientStatus.suppressed.value
             recipient.suppressed_at = current_time
             recipient.failed_reason = "Address is on the campaign suppression list"
+            suppressed += 1
+            continue
+        if blocker:
+            recipient.status = CampaignRecipientStatus.skipped.value
+            recipient.failed_reason = blocker
+            skipped += 1
+            continue
+        if approved is not None and recipient.id not in approved:
+            recipient.status = CampaignRecipientStatus.suppressed.value
+            recipient.suppressed_at = current_time
+            recipient.failed_reason = "Not eligible in the confirmed send preview"
             suppressed += 1
             continue
 
@@ -1397,11 +1928,39 @@ def process_due_campaign_steps(
 # Commit-owning entry points. The API layer must not own transaction boundaries
 # (see the SOT service-ownership contract); these wrap the flush-only builders
 # above so the campaign service decides when its work is durable.
+def _stage_campaign_audit(
+    db: Session,
+    *,
+    actor: AuditActor | None,
+    action: str,
+    entity: str,
+    entity_id: UUID | str,
+) -> None:
+    if actor is not None:
+        audit_adapter.stage(
+            db=db,
+            record=AuditRecord(
+                action=action, entity_type=entity, entity_id=str(entity_id), actor=actor
+            ),
+        )
+
+
 def create_campaign_committed(
-    db: Session, payload, *, created_by_system_user_id: str | UUID | None = None
+    db: Session,
+    payload: CampaignCreate,
+    *,
+    created_by_system_user_id: str | UUID | None = None,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> Campaign:
     campaign = create_campaign(
-        db, payload, created_by_system_user_id=created_by_system_user_id
+        db,
+        payload,
+        created_by_system_user_id=created_by_system_user_id,
+        require_review=require_review,
+    )
+    _stage_campaign_audit(
+        db, actor=audit_actor, action="create", entity="campaign", entity_id=campaign.id
     )
     db.commit()
     db.refresh(campaign)
@@ -1409,18 +1968,51 @@ def create_campaign_committed(
 
 
 def update_campaign_committed(
-    db: Session, campaign_id: str | UUID, payload
+    db: Session,
+    campaign_id: str | UUID,
+    payload: CampaignUpdate,
+    *,
+    confirmation_token: str | None = None,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> Campaign:
-    campaign = update_campaign(db, campaign_id, payload)
+    campaign = update_campaign(
+        db,
+        campaign_id,
+        payload,
+        confirmation_token=confirmation_token,
+        require_review=require_review,
+    )
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action=payload.status or "update",
+        entity="campaign",
+        entity_id=campaign.id,
+    )
     db.commit()
     db.refresh(campaign)
     return campaign
 
 
 def build_recipient_list_committed(
-    db: Session, campaign_id: str | UUID, *, limit: int | None = None
+    db: Session,
+    campaign_id: str | UUID,
+    *,
+    limit: int | None = None,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> CampaignAudienceBuildResult:
-    result = build_recipient_list(db, campaign_id, limit=limit)
+    result = build_recipient_list(
+        db, campaign_id, limit=limit, require_review=require_review
+    )
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="build_audience",
+        entity="campaign",
+        entity_id=campaign_id,
+    )
     db.commit()
     return result
 
@@ -1431,48 +2023,120 @@ def send_campaign_batch_committed(
     *,
     batch_size: int = 100,
     now: datetime | None = None,
+    confirmation_token: str | None = None,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> CampaignSendResult:
-    result = send_campaign_batch(db, campaign_id, batch_size=batch_size, now=now)
+    result = send_campaign_batch(
+        db,
+        campaign_id,
+        batch_size=batch_size,
+        now=now,
+        confirmation_token=confirmation_token,
+        require_review=require_review,
+    )
+    _stage_campaign_audit(
+        db, actor=audit_actor, action="queue", entity="campaign", entity_id=campaign_id
+    )
     db.commit()
     return result
 
 
 def create_campaign_step_committed(
-    db: Session, campaign_id: str | UUID, payload
+    db: Session,
+    campaign_id: str | UUID,
+    payload: CampaignStepCreate,
+    *,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> CampaignStep:
-    step = create_campaign_step(db, campaign_id, payload)
+    step = create_campaign_step(db, campaign_id, payload, require_review=require_review)
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="create",
+        entity="campaign_step",
+        entity_id=step.id,
+    )
     db.commit()
     db.refresh(step)
     return step
 
 
 def update_campaign_step_committed(
-    db: Session, campaign_id: str | UUID, step_id: str | UUID, payload
+    db: Session,
+    campaign_id: str | UUID,
+    step_id: str | UUID,
+    payload: CampaignStepUpdate,
+    *,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> CampaignStep:
-    step = update_campaign_step(db, campaign_id, step_id, payload)
+    step = update_campaign_step(
+        db, campaign_id, step_id, payload, require_review=require_review
+    )
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="update",
+        entity="campaign_step",
+        entity_id=step.id,
+    )
     db.commit()
     db.refresh(step)
     return step
 
 
 def delete_campaign_step_committed(
-    db: Session, campaign_id: str | UUID, step_id: str | UUID
+    db: Session,
+    campaign_id: str | UUID,
+    step_id: str | UUID,
+    *,
+    require_review: bool = False,
+    audit_actor: AuditActor | None = None,
 ) -> None:
-    delete_campaign_step(db, campaign_id, step_id)
+    delete_campaign_step(db, campaign_id, step_id, require_review=require_review)
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="delete",
+        entity="campaign_step",
+        entity_id=step_id,
+    )
     db.commit()
 
 
-def create_sender_committed(db: Session, payload) -> CampaignSender:
+def create_sender_committed(
+    db: Session, payload: CampaignSenderCreate, *, audit_actor: AuditActor | None = None
+) -> CampaignSender:
     sender = create_sender(db, payload)
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="create",
+        entity="campaign_sender",
+        entity_id=sender.id,
+    )
     db.commit()
     db.refresh(sender)
     return sender
 
 
 def update_sender_committed(
-    db: Session, sender_id: str | UUID, payload
+    db: Session,
+    sender_id: str | UUID,
+    payload: CampaignSenderUpdate,
+    *,
+    audit_actor: AuditActor | None = None,
 ) -> CampaignSender:
     sender = update_sender(db, sender_id, payload)
+    _stage_campaign_audit(
+        db,
+        actor=audit_actor,
+        action="update",
+        entity="campaign_sender",
+        entity_id=sender.id,
+    )
     db.commit()
     db.refresh(sender)
     return sender

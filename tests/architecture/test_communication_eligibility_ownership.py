@@ -81,7 +81,7 @@ def test_the_consent_rule_has_exactly_one_implementation() -> None:
             continue
         rel = str(path.relative_to(ROOT))
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 if node.name in definitions:
                     definitions[node.name].append(rel)
 
@@ -92,6 +92,35 @@ def test_the_consent_rule_has_exactly_one_implementation() -> None:
             "depends on who is asking -- which is the bug this ledger exists "
             "to remove."
         )
+
+
+def test_suppression_adapters_use_the_same_audited_transaction_owner() -> None:
+    endpoints = {
+        "app/api/campaigns.py": {
+            "create_campaign_suppression": "suppress_committed",
+            "delete_campaign_suppression": "unsuppress_marketing_committed",
+        },
+        "app/api/notifications.py": {
+            "create_communication_suppression": "suppress_committed",
+            "deactivate_communication_suppression": "unsuppress_by_id_committed",
+        },
+    }
+    for filename, handlers in endpoints.items():
+        nodes = {
+            node.name: node
+            for node in python_ast(ROOT / filename).body
+            if isinstance(node, ast.FunctionDef)
+        }
+        for route, command in handlers.items():
+            source = ast.unparse(nodes[route])
+            assert "owner_command_session()" in source
+            assert f"communication_eligibility.{command}(" in source
+            assert "audit_actor=actor" in source
+            assert "created_by=" not in source
+
+    owner = source_text(ROOT / OWNER)
+    assert "db.commit(" not in owner
+    assert "db.rollback(" not in owner
 
 
 def test_no_new_module_calls_a_transport_directly() -> None:

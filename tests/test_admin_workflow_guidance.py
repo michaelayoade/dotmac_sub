@@ -679,7 +679,7 @@ def test_period_review_guidance_explains_manual_approval_and_reserved_cash() -> 
 
 def test_every_help_guide_has_complete_action_sections() -> None:
     guides = (*WORKFLOW_GUIDANCE, *HELP_ONLY_GUIDANCE)
-    assert len(guides) == 76
+    assert len(guides) == 77
     for guide in guides:
         actions = help_actions_for(guide)
         assert actions, guide.id
@@ -707,6 +707,7 @@ def test_help_navigation_matches_sidebar_destinations_and_contextual_lookup() ->
     for path, guide_id in (
         ("/admin/workqueue", "workqueue"),
         ("/admin/surveys", "surveys"),
+        ("/admin/sales/campaigns", "sales-campaigns"),
     ):
         guide = guidance_for_path(path)
         assert guide is not None

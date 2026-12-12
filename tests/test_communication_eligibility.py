@@ -12,15 +12,25 @@ ledger's clothes.
 
 from __future__ import annotations
 
-import pytest
+from uuid import uuid4
 
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_staff_audit_actor
+from app.db import finish_read_transaction
+from app.models.audit import AuditEvent
 from app.models.notification import (
     CommunicationSuppression,
     NotificationChannel,
     SuppressionReason,
     SuppressionScope,
 )
+from app.models.system_user import SystemUser
 from app.services import communication_eligibility as eligibility
+from app.services.audit_adapter import AuditActor
 
 EMAIL = NotificationChannel.email
 SMS = NotificationChannel.sms
@@ -31,7 +41,7 @@ SMS = NotificationChannel.sms
 # ---------------------------------------------------------------------------
 
 
-def test_unsubscribe_blocks_marketing_but_NOT_the_invoice(db_session, subscriber):
+def test_unsubscribe_blocks_marketing_but_NOT_the_invoice(db_session):
     """The whole point. A marketing suppression must not touch billing."""
     eligibility.suppress_committed(
         db_session,
@@ -180,6 +190,7 @@ def test_a_bounce_escalates_a_marketing_block_but_unsubscribe_never_downgrades(
     assert row.scope is SuppressionScope.all
 
     # Now an unsubscribe arrives. It must NOT pull the scope back to marketing.
+    finish_read_transaction(db_session)
     eligibility.suppress_committed(
         db_session,
         channel=EMAIL,
@@ -199,12 +210,14 @@ def test_unsuppress_restores_delivery(db_session):
         db_session, channel=EMAIL, address="back@example.com", category="marketing"
     )
 
+    finish_read_transaction(db_session)
     assert eligibility.unsuppress_committed(
         db_session, channel=EMAIL, address="BACK@example.com"
     )
     assert eligibility.may_send(
         db_session, channel=EMAIL, address="back@example.com", category="marketing"
     )
+    finish_read_transaction(db_session)
     assert not eligibility.unsuppress_committed(
         db_session, channel=EMAIL, address="back@example.com"
     )
@@ -213,6 +226,66 @@ def test_unsuppress_restores_delivery(db_session):
 def test_cannot_suppress_an_empty_address(db_session):
     with pytest.raises(ValueError, match="empty address"):
         eligibility.suppress_committed(db_session, channel=EMAIL, address="   ")
+
+
+def test_campaign_suppression_commands_audit_the_canonical_actor(
+    db_session: Session,
+) -> None:
+    staff_id = uuid4()
+    db_session.add(
+        SystemUser(
+            id=staff_id,
+            first_name="Staff",
+            last_name="Account",
+            display_name="Canonical Staff",
+            email="operator@example.com",
+        )
+    )
+    db_session.commit()
+    actor = require_staff_audit_actor(
+        auth={
+            "principal_type": "system_user",
+            "principal_id": str(staff_id),
+            "subscriber_id": str(uuid4()),
+            "display_name": "Unverified Auth Claim",
+        },
+        db=db_session,
+    )
+    assert actor == AuditActor.user(str(staff_id), label="Canonical Staff")
+    finish_read_transaction(db_session)
+    suppressed = eligibility.suppress_committed(
+        db=db_session,
+        channel=EMAIL,
+        address="audited@example.com",
+        reason=SuppressionReason.manual,
+        audit_actor=actor,
+    )
+    assert suppressed.created_by == actor.actor_id
+    assert eligibility.unsuppress_marketing_committed(
+        db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
+    )
+    assert not eligibility.unsuppress_marketing_committed(
+        db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
+    )
+    audit = db_session.scalars(
+        select(AuditEvent).where(
+            AuditEvent.entity_type == "communication_suppression",
+            AuditEvent.entity_id == str(suppressed.id),
+        )
+    ).all()
+    assert {row.action for row in audit} == {"suppress", "remove_suppression"}
+    assert len(audit) == 2
+    assert all(row.actor_id == actor.actor_id for row in audit)
+    assert all(row.actor_label == actor.label for row in audit)
+
+
+def test_staff_suppression_actor_refuses_a_subscriber(db_session: Session) -> None:
+    with pytest.raises(HTTPException) as refused:
+        require_staff_audit_actor(
+            auth={"principal_type": "subscriber", "principal_id": str(uuid4())},
+            db=db_session,
+        )
+    assert refused.value.status_code == 403
 
 
 # ---------------------------------------------------------------------------

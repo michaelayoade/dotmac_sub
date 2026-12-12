@@ -1168,6 +1168,85 @@ DOMAIN = DomainSOT(
                 "recipient suppression ledger",
                 "transactional versus marketing send eligibility",
             ),
+            depends_on=("observability.audit_log",),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="recipient suppression ledger",
+                        role=OwnerRole.AUTHORITATIVE_RECORD,
+                        input_names=("suppression scope and destination",),
+                        canonical_writer="communications.eligibility",
+                    ),
+                    ConcernContract(
+                        name="transactional versus marketing send eligibility",
+                        role=OwnerRole.POLICY,
+                        input_names=("suppression scope and destination",),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="suppression scope and destination",
+                        owner="communications.eligibility",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Typed channel, normalized destination and stored suppression scope.",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary=(
+                        "Public suppression commands enter execute_owner_command once; "
+                        "unsubscribe and delivery participants remain flush-only."
+                    ),
+                    locking=(
+                        "Existing entries use row locks and the channel/destination "
+                        "unique constraint arbitrates competing first records."
+                    ),
+                    idempotency=(
+                        "The normalized channel and destination identify one suppression. "
+                        "Replay preserves stronger scope and removal is safe to repeat."
+                    ),
+                    retries=(
+                        "Retry a conflicting first record only from a fresh transaction "
+                        "after database rollback."
+                    ),
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "communications.eligibility.invalid_address",
+                        *owner_command_boundary_error_codes(
+                            "communications.eligibility"
+                        ),
+                    ),
+                    mapping_owner="Campaign and notification API adapters",
+                    fail_closed_on=(
+                        "empty normalized destination",
+                        "missing staff identity",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=(
+                        "communication_suppression.suppress",
+                        "communication_suppression.remove_suppression",
+                    ),
+                    schema_version=1,
+                    delivery_owner="observability.audit_log",
+                    compatibility="Local canonical AuditEvent records the authenticated actor and suppression UUID.",
+                    replay="Suppression state is authoritative and audit rows preserve the operator action.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.eligibility",
+                ),
+                steward="customer communications",
+                design_refs=(
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                    "docs/designs/CAMPAIGNS_ADMIN_UI.md",
+                ),
+                test_refs=(
+                    "tests/test_communication_eligibility.py",
+                    "tests/architecture/test_communication_eligibility_ownership.py",
+                ),
+            ),
         ),
         SOTService(
             name="communications.intents",
