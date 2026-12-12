@@ -2386,6 +2386,7 @@ def reports_extended_export(
     date_from: str | None = None,
     date_to: str | None = None,
     status: str | None = None,
+    search: str = Query(default="", max_length=160),
     year: str | None = None,
     month: str | None = None,
     days: int = Query(default=30, ge=1, le=3660),
@@ -2405,6 +2406,7 @@ def reports_extended_export(
         db=db,
         query=web_reports_ext_service.ExtendedReportExportQuery(
             kind=report_kind,
+            search=search,
             date_from=date_from,
             date_to=date_to,
             status=status,
@@ -2456,8 +2458,21 @@ def reports_subscriber_growth(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_usage_by_plan(request: Request, db: Session = Depends(get_db)):
-    data = web_reports_ext_service.get_usage_by_plan_data(db)
+def reports_usage_by_plan(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    search: str = Query(default="", max_length=160),
+    fragment: bool = False,
+    db: Session = Depends(get_db),
+):
+    report = web_reports_ext_service.get_usage_by_plan_data(
+        db=db, query=billing_reporting.UsageByPlanQuery(page=page, search=search)
+    )
+    if fragment:
+        return templates.TemplateResponse(
+            "admin/reports/_usage_by_plan_results.html",
+            {"request": request, "report": report, "search": search},
+        )
     ctx = _base_context(
         request,
         db,
@@ -2465,7 +2480,7 @@ def reports_usage_by_plan(request: Request, db: Session = Depends(get_db)):
         "Usage by Plan",
         "Subscriber distribution across plans",
     )
-    ctx.update(data)
+    ctx.update({"report": report, "search": search})
     return templates.TemplateResponse("admin/reports/usage_by_plan.html", ctx)
 
 

@@ -2374,18 +2374,69 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
     return months
 
 
-def get_subscription_count_by_offer(db: Session) -> list[dict]:
-    """Subscription count per catalog offer (all statuses), largest first."""
+@dataclass(frozen=True, slots=True)
+class UsageByPlanQuery:
+    page: int | None = 1
+    per_page: int = 20
+    search: str = ""
+
+    def __post_init__(self) -> None:
+        if (self.page is not None and self.page < 1) or self.per_page != 20:
+            raise ValueError("Usage by Plan requires a positive page and 20 rows")
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanRow:
+    name: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class UsageByPlanPage:
+    rows: tuple[UsageByPlanRow, ...]
+    page: int
+    per_page: int
+    total: int
+
+    @property
+    def has_previous(self) -> bool:
+        return self.page > 1
+
+    @property
+    def has_next(self) -> bool:
+        return self.page * self.per_page < self.total
+
+
+def get_subscription_count_by_offer(
+    db: Session, *, query: UsageByPlanQuery
+) -> UsageByPlanPage:
+    """Current subscription counts per offer, ordered for stable pagination."""
     from app.models.catalog import CatalogOffer
 
+    search = query.search.strip()
+    filters = (CatalogOffer.name.icontains(search, autoescape=True),) if search else ()
     stmt = (
         select(
             CatalogOffer.name,
             func.count(Subscription.id).label("sub_count"),
         )
         .join(Subscription, Subscription.offer_id == CatalogOffer.id, isouter=True)
+        .where(*filters)
         .group_by(CatalogOffer.id, CatalogOffer.name)
-        .order_by(func.count(Subscription.id).desc())
+        .order_by(
+            func.count(Subscription.id).desc(), CatalogOffer.name, CatalogOffer.id
+        )
     )
+    page = 1
+    total = None
+    if query.page is not None:
+        total = int(db.scalar(select(func.count(CatalogOffer.id)).where(*filters)) or 0)
+        page = min(query.page, max(1, (total + query.per_page - 1) // query.per_page))
+        stmt = stmt.offset((page - 1) * query.per_page).limit(query.per_page)
     rows = db.execute(stmt).all()
-    return [{"name": r[0], "count": r[1]} for r in rows]
+    return UsageByPlanPage(
+        rows=tuple(UsageByPlanRow(name=r[0], count=r[1]) for r in rows),
+        page=page,
+        per_page=query.per_page,
+        total=total if total is not None else len(rows),
+    )

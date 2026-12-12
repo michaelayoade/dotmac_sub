@@ -28,12 +28,21 @@ def test_every_previously_uncovered_report_exposes_an_export_control() -> None:
         assert endpoint in source
 
 
-def test_usage_by_plan_exposes_accessible_client_search() -> None:
+def test_usage_by_plan_exposes_paginated_live_results() -> None:
     source = (REPORT_TEMPLATES / "usage_by_plan.html").read_text(encoding="utf-8")
+    results = (REPORT_TEMPLATES / "_usage_by_plan_results.html").read_text(
+        encoding="utf-8"
+    )
+    script = Path("static/js/usage-by-plan-pagination.js").read_text(encoding="utf-8")
 
     assert 'id="usage-plan-search"' in source
-    assert "data-usage-plan-row" in source
+    assert 'id="usage-plan-feedback"' in source
     assert 'aria-live="polite"' in source
+    assert "data-usage-plan-page" in results
+    assert "report.per_page" in results
+    assert "aria-busy" in script
+    assert "Could not load plans" in script
+    assert "Retry" in script
 
 
 def test_subscriber_growth_export_uses_the_owned_chart_projection(monkeypatch) -> None:

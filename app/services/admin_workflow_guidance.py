@@ -1377,6 +1377,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "For Customers, apply the date and status filters before comparing KPIs; reveal the detailed cohort to inspect usage, growth, and regional breakdown, then export the same scope if authorized.",
         "For Online Activity, review the subscriber name beside its number and read Last activity in WAT; the relative hint updates while the page is open, and CSV retains the UTC timestamp.",
         "For Agent Performance and My Performance, choose a preset period or Custom. From and To appear only for Custom and both dates are required before applying it; preset dates are calculated from the selected period.",
+        "For Usage by Plan, search across the catalog, review 20 plans per page, and use Retry if navigation fails. CSV includes all matching plans.",
         route_templates=("/admin/reports",),
     ),
     _guide(
@@ -2637,6 +2638,7 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         _action("review-customer-report", "Review customer report details", 6),
         _action("review-online-activity", "Review subscriber activity", 7),
         _action("choose-agent-performance-period", "Choose a performance period", 8),
+        _action("review-usage-by-plan", "Review Usage by Plan", 9),
     ),
     "churn-report": (
         _action("choose-churn-window", "Choose the churn date range", 0),
