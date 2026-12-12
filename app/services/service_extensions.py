@@ -47,9 +47,11 @@ from app.models.service_extension import (
     ServiceExtensionReversalEntry,
     ServiceExtensionScope,
     ServiceExtensionStatus,
+    ServiceExtensionTimeCreditRelease,
 )
 from app.models.service_period_purchase import CompensatedServiceTime
 from app.models.subscriber import Subscriber
+from app.models.system_user import SystemUser, SystemUserType
 from app.schemas.audit import AuditEventCreate
 from app.services import settings_spec
 from app.services.account_lifecycle import (
@@ -108,6 +110,11 @@ _REVERSE_COMMAND = OwnerCommandDefinition(
     owner="financial.service_extensions",
     concern="service-extension lifecycle and exact grant intervals",
     name="reverse_service_extension",
+)
+_RELEASE_TIME_CREDIT_COMMAND = OwnerCommandDefinition(
+    owner="financial.service_extensions",
+    concern="service-extension lifecycle and exact grant intervals",
+    name="release_reversed_extension_time_credit",
 )
 _OWNER = "financial.service_extensions"
 _LIFECYCLE_CONCERN = "service-extension lifecycle and exact grant intervals"
@@ -218,6 +225,96 @@ class ReverseServiceExtensionCommand:
     context: CommandContext
     extension_id: uuid.UUID
     preview_fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseReversedExtensionTimeCreditCommand:
+    context: CommandContext
+    extension_id: uuid.UUID
+    extension_entry_id: uuid.UUID
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseReversedExtensionTimeCreditOutcome:
+    extension_entry_id: uuid.UUID
+    release_id: uuid.UUID
+    replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ReversedTimeCreditReviewDetail:
+    extension_id: uuid.UUID
+    extension_entry_id: uuid.UUID
+    customer_label: str
+    window_start: datetime
+    window_end: datetime
+    previous_billing_at: datetime | None
+    resulting_billing_at: datetime | None
+    disposition: ServiceExtensionReversalAnchorDisposition
+    anchor_restored: bool
+    reversed_by: str
+    released: bool
+
+
+def reversed_time_credit_review_detail(
+    db: Session,
+    *,
+    extension_id: uuid.UUID,
+    extension_entry_id: uuid.UUID,
+) -> ReversedTimeCreditReviewDetail:
+    extension = get_extension(db, extension_id)
+    if extension.status is not ServiceExtensionStatus.reversed:
+        _error(
+            "transition_conflict",
+            "Time credit review is available only for reversed extensions.",
+        )
+    entry = db.scalar(
+        select(ServiceExtensionEntry).where(
+            ServiceExtensionEntry.id == extension_entry_id,
+            ServiceExtensionEntry.extension_id == extension.id,
+        )
+    )
+    if entry is None:
+        _error(
+            "time_credit_review_entry_not_found",
+            "The selected customer grant is not part of this extension.",
+        )
+    reversal_entry = db.scalar(
+        select(ServiceExtensionReversalEntry).where(
+            ServiceExtensionReversalEntry.extension_entry_id == entry.id
+        )
+    )
+    reversal = db.scalar(
+        select(ServiceExtensionReversal).where(
+            ServiceExtensionReversal.extension_id == extension.id
+        )
+    )
+    if reversal_entry is None or reversal is None:
+        _error(
+            "reversal_evidence_incomplete",
+            "This customer has no complete reversal evidence to review.",
+        )
+    released = db.scalar(
+        select(ServiceExtensionTimeCreditRelease.id).where(
+            ServiceExtensionTimeCreditRelease.extension_entry_id == entry.id
+        )
+    )
+    return ReversedTimeCreditReviewDetail(
+        extension_id=extension.id,
+        extension_entry_id=entry.id,
+        customer_label=_subscriber_label(db.get(Subscriber, entry.subscriber_id)),
+        window_start=_as_utc(extension.window_start),
+        window_end=_as_utc(extension.window_end),
+        previous_billing_at=reversal_entry.observed_next_billing_at,
+        resulting_billing_at=reversal_entry.resulting_next_billing_at,
+        disposition=reversal_entry.disposition,
+        anchor_restored=(
+            reversal_entry.disposition
+            is ServiceExtensionReversalAnchorDisposition.restored_previous_anchor
+        ),
+        reversed_by=reversal.reversed_by,
+        released=released is not None,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +537,7 @@ class ServiceExtensionIntervalRow:
     grant_starts_at: datetime | None
     grant_ends_at: datetime | None
     anchor_basis: ServiceExtensionAnchorBasis | None
+    extension_entry_id: uuid.UUID | None = None
 
 
 class ServiceExtensionDuplicateKind(str, enum.Enum):
@@ -1937,6 +2035,7 @@ def _applied_interval_sample(
             grant_starts_at=entry.grant_starts_at,
             grant_ends_at=entry.grant_ends_at,
             anchor_basis=entry.anchor_basis,
+            extension_entry_id=entry.id,
         )
         for entry, subscription in rows
     ]
@@ -2389,6 +2488,185 @@ def reverse_service_extension(
     )
 
 
+def release_reversed_extension_time_credit(
+    db: Session,
+    command: ReleaseReversedExtensionTimeCreditCommand,
+) -> ReleaseReversedExtensionTimeCreditOutcome:
+    """Record a second staff review before reusing a reversed outage clock."""
+
+    def operation() -> ReleaseReversedExtensionTimeCreditOutcome:
+        key = _require_command_context(command.context, expected_scope=REVERSE_SCOPE)
+        actor_type, reviewer_id = _actor(command.context)
+        try:
+            reviewer_uuid = uuid.UUID(reviewer_id)
+        except ValueError:
+            reviewer_uuid = None
+        reviewer = (
+            db.get(SystemUser, reviewer_uuid)
+            if actor_type is AuditActorType.user and reviewer_uuid is not None
+            else None
+        )
+        if (
+            reviewer is None
+            or not reviewer.is_active
+            or reviewer.user_type is not SystemUserType.system_user
+            or not (
+                reviewer.display_name or f"{reviewer.first_name} {reviewer.last_name}"
+            ).strip()
+        ):
+            _error(
+                "time_credit_review_requires_staff",
+                "An active canonical staff reviewer is required.",
+            )
+        reviewer_id = str(reviewer.id)
+        reason = command.context.reason.strip()
+        if not 10 <= len(reason) <= 2000:
+            _error(
+                "time_credit_review_evidence_incomplete",
+                "A review reason is required.",
+            )
+        extension = get_extension(db, command.extension_id, lock=True)
+        if extension.status is not ServiceExtensionStatus.reversed:
+            _error(
+                "transition_conflict",
+                "Only a reversed extension can release its earlier time credit.",
+            )
+        entry = db.scalar(
+            select(ServiceExtensionEntry)
+            .where(
+                ServiceExtensionEntry.id == command.extension_entry_id,
+                ServiceExtensionEntry.extension_id == extension.id,
+            )
+            .with_for_update()
+        )
+        if entry is None:
+            _error(
+                "time_credit_review_entry_not_found",
+                "The selected customer grant is not part of this extension.",
+            )
+        reversal = db.scalar(
+            select(ServiceExtensionReversal).where(
+                ServiceExtensionReversal.extension_id == extension.id
+            )
+        )
+        reversal_entry = db.scalar(
+            select(ServiceExtensionReversalEntry).where(
+                ServiceExtensionReversalEntry.extension_entry_id == entry.id
+            )
+        )
+        if (
+            reversal is None
+            or reversal_entry is None
+            or (reversal_entry.reversal_id != reversal.id)
+        ):
+            _error(
+                "reversal_evidence_incomplete",
+                "This customer has no complete reversal evidence to review.",
+            )
+        if reversal.reversed_by == reviewer_id:
+            _error(
+                "time_credit_review_self_approval_forbidden",
+                "Another authorized staff member must review the reversed credit.",
+            )
+        subscription = db.scalar(
+            select(Subscription)
+            .where(Subscription.id == entry.subscription_id)
+            .with_for_update()
+        )
+        supporting_ref = f"reversal:{reversal.id}"
+        fingerprint = _sha256(
+            json.dumps(
+                {
+                    "reviewer_id": reviewer_id,
+                    "extension_entry_id": str(entry.id),
+                    "reversal_entry_id": str(reversal_entry.id),
+                    "reason": reason,
+                    "supporting_ref": supporting_ref,
+                },
+                sort_keys=True,
+            )
+        )
+        existing = db.scalar(
+            select(ServiceExtensionTimeCreditRelease).where(
+                ServiceExtensionTimeCreditRelease.extension_entry_id == entry.id
+            )
+        )
+        if existing is not None:
+            if (
+                existing.idempotency_key_sha256 != _sha256(key)
+                or existing.review_fingerprint_sha256 != fingerprint
+            ):
+                _error(
+                    "idempotency_conflict",
+                    "This customer grant already has a different credit review.",
+                )
+            return ReleaseReversedExtensionTimeCreditOutcome(
+                extension_entry_id=entry.id,
+                release_id=existing.id,
+                replayed=True,
+            )
+        if (
+            subscription is None
+            or reversal_entry.disposition
+            is not ServiceExtensionReversalAnchorDisposition.restored_previous_anchor
+            or entry.previous_next_billing_at is None
+            or not _same_datetime(
+                reversal_entry.resulting_next_billing_at, entry.previous_next_billing_at
+            )
+            or not _same_datetime(
+                subscription.next_billing_at, entry.previous_next_billing_at
+            )
+        ):
+            _error(
+                "time_credit_review_evidence_incomplete",
+                "The recorded reversal and current billing date must both prove the original date was restored.",
+            )
+        now = _now_utc()
+        release = ServiceExtensionTimeCreditRelease(
+            id=uuid.uuid5(_EXTENSION_ID_NAMESPACE, f"credit-release:{entry.id}"),
+            extension_entry_id=entry.id,
+            reversal_entry_id=reversal_entry.id,
+            reviewed_by=reviewer_id,
+            reviewed_at=now,
+            reason=reason,
+            supporting_ref=supporting_ref,
+            review_fingerprint_sha256=fingerprint,
+            idempotency_key_sha256=_sha256(key),
+            command_id=command.context.command_id,
+            correlation_id=command.context.correlation_id,
+        )
+        db.add(release)
+        db.flush()
+        _stage_lifecycle_evidence(
+            db,
+            extension=extension,
+            context=command.context,
+            action="billing.service_extension_time_credit_released",
+            event_type=EventType.service_extension_time_credit_released,
+            occurred_at=now,
+            previous_status=ServiceExtensionStatus.reversed,
+            idempotency_key_sha256=_sha256(key),
+            extra_metadata={
+                "release_id": str(release.id),
+                "extension_entry_id": str(entry.id),
+                "reversal_entry_id": str(reversal_entry.id),
+                "supporting_ref_sha256": _sha256(supporting_ref),
+            },
+        )
+        return ReleaseReversedExtensionTimeCreditOutcome(
+            extension_entry_id=entry.id,
+            release_id=release.id,
+            replayed=False,
+        )
+
+    return execute_owner_command(
+        db,
+        definition=_RELEASE_TIME_CREDIT_COMMAND,
+        context=command.context,
+        operation=operation,
+    )
+
+
 def _resume_billing_suspension(
     db: Session, subscription: Subscription, extension: ServiceExtension
 ) -> bool:
@@ -2557,6 +2835,7 @@ def apply_service_extension(
                 StageTimeCreditCommand,
                 TimeCreditQuery,
                 TimeCreditSource,
+                released_extension_entry_ids,
                 resolve_compensated_service_time,
                 stage_compensated_service_time,
             )
@@ -2577,16 +2856,23 @@ def apply_service_extension(
                 intersect_seconds(clock, (item.interval,))
                 for item in history.unresolved
             ):
-                credited_evidence = next(
+                released_entry_ids = released_extension_entry_ids(
+                    db, subscription_id=subscription.id
+                )
+                credited_row = next(
                     (
-                        row.evidence_ref
+                        row
                         for row in db.scalars(
                             select(CompensatedServiceTime).where(
                                 CompensatedServiceTime.subscription_id
                                 == subscription.id
                             )
                         )
-                        if intersect_seconds(
+                        if not (
+                            row.source_kind == TimeCreditSource.extension.value
+                            and row.source_id in released_entry_ids
+                        )
+                        and intersect_seconds(
                             clock,
                             (
                                 TimeInterval(
@@ -2596,6 +2882,17 @@ def apply_service_extension(
                         )
                     ),
                     None,
+                )
+                previous_extension = (
+                    db.get(ServiceExtensionEntry, credited_row.source_id)
+                    if credited_row is not None
+                    and credited_row.source_kind == TimeCreditSource.extension.value
+                    else None
+                )
+                previous_extension_status = (
+                    db.get(ServiceExtension, previous_extension.extension_id)
+                    if previous_extension is not None
+                    else None
                 )
                 conflicting = next(
                     (
@@ -2610,8 +2907,23 @@ def apply_service_extension(
                     "This outage window has previous or unresolved compensation; review the exact remaining downtime before applying another extension.",
                     subscription_id=str(subscription.id),
                     conflicting_evidence_ref=(
-                        credited_evidence
+                        (credited_row.evidence_ref if credited_row else None)
                         or (str(conflicting.source_id) if conflicting else None)
+                    ),
+                    conflicting_extension_id=(
+                        str(previous_extension.extension_id)
+                        if previous_extension is not None
+                        else None
+                    ),
+                    conflicting_extension_entry_id=(
+                        str(previous_extension.id)
+                        if previous_extension is not None
+                        else None
+                    ),
+                    conflicting_extension_status=(
+                        previous_extension_status.status.value
+                        if previous_extension_status is not None
+                        else None
                     ),
                 )
             previous = subscription.next_billing_at

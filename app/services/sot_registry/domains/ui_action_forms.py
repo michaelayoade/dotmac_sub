@@ -179,6 +179,7 @@ DOMAIN = DomainSOT(
                 "admin service-extension detail projection",
                 "customer-scoped service-extension request history projection",
                 "service-extension reversal confirmation projection",
+                "reversed service-extension credit review projection",
                 "exact service-extension activity presentation",
                 "service-extension status and action presentation",
             ),
@@ -231,6 +232,15 @@ DOMAIN = DomainSOT(
                             "canonical service-extension lifecycle facts",
                             "service-extension permission result",
                             "service-extension presentation policy",
+                        ),
+                    ),
+                    ConcernContract(
+                        name="reversed service-extension credit review projection",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "canonical service-extension lifecycle facts",
+                            "service-extension permission result",
+                            "application display-timezone policy",
                         ),
                     ),
                     ConcernContract(

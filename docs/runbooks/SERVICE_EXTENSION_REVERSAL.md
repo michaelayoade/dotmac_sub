@@ -49,6 +49,17 @@ Verify on the detail page:
 7. normal prepaid/postpaid enforcement continues and decides any access
    consequence from current funding, grace, shields, and locks.
 
+## Review reuse of the old outage period
+
+Before compensating the same outage again, open **Review credit** for the
+affected customer on the reversed extension detail page. A staff member with
+`billing:extension:reverse` permission who did not perform the reversal checks
+the original and resulting billing dates. Record the reason and confirm once.
+The owner records the canonical reversal reference and checks the current billing
+date under lock. If the reversal preserved a date, or the date subsequently
+changed, the command refuses release and overlapping time stays blocked. The apply
+error links to this review when the conflict comes from a reversed extension.
+
 ## Recovery
 
 Do not delete reversal rows, restore aggregate status with SQL, or manufacture

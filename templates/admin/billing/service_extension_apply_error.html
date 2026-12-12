@@ -19,6 +19,12 @@
     <div role="alert" class="space-y-3 text-sm text-slate-800 dark:text-slate-100">
         <p class="font-semibold">{{ failure.message }}</p>
         <p>{{ failure.next_step }}</p>
+        {% if conflict_review %}
+        <p>Customer: <strong>{{ conflict_review.customer_label }}</strong>. The earlier extension was reversed and its time credit needs a separate staff review.</p>
+        <a class="font-semibold text-amber-700 underline dark:text-amber-300" href="/admin/billing/service-extensions/{{ conflict_review.extension_id }}/time-credit-review/{{ conflict_review.extension_entry_id }}">Review the earlier credit</a>
+        {% elif conflict_extension_id %}
+        <a class="font-semibold text-amber-700 underline dark:text-amber-300" href="/admin/billing/service-extensions/{{ conflict_extension_id }}">View the earlier extension</a>
+        {% endif %}
         <p class="text-xs text-slate-600 dark:text-slate-300">Reference ID: {{ reference_id }}</p>
     </div>
     {% endcall %}

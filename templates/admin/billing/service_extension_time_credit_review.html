@@ -1,0 +1,43 @@
+{% extends "layouts/admin.html" %}
+{% from "components/ui/macros.html" import page_header, card %}
+
+{% from "components/forms/action_form.html" import action_form with context %}
+
+{% block title %}Review Reversed Extension Credit - Admin{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call(content) page_header(
+        title="Review reversed extension credit",
+        subtitle=review.customer_label,
+        breadcrumbs=[
+            {"label": "Billing", "href": "/admin/billing"},
+            {"label": "Service Extensions", "href": "/admin/billing/service-extensions"},
+            {"label": "Extension", "href": "/admin/billing/service-extensions/" ~ review.extension_id},
+            {"label": "Credit review"}
+        ]
+    ) %}{% endcall %}
+
+    {% call card("What happened", color="amber") %}
+    <dl class="grid gap-4 text-sm sm:grid-cols-2">
+        <div><dt class="text-slate-500 dark:text-slate-400">Customer</dt><dd class="font-medium text-slate-900 dark:text-white">{{ review.customer_label }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Outage period</dt><dd class="text-slate-900 dark:text-white">{{ review.outage_window_display }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Billing date at reversal</dt><dd class="text-slate-900 dark:text-white">{{ review.previous_billing_display }}</dd></div>
+        <div><dt class="text-slate-500 dark:text-slate-400">Billing date after reversal</dt><dd class="text-slate-900 dark:text-white">{{ review.resulting_billing_display }}</dd></div>
+    </dl>
+    {% if review.anchor_restored %}
+    <p class="mt-4 text-sm text-emerald-700 dark:text-emerald-300">The reversal restored the earlier billing date. Confirm that the customer did not keep the extra service time before releasing this outage period.</p>
+    {% else %}
+    <p class="mt-4 text-sm text-amber-700 dark:text-amber-300">The reversal did not restore the original billing date. This outage period remains blocked.</p>
+    {% endif %}
+    {% endcall %}
+
+    {% if review.released %}
+    {% call card("Review complete", color="green") %}
+    <p class="text-sm text-slate-700 dark:text-slate-300">Another authorized staff member confirmed that the earlier time credit was removed. A new extension can be considered for this outage period, subject to other compensation checks.</p>
+    {% endcall %}
+    {% else %}
+    {{ action_form(review_form) }}
+    {% endif %}
+</div>
+{% endblock %}

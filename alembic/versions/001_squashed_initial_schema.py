@@ -158,7 +158,14 @@ def upgrade() -> None:
     from app.db import Base
 
     # Create all tables from the model definitions
-    Base.metadata.create_all(conn.engine)
+    Base.metadata.create_all(
+        conn.engine,
+        tables=[
+            table
+            for table in Base.metadata.sorted_tables
+            if table.name != "service_extension_time_credit_releases"
+        ],
+    )
 
     _recreate_retired_types(conn)
     _recreate_unmapped_columns(conn)

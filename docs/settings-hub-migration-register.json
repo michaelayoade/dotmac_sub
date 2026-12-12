@@ -3420,7 +3420,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/service_extensions.py:1070"
+        "app/services/service_extensions.py:1168"
       ]
     },
     {
@@ -5589,7 +5589,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/sot_registry/domains/financial_access/prepaid.py:654",
+        "app/services/sot_registry/domains/financial_access/prepaid.py:661",
         "app/services/subscription_billing_treatments.py:40"
       ]
     },
