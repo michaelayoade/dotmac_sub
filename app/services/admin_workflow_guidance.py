@@ -1028,6 +1028,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         notes=(
             "Never verify a transfer from the image alone.",
             "Paying historical prepaid debt settles that receivable without moving its recorded period or restoring current service; current renewals retain their normal service effects.",
+            "On the payment-proof list, filter by status, subscriber name or identifier, and submitted dates in Africa/Lagos time. Page links retain those filters; clear them to return to the complete list.",
         ),
     ),
     _guide(

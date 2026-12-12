@@ -1,6 +1,7 @@
 """Admin payment-proof back office: page registration + receipt file auth."""
 
 import uuid
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
@@ -752,6 +753,150 @@ class TestAdminPagesRender:
             assert 'value="5000.00"' in detail_text
             assert "/verify" in detail_text
             assert "/reject" in detail_text
+
+    def test_list_filters_subscriber_and_local_submitted_dates(
+        self, db_session, proof_env
+    ) -> None:
+        from app.models.payment_proof import PaymentProof, PaymentProofStatus
+
+        owner = proof_env["owner"]
+        other = proof_env["other"]
+        second = _submit(
+            db_session,
+            str(other.id),
+            submitted_by=str(other.id),
+            amount="6000",
+            reference="TRF-OTHER",
+            file_path=str(proof_env["receipt"]),
+        )
+        owner.first_name = "Ada"
+        owner.last_name = "Lovelace"
+        owner.account_number = "ACC-123"
+        other.first_name = "Grace"
+        other.last_name = "Hopper"
+        other.account_number = "ACC-456"
+        first_proof = db_session.get(PaymentProof, uuid.UUID(proof_env["proof"]["id"]))
+        second_proof = db_session.get(PaymentProof, uuid.UUID(second["id"]))
+        first_proof.created_at = datetime(2026, 12, 8, 23, 30, tzinfo=UTC)
+        second_proof.created_at = datetime(2026, 12, 9, 23, 30, tzinfo=UTC)
+        db_session.commit()
+
+        def results(term: str, start: date | None = None, end: date | None = None):
+            return web_payment_proofs.list_data(
+                db_session,
+                query=web_payment_proofs.PaymentProofListQuery(
+                    status=PaymentProofStatus.submitted,
+                    subscriber_search=term,
+                    submitted_from=start,
+                    submitted_to=end,
+                ),
+            )
+
+        for term in ("Ada Lovelace", "proof.owner@example.com", "ACC-123"):
+            assert [proof.id for proof in results(term).proofs] == [first_proof.id]
+        assert [proof.id for proof in results("Grace").proofs] == [second_proof.id]
+        assert [proof.id for proof in results("%", date(2026, 12, 9)).proofs] == []
+        assert [
+            proof.id
+            for proof in results("Ada", date(2026, 12, 9), date(2026, 12, 9)).proofs
+        ] == [first_proof.id]
+        assert results("Ada", date(2026, 12, 10)).total == 0
+        assert results("Ada", end=date(2026, 12, 8)).total == 0
+        clamped = web_payment_proofs.list_data(
+            db_session,
+            query=web_payment_proofs.PaymentProofListQuery(
+                subscriber_search="Ada", page=999, per_page=10
+            ),
+        )
+        assert clamped.meta.page == 1
+        assert clamped.total == clamped.submitted_count == 1
+        assert clamped.verified_count == 0
+
+    def test_list_renders_filters_and_preserves_them_in_pagination(
+        self, db_session, proof_env
+    ) -> None:
+        from app.models.payment_proof import PaymentProof, PaymentProofStatus
+        from app.web.admin.billing_payment_proofs import payment_proofs_list
+
+        for index in range(11):
+            db_session.add(
+                PaymentProof(
+                    account_id=proof_env["owner"].id,
+                    amount=5000,
+                    file_path=str(proof_env["receipt"]),
+                    reference=f"EXTRA-{index}",
+                    status=PaymentProofStatus.submitted,
+                    created_at=datetime(2026, 12, 9, 12, 0, tzinfo=UTC),
+                )
+            )
+        proof = db_session.get(PaymentProof, uuid.UUID(proof_env["proof"]["id"]))
+        assert proof is not None
+        proof.status = PaymentProofStatus.verified
+        proof.created_at = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+        db_session.commit()
+        pages = [
+            web_payment_proofs.list_data(
+                db_session,
+                query=web_payment_proofs.PaymentProofListQuery(
+                    subscriber_search="proof.owner@example.com",
+                    submitted_from=date(2026, 12, 9),
+                    submitted_to=date(2026, 12, 9),
+                    page=page,
+                    per_page=10,
+                ),
+            )
+            for page in (1, 999)
+        ]
+        assert [page.meta.page for page in pages] == [1, 2]
+        assert all(
+            (page.total, page.submitted_count, page.verified_count) == (12, 11, 1)
+            for page in pages
+        )
+        with (
+            patch("app.web.admin.get_current_user", return_value={"id": "admin"}),
+            patch("app.web.admin.get_sidebar_stats", return_value={}),
+        ):
+            response = payment_proofs_list(
+                request=self._request("/admin/billing/payment-proofs"),
+                status="submitted",
+                subscriber="proof.owner@example.com",
+                submitted_from=date(2026, 12, 9),
+                submitted_to=date(2026, 12, 9),
+                page=1,
+                per_page=10,
+                db=db_session,
+            )
+        text = self._text(response)
+        assert response.status_code == 200
+        assert 'name="subscriber"' in text
+        assert 'name="submitted_from"' in text
+        assert 'name="submitted_to"' in text
+        assert 'value="proof.owner@example.com"' in text
+        assert 'value="2026-12-09"' in text
+        assert (
+            "subscriber=proof.owner%40example.com&amp;submitted_from=2026-12-09&amp;"
+            "submitted_to=2026-12-09"
+        ) in text
+
+    @pytest.mark.parametrize(
+        ("submitted_from", "submitted_to"),
+        [(date(2026, 12, 10), date(2026, 12, 9)), (date.min, None)],
+    )
+    def test_list_rejects_invalid_date_range(
+        self, db_session, proof_env, submitted_from: date, submitted_to: date | None
+    ) -> None:
+        from app.web.admin.billing_payment_proofs import payment_proofs_list
+
+        with pytest.raises(HTTPException) as exc:
+            payment_proofs_list(
+                request=self._request("/admin/billing/payment-proofs"),
+                submitted_from=submitted_from,
+                submitted_to=submitted_to,
+                page=1,
+                per_page=25,
+                db=db_session,
+            )
+        assert exc.value.status_code == 422
 
     def test_detail_page_shows_duplicate_warning_and_error(
         self, db_session, proof_env

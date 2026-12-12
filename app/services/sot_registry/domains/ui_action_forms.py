@@ -161,6 +161,7 @@ DOMAIN = DomainSOT(
             name="ui.payment_proof_review_projection",
             module="app.services.web_billing_payment_proofs",
             owns=(
+                "admin payment-proof list filtering and pagination projection",
                 "payment-proof review action visibility",
                 "payment-proof verify and reject form projection",
                 "payment-proof duplicate-correction action projection",
