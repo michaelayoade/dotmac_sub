@@ -66,7 +66,12 @@
       <label class="text-sm">CAB date format
         <select name="dates" class="{{ input }}" required>
           <option value="">Choose the confirmed format</option>
-          {% for style in date_styles %}<option value="{{ style.value }}" {% if version.mapping.dates == style %}selected{% endif %}>{{ "DD/MM/YYYY HH:MM:SS · Template" if style.name == "template" else "DD-MM-YYYY HH:MM:SS · Dictionary" }}</option>{% endfor %}
+          {% set date_labels = {
+            "template": "DD/MM/YYYY HH:MM:SS · Template",
+            "dictionary": "DD-MM-YYYY HH:MM:SS · Dictionary",
+            "accepted_csv": "DD/MM/YYYY H:MM · Accepted CSV"
+          } %}
+          {% for style in date_styles %}<option value="{{ style.value }}" {% if version.mapping.dates == style %}selected{% endif %}>{{ date_labels[style.name] }}</option>{% endfor %}
         </select>
       </label>
       <button class="{{ button }} w-fit">Save filing settings</button>

@@ -1,0 +1,31 @@
+{% macro customer_connectivity_indicator(presentation, tooltip_id) %}
+<div class="relative shrink-0"
+     x-data="{ hovering: false, focused: false, pinned: false, dismissed: false }"
+     @pointerenter="if ($event.pointerType === 'mouse') { hovering = true; dismissed = false }"
+     @pointerleave="hovering = false"
+     @click.outside="pinned = false"
+     @keydown.escape="pinned = false; dismissed = true">
+    <button type="button"
+            class="status-tone status-tone-{{ presentation.tone.value }} flex h-11 w-11 items-center justify-center rounded-xl shadow-sm ring-2 ring-white focus-visible:outline-none focus-visible:ring-amber-500 dark:ring-slate-800"
+            aria-label="Connectivity: {{ presentation.label }}"
+            aria-describedby="{{ tooltip_id }}"
+            @focus="focused = $el.matches(':focus-visible'); dismissed = false"
+            @blur="focused = false; pinned = false"
+            @click="pinned = !pinned; dismissed = !pinned">
+        {% if presentation.icon.value == 'check' %}
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.142 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/></svg>
+        {% elif presentation.icon.value == 'clock' %}
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        {% elif presentation.icon.value == 'x' %}
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636l-12.728 12.728m0 0L1.394 9.393a15.427 15.427 0 0118.213-2.515M12 20h.01M8.111 16.404a5.5 5.5 0 015.657-1.322"/></svg>
+        {% else %}
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/></svg>
+        {% endif %}
+    </button>
+    <span id="{{ tooltip_id }}" role="tooltip" x-cloak
+          :hidden="dismissed || !(hovering || focused || pinned)"
+          class="absolute bottom-full left-0 z-20 whitespace-nowrap rounded-lg bg-slate-900 px-2 py-1 text-xs font-medium text-white">
+        {{ presentation.label }}
+    </span>
+</div>
+{% endmacro %}

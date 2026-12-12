@@ -69,6 +69,12 @@ class Profile(FrozenModel):
 class DateStyle(StrEnum):
     template = "%d/%m/%Y %H:%M:%S"
     dictionary = "%d-%m-%Y %H:%M:%S"
+    accepted_csv = "%d/%m/%Y %H:%M"
+
+    def format_timestamp(self, value: datetime) -> str:
+        if self is DateStyle.accepted_csv:
+            return f"{value:%d/%m/%Y} {value.hour}:{value.minute:02d}"
+        return value.strftime(self.value)
 
 
 class IssueSource(StrEnum):
@@ -434,6 +440,8 @@ def validation_errors(
     *,
     profile: Profile,
     mapping: Mapping,
+    created_at: datetime | None,
+    resolved_at: datetime | None,
     verified_device_id: str = "",
 ) -> tuple[str, ...]:
     errors = []
@@ -492,20 +500,11 @@ def validation_errors(
             errors.append(
                 f"{key.replace('_', ' ').title()} exceeds {maximum} characters."
             )
-    if mapping.dates:
-        created, resolution = (
-            values.get("created_date_time", ""),
-            values.get("resolved_date", ""),
-        )
-        if _valid_date(created, mapping.dates):
-            created_at = datetime.strptime(created, mapping.dates.value)
-            if created_at > datetime.now(_LAGOS).replace(tzinfo=None):
-                errors.append("Complaint creation cannot be in the future.")
-            if (
-                _valid_date(resolution, mapping.dates)
-                and datetime.strptime(resolution, mapping.dates.value) < created_at
-            ):
-                errors.append("Resolution cannot precede complaint creation.")
+    if created_at is not None:
+        if created_at > datetime.now(UTC):
+            errors.append("Complaint creation cannot be in the future.")
+        if resolved_at is not None and resolved_at < created_at:
+            errors.append("Resolution cannot precede complaint creation.")
     age = values.get("age", "")
     if age and not (re.fullmatch(r"[0-9]{1,3}", age) and 13 <= int(age) <= 150):
         errors.append("Age must be a whole number from 13 to 150.")
@@ -542,26 +541,23 @@ def valid_device_identifier(value: str) -> bool:
     )
 
 
-def _valid_date(value: str, style: DateStyle | None) -> bool:
-    if style is None:
-        return False
+def _parse_date(value: str, style: DateStyle) -> datetime | None:
     try:
-        return datetime.strptime(value, style.value).strftime(style.value) == value
+        parsed = datetime.strptime(value, style.value)
     except ValueError:
-        return False
+        return None
+    return parsed if style.format_timestamp(parsed) == value else None
 
 
-def _format_date(value: str, style: DateStyle | None) -> str:
-    if style is not None:
-        for original in DateStyle:
-            if _valid_date(value, original):
-                return (
-                    datetime.strptime(value, original.value)
-                    .replace(tzinfo=UTC)
-                    .astimezone(_LAGOS)
-                    .strftime(style.value)
-                )
-    return value
+def _valid_date(value: str, style: DateStyle | None) -> bool:
+    return style is not None and _parse_date(value, style) is not None
+
+
+def _source_timestamp(value: str) -> datetime | None:
+    for style in DateStyle:
+        if (parsed := _parse_date(value, style)) is not None:
+            return parsed.replace(tzinfo=UTC)
+    return None
 
 
 def project_filing(
@@ -616,15 +612,20 @@ def project_filing(
             if verified and verified.device_id
             else values.get("msisdn", ""),
         )
+        source_timestamps: dict[str, datetime] = {}
         for field in profile.fields:
             value = " ".join(values.get(field.key, "").split())
-            if field.kind == "DateTime":
-                value = _format_date(value, mapping.dates)
+            if field.kind == "DateTime" and mapping.dates is not None and value:
+                if (timestamp := _source_timestamp(value)) is not None:
+                    source_timestamps[field.key] = timestamp
+                    value = mapping.dates.format_timestamp(timestamp.astimezone(_LAGOS))
             values[field.key] = value
         errors = validation_errors(
             values,
             profile=profile,
             mapping=mapping,
+            created_at=source_timestamps.get("created_date_time"),
+            resolved_at=source_timestamps.get("resolved_date"),
             verified_device_id=verified.device_id if verified else "",
         )
         if ticket_counts[ticket_id] != 1:

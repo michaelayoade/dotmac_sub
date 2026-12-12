@@ -1,8 +1,11 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import pytest
+from fastapi import HTTPException
 from starlette.datastructures import FormData
 
+from app.api.catalog import create_subscription as create_subscription_api
 from app.models.billing import TaxApplication
 from app.models.catalog import (
     AccessType,
@@ -34,6 +37,10 @@ from app.services.catalog.ip_block_choices import (
     IpBlockPrefix,
     active_catalog_ip_block_choices,
     subscriber_ip_block_entitlements,
+)
+from app.services.catalog.subscriptions import (
+    SubscriptionNasRequirement,
+    SubscriptionRouterRequiredError,
 )
 
 
@@ -259,6 +266,42 @@ def test_catalog_overview_name_sort_and_encoded_category_links(db_session):
     assert "search=Fiber+%26" in filtered["category_tab_urls"]["internet"]
     assert "status=active" in filtered["category_tab_urls"]["internet"]
     assert "sort=name" in filtered["category_tab_urls"]["internet"]
+
+
+def test_subscription_owner_requires_router_for_external_creation(
+    db_session, subscriber, catalog_offer
+):
+    with pytest.raises(SubscriptionRouterRequiredError) as error:
+        catalog_service.subscriptions.create(
+            db=db_session,
+            payload=SubscriptionCreate(
+                account_id=subscriber.id,
+                offer_id=catalog_offer.id,
+            ),
+            create_service_order=False,
+            nas_requirement=SubscriptionNasRequirement.required,
+        )
+
+    assert error.value.code == (
+        "service_intent.catalog_validation.subscription_router_required"
+    )
+    assert (
+        db_session.query(Subscription)
+        .filter(Subscription.subscriber_id == subscriber.id)
+        .count()
+        == 0
+    )
+
+
+def test_subscription_api_reports_missing_router(db_session, subscriber, catalog_offer):
+    with pytest.raises(HTTPException) as error:
+        create_subscription_api(
+            SubscriptionCreate(account_id=subscriber.id, offer_id=catalog_offer.id),
+            db=db_session,
+        )
+
+    assert error.value.status_code == 422
+    assert error.value.detail == "Router (All Devices) is required."
 
 
 def test_active_subscription_creation_materializes_anchor_through_lifecycle_owner(

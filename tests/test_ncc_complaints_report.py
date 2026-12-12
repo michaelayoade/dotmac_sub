@@ -13,11 +13,12 @@ import zipfile
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.models.subscriber import Gender, Subscriber
 from app.models.support import Ticket, TicketChannel
 from app.schemas.support import TicketCreate, TicketUpdate
-from app.services import ncc_categorisation, ncc_workbook
+from app.services import ncc_categorisation, ncc_workbook, support_ticket_settings
 from app.services import ncc_complaints_report as report
 from app.services import support as support_service
 
@@ -285,6 +286,37 @@ def test_explicit_infrastructure_selection_excludes_conflicting_customer_link(
     )
 
     assert _record_for(db_session, ticket) is None
+
+
+def test_report_uses_ticket_settings_to_exclude_customer_linked_infrastructure(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subscriber = _subscriber(db_session)
+    _ticket(db_session, subscriber, ticket_type=" Cabinet Disconnection ")
+    complaint = _ticket(db_session, subscriber, ticket_type="AP/Air Fiber Realignment")
+
+    def configured_infrastructure_types(
+        db: Session, *, require_valid: bool
+    ) -> dict[str, tuple[str, ...]]:
+        assert db is db_session
+        assert require_valid
+        return {"cabinet disconnection": ("cabinet",), "ap/air fiber realignment": ()}
+
+    monkeypatch.setattr(
+        support_ticket_settings,
+        "infrastructure_type_kinds",
+        configured_infrastructure_types,
+    )
+    start, end = _window()
+    snapshot = report.query_report(
+        db_session, report.NccComplaintsReportQuery(start=start, end=end)
+    )
+
+    assert tuple(
+        row.filing_input.ticket_id
+        for row in snapshot.records
+        if row.filing_input is not None
+    ) == (complaint.id,)
 
 
 def test_incomplete_customer_complaint_remains_visible_and_fails_validation(

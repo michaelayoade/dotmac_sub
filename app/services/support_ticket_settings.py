@@ -641,12 +641,42 @@ def list_ticket_type_options(db: Session) -> list[str]:
     return options
 
 
-def infrastructure_type_kinds(db: Session) -> dict[str, tuple[str, ...]]:
+def infrastructure_type_kinds(
+    db: Session, *, require_valid: bool = False
+) -> dict[str, tuple[str, ...]]:
     """Read the configured ticket-type to infrastructure-target policy."""
-    raw = _read_raw_setting(db, INFRASTRUCTURE_TYPE_KINDS_KEY)
-    source = DEFAULT_INFRASTRUCTURE_TYPE_KINDS if raw is None else raw
-    if not isinstance(source, dict):
-        return {}
+    source: object
+    if require_valid:
+        setting = domain_settings_service.workflow_settings.get_optional_by_key(
+            db=db, key=INFRASTRUCTURE_TYPE_KINDS_KEY
+        )
+        if setting is None:
+            source = DEFAULT_INFRASTRUCTURE_TYPE_KINDS
+        else:
+            source = (
+                setting.value_json
+                if setting.value_json is not None
+                else setting.value_text
+            )
+        if not isinstance(source, dict) or any(
+            not isinstance(name, str)
+            or not name.strip()
+            or not isinstance(kinds, list)
+            or any(
+                not isinstance(kind, str) or kind not in INFRASTRUCTURE_TARGET_KINDS
+                for kind in kinds
+            )
+            for name, kinds in source.items()
+        ):
+            raise SupportTicketConfigurationError(
+                code="ticket_configuration_invalid",
+                message="The ticket infrastructure configuration is invalid.",
+            )
+    else:
+        raw = _read_raw_setting(db, INFRASTRUCTURE_TYPE_KINDS_KEY)
+        source = DEFAULT_INFRASTRUCTURE_TYPE_KINDS if raw is None else raw
+        if not isinstance(source, dict):
+            return {}
     return {
         str(name).strip().casefold(): tuple(
             kind for kind in kinds if kind in INFRASTRUCTURE_TARGET_KINDS

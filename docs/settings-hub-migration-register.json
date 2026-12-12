@@ -2480,7 +2480,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:578",
+        "app/services/catalog/subscriptions.py:589",
         "app/services/web_system_config.py:627",
         "app/services/web_system_config.py:666",
         "templates/admin/system/config/plan_change.html:32"
@@ -2534,7 +2534,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:563",
+        "app/services/catalog/subscriptions.py:574",
         "app/services/web_system_config.py:628",
         "app/services/web_system_config.py:667",
         "templates/admin/system/config/plan_change.html:36"
@@ -2763,8 +2763,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:560",
-        "app/services/catalog/subscriptions.py:589",
+        "app/services/catalog/subscriptions.py:571",
+        "app/services/catalog/subscriptions.py:600",
         "app/services/prepaid_plan_changes.py:145",
         "app/services/web_system_config.py:629",
         "app/services/web_system_config.py:645",
@@ -2793,8 +2793,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_catalog_subscriptions.py:317",
-        "app/services/web_catalog_subscriptions.py:331",
+        "app/services/web_catalog_subscriptions.py:318",
+        "app/services/web_catalog_subscriptions.py:332",
         "app/services/web_customer_details.py:314",
         "app/services/web_customer_details.py:328",
         "app/services/web_system_config.py:223",
@@ -2823,8 +2823,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:562",
-        "app/services/catalog/subscriptions.py:590",
+        "app/services/catalog/subscriptions.py:573",
+        "app/services/catalog/subscriptions.py:601",
         "app/services/prepaid_plan_changes.py:146",
         "app/services/prepaid_plan_changes.py:147",
         "app/services/web_system_config.py:632",
@@ -2958,9 +2958,9 @@
         "app/migration_source/snapshot.py:769",
         "app/services/billing_settings.py:87",
         "app/services/billing_settings.py:91",
-        "app/services/web_catalog_subscriptions.py:300",
-        "app/services/web_catalog_subscriptions.py:330",
-        "app/services/web_catalog_subscriptions.py:393",
+        "app/services/web_catalog_subscriptions.py:301",
+        "app/services/web_catalog_subscriptions.py:331",
+        "app/services/web_catalog_subscriptions.py:394",
         "app/services/web_customer_actions.py:1087",
         "app/services/web_customer_actions.py:1088",
         "app/services/web_customer_actions.py:2085",
@@ -3324,7 +3324,7 @@
         "app/services/catalog/policies.py:61",
         "app/services/catalog/policies.py:66",
         "app/services/catalog/policies.py:67",
-        "app/services/catalog/subscriptions.py:558",
+        "app/services/catalog/subscriptions.py:569",
         "app/services/web_catalog_settings.py:524",
         "app/services/web_catalog_settings.py:578",
         "app/services/web_catalog_settings.py:644",
@@ -6019,7 +6019,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:576",
+        "app/services/catalog/subscriptions.py:587",
         "app/services/web_system_config.py:626",
         "app/services/web_system_config.py:665",
         "templates/admin/system/config/plan_change.html:28"
@@ -6101,8 +6101,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_catalog_subscriptions.py:4560",
-        "app/services/web_catalog_subscriptions.py:4561"
+        "app/services/web_catalog_subscriptions.py:4563",
+        "app/services/web_catalog_subscriptions.py:4564"
       ]
     },
     {
@@ -6125,8 +6125,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_catalog_subscriptions.py:4568",
-        "app/services/web_catalog_subscriptions.py:4569"
+        "app/services/web_catalog_subscriptions.py:4571",
+        "app/services/web_catalog_subscriptions.py:4572"
       ]
     },
     {
@@ -6149,8 +6149,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_catalog_subscriptions.py:4564",
-        "app/services/web_catalog_subscriptions.py:4565"
+        "app/services/web_catalog_subscriptions.py:4567",
+        "app/services/web_catalog_subscriptions.py:4568"
       ]
     },
     {
@@ -6174,7 +6174,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:1775"
+        "app/services/catalog/subscriptions.py:1795"
       ]
     },
     {
@@ -6250,7 +6250,7 @@
       "source_references": [
         "app/services/catalog/offers.py:152",
         "app/services/web_catalog_offers.py:1049",
-        "app/services/web_catalog_subscriptions.py:4378"
+        "app/services/web_catalog_subscriptions.py:4381"
       ]
     },
     {
@@ -6276,7 +6276,7 @@
       "source_references": [
         "app/services/catalog/offer_access_requirement.py:1328",
         "app/services/catalog/offers.py:160",
-        "app/services/catalog/subscriptions.py:910"
+        "app/services/catalog/subscriptions.py:922"
       ]
     },
     {
@@ -6447,7 +6447,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:902"
+        "app/services/catalog/subscriptions.py:914"
       ]
     },
     {
@@ -8658,9 +8658,9 @@
         "app/services/integrations/meta_capi_lead.py:219",
         "app/services/integrations/payment_capability.py:333",
         "app/services/integrations/payment_capability.py:367",
-        "app/services/ncc_complaints_report.py:392",
-        "app/services/ncc_filing_profile.py:284",
-        "app/services/ncc_filing_profile.py:520",
+        "app/services/ncc_complaints_report.py:618",
+        "app/services/ncc_filing_profile.py:290",
+        "app/services/ncc_filing_profile.py:519",
         "app/services/network/action_logging.py:26",
         "app/services/network/ont_decommission.py:642",
         "app/services/network/outage_impact.py:76",
@@ -8771,14 +8771,14 @@
         "app/services/web_billing_invoice_bulk.py:144",
         "app/services/web_billing_invoice_cache.py:69",
         "app/services/web_billing_overview.py:883",
-        "app/services/web_catalog_subscriptions.py:1551",
-        "app/services/web_catalog_subscriptions.py:1612",
-        "app/services/web_catalog_subscriptions.py:1654",
-        "app/services/web_catalog_subscriptions.py:1697",
-        "app/services/web_catalog_subscriptions.py:1707",
-        "app/services/web_catalog_subscriptions.py:3900",
-        "app/services/web_catalog_subscriptions.py:3902",
-        "app/services/web_catalog_subscriptions.py:4577",
+        "app/services/web_catalog_subscriptions.py:1552",
+        "app/services/web_catalog_subscriptions.py:1613",
+        "app/services/web_catalog_subscriptions.py:1655",
+        "app/services/web_catalog_subscriptions.py:1698",
+        "app/services/web_catalog_subscriptions.py:1708",
+        "app/services/web_catalog_subscriptions.py:3903",
+        "app/services/web_catalog_subscriptions.py:3905",
+        "app/services/web_catalog_subscriptions.py:4580",
         "app/services/web_customer_actions.py:1269",
         "app/services/web_customer_actions.py:2007",
         "app/services/web_customer_actions.py:2013",
@@ -8851,8 +8851,8 @@
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
         "app/web/admin/notifications.py:1073",
-        "app/web/admin/reports.py:3584",
-        "app/web/admin/reports.py:3587",
+        "app/web/admin/reports.py:3599",
+        "app/web/admin/reports.py:3602",
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
@@ -8915,7 +8915,7 @@
         "templates/admin/notifications/template_form.html:219",
         "templates/admin/notifications/templates_list.html:104",
         "templates/admin/referrals/detail.html:61",
-        "templates/admin/reports/ncc_complaints.html:95",
+        "templates/admin/reports/ncc_complaints.html:88",
         "templates/admin/resellers/detail.html:530",
         "templates/admin/resellers/detail.html:531",
         "templates/admin/resellers/reseller_form.html:37",
@@ -9139,7 +9139,7 @@
         "app/services/scheduler.py:156",
         "app/services/sole_approver_exception.py:155",
         "app/services/support.py:1233",
-        "app/services/support_ticket_settings.py:737",
+        "app/services/support_ticket_settings.py:767",
         "app/services/team_inbox_receive.py:668",
         "app/services/topology/outage_notifications.py:327",
         "app/services/topology/outage_notifications.py:538",
@@ -9239,7 +9239,7 @@
         "templates/admin/network/vpn/server_form.html:198",
         "templates/admin/network/vpn/server_form.html:204",
         "templates/admin/referrals/detail.html:86",
-        "templates/admin/reports/ncc_complaints.html:91",
+        "templates/admin/reports/ncc_complaints.html:84",
         "templates/admin/system/config/walled_garden.html:12",
         "templates/admin/system/config/walled_garden.html:127",
         "templates/admin/system/config/walled_garden.html:209",
@@ -18392,7 +18392,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_catalog_subscriptions.py:1378"
+        "app/services/web_catalog_subscriptions.py:1379"
       ]
     },
     {
@@ -19517,7 +19517,7 @@
         "templates/admin/notifications/oncall_form.html:55",
         "templates/admin/notifications/oncall_rotations.html:142",
         "templates/admin/notifications/oncall_rotations.html:143",
-        "templates/admin/reports/ncc_complaints.html:124"
+        "templates/admin/reports/ncc_complaints.html:117"
       ]
     },
     {
@@ -20927,10 +20927,10 @@
         "app/migration_source/snapshot.py:768",
         "app/models/subscriber.py:891",
         "app/services/crm_api.py:891",
-        "app/services/web_catalog_subscriptions.py:298",
-        "app/services/web_catalog_subscriptions.py:317",
-        "app/services/web_catalog_subscriptions.py:329",
-        "app/services/web_catalog_subscriptions.py:392",
+        "app/services/web_catalog_subscriptions.py:299",
+        "app/services/web_catalog_subscriptions.py:318",
+        "app/services/web_catalog_subscriptions.py:330",
+        "app/services/web_catalog_subscriptions.py:393",
         "app/services/web_customer_actions.py:1085",
         "app/services/web_customer_actions.py:1086",
         "app/services/web_customer_actions.py:2099",
@@ -24069,7 +24069,7 @@
       "source_references": [
         "app/services/domain_settings.py:131",
         "app/services/gis_sync.py:23",
-        "app/services/web_catalog_subscriptions.py:4025"
+        "app/services/web_catalog_subscriptions.py:4028"
       ]
     },
     {
@@ -35435,7 +35435,7 @@
     "app/services/settings_spec.py": "0e4852a97137a72e58fd43cbc1d81ee586f7b158215c2b629499cdffa012b63a",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
-    "app/services/support_ticket_settings.py": "ea96708a30545c9d17be2293f9f591c793752e6607213bee2992f3cbcc80cf33",
+    "app/services/support_ticket_settings.py": "f8e4d97f5952f80610c25c0cc98e83d62dafea86c0f6bfe4c452e00504afc980",
     "app/services/web_system_company_info.py": "d93a32dc1277c6f4c87fff8f4bff221bd169192de55d676b07b13ead85840a1e",
     "app/services/web_system_config.py": "d7aee6a36522e5e0a6ffe9473cdd29e00097f120415f6c71a3cfbb5d3a20eb3e",
     "app/services/web_system_restore_tool.py": "221ee6330e99f969df17c4285dea038d11041b79f8f070a2a457aacba4bc8473",

@@ -137,6 +137,12 @@ column serialization. It is not backed by a separate live admin screen: the
 current subscriber-named web facade resolves to `/admin/customers`. Table reads
 must never generate subscriber numbers or commit any other domain mutation.
 
+The admin Customers table groups PPPoE with the account number and the access
+IP with NAS and location. On compact screens the customer row shows account
+and billing information, with access and region in an inline disclosure.
+The customer name links to the record. The connectivity indicator consumes
+the customer list projection and exposes its status on hover, focus, or tap.
+
 ### Bulk-action contract
 
 Production tables do not infer bulk scope or action availability in templates.
@@ -1617,6 +1623,15 @@ is omitted. The template renders the shared action form and never derives
 eligibility or fingerprints.
 
 #### Subscription Form
+
+When creating a subscription, Router (All Devices) is required. The staff member
+must select a router from the search results; typed text alone is not a selection.
+The create handler and the subscription creation service reject a missing
+router before creating the subscription. The public subscription API uses the
+same owner check, including when no router can be selected from the customer's
+POP.
+Existing subscriptions display their assigned router without making the edit
+form require a new selection.
 
 ```python
 {

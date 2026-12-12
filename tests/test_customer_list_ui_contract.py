@@ -533,12 +533,12 @@ def test_semantic_status_macro_renders_owner_label_tone_and_icon():
     assert 'aria-label="Suspended status: warning"' in html
 
 
-def test_customer_connectivity_indicators_have_text_and_dot_without_time():
+def test_customer_connectivity_indicators_have_accessible_icons_without_time():
     templates = Jinja2Templates(directory=str(PROJECT_ROOT / "templates"))
     template = templates.env.from_string(
         """
-        {% from "components/ui/macros.html" import status_presentation_badge %}
-        {{ status_presentation_badge(presentation, size="sm", show_icon=false) }}
+        {% from "admin/customers/_connectivity_indicator.html" import customer_connectivity_indicator %}
+        {{ customer_connectivity_indicator(presentation, "customer-connectivity-example") }}
         """
     )
     expected = {
@@ -553,7 +553,10 @@ def test_customer_connectivity_indicators_have_text_and_dot_without_time():
         )
         assert label in html
         assert f"status-tone-{tone}" in html
-        assert "status-tone-dot" in html
+        assert f'aria-label="Connectivity: {label}"' in html
+        assert 'aria-describedby="customer-connectivity-example"' in html
+        assert 'role="tooltip"' in html
+        assert "<svg" in html
         assert "last seen" not in html.lower()
 
     table = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
@@ -562,8 +565,8 @@ def test_customer_connectivity_indicators_have_text_and_dot_without_time():
     page = (PROJECT_ROOT / "templates/admin/customers/index.html").read_text(
         encoding="utf-8"
     )
-    assert "Connectivity Status" in table
+    assert ">Connectivity Status</th>" not in table
     assert "Billing Status" in table
-    assert 'customer.connectivity.presentation, size="sm", show_icon=false' in table
+    assert "customer_connectivity_indicator(customer.connectivity.presentation" in table
     assert "Billing Status" in page
     assert "customer.connectivity.observed_at" not in table

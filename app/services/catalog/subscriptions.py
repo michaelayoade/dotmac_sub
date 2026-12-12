@@ -8,6 +8,7 @@ from calendar import monthrange
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from enum import StrEnum
 from typing import TypedDict
 from uuid import UUID
 
@@ -47,6 +48,7 @@ from app.services.common import (
     validate_enum,
 )
 from app.services.crud import CRUDManager
+from app.services.domain_errors import DomainError
 from app.services.events import emit_event
 from app.services.events.types import EventType
 from app.services.prepaid_service_coverage import (
@@ -59,6 +61,15 @@ from app.services.response import ListResponseMixin
 from app.validators import catalog as catalog_validators
 
 logger = logging.getLogger(__name__)
+
+
+class SubscriptionNasRequirement(StrEnum):
+    optional = "optional"
+    required = "required"
+
+
+class SubscriptionRouterRequiredError(DomainError):
+    """Subscription creation has no router after owner-side default selection."""
 
 
 class SubscriptionExpiryResult(TypedDict):
@@ -873,6 +884,7 @@ class Subscriptions(ListResponseMixin):
         *,
         create_service_order: bool = True,
         commit: bool = True,
+        nas_requirement: SubscriptionNasRequirement = SubscriptionNasRequirement.optional,
     ):
         catalog_validators.validate_subscription_links(
             db,
@@ -1002,6 +1014,14 @@ class Subscriptions(ListResponseMixin):
             nas_device_id = _select_nas_for_subscriber(db, str(payload.subscriber_id))
             if nas_device_id:
                 data["provisioning_nas_device_id"] = nas_device_id
+        if nas_requirement is SubscriptionNasRequirement.required and not data.get(
+            "provisioning_nas_device_id"
+        ):
+            raise SubscriptionRouterRequiredError(
+                code="service_intent.catalog_validation.subscription_router_required",
+                message="Router (All Devices) is required.",
+                retryable=False,
+            )
 
         activating = requested_status == SubscriptionStatus.active
         if activating:

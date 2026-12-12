@@ -610,3 +610,41 @@ def filing_for_report(
     return ReportFiling(
         filing.to_csv(), len(filing.rows), filing.blocked, row.id, filing
     )
+
+
+def overview_for_report(
+    db: Session,
+    *,
+    snapshot: ncc_complaints_report.NccComplaintsReportSnapshot,
+    active: ReportFiling | None,
+    filing_error: str,
+    cohort: ncc_complaints_report.NccComplaintFilter | None,
+    category: str,
+    observed_at: datetime,
+) -> ncc_complaints_report.NccComplaintOverview:
+    """Build comparable views using the filing versions in force for each week."""
+    comparison_query = ncc_complaints_report.preceding_complaints_week(
+        window=snapshot.query, observed_at=observed_at
+    )
+    prior = (
+        ncc_complaints_report.query_report(db=db, query=comparison_query)
+        if comparison_query is not None
+        else None
+    )
+    comparable_categories = None
+    if prior is not None and active is not None:
+        prior_filing = filing_for_report(db=db, snapshot=prior)
+        if prior_filing.version_id == active.version_id:
+            comparable_categories = ncc_complaints_report.NccComplaintAssessmentIndex(
+                filing=prior_filing.filing
+            )
+    return ncc_complaints_report.project_complaint_overview(
+        snapshot=snapshot,
+        assessment=ncc_complaints_report.NccComplaintAssessmentIndex(
+            filing=active.filing if active else None, filing_error=filing_error
+        ),
+        cohort=cohort,
+        category=category,
+        prior=prior,
+        comparable_categories=comparable_categories,
+    )

@@ -27,6 +27,14 @@ The manifest has one canonical graph. Domain, capability/module, and journey
 hierarchies are derived navigation views; they do not own parallel dependency
 lists or service declarations.
 
+## NCC report work surface
+
+The NCC complaints read owner supplies the opening cohort, current resolution
+and measured SLA facts. The filing profile owner supplies the applicable
+filing projection before the UI cohort is narrowed and paginated. Weekly
+comparisons are rebuilt from current source data. See the
+[NCC report page contract](designs/CRM_REPORT_DATA_FLOW_GUIDE.md#ncc-complaints).
+
 ## Modular conversion source evidence
 
 Sub platform operations retains the bounded Kernel rehearsal responsibility.
@@ -1417,7 +1425,7 @@ Edit the owning domain shard and regenerate; do not hand-edit these rows.
 | `operations.vendor_as_built_review_confirmation` | staff as-built review idempotency and replay result | `application_coordinator` | authenticated staff as-built review context ← `auth.permission_gate`<br>canonical staff as-built review preview ← `operations.vendor_project_workspace`<br>capability signing envelope ← `auth.token_signing`<br>canonical staff as-built review replay record ← `operations.vendor_as_built_review_confirmation` | `coordinator_managed` | `complete` | vendor operations | `docs/SOT_RELATIONSHIP_MAP.md`<br>`docs/adr/0002-owner-command-transaction-boundary.md`<br>`tests/test_vendor_as_built_review.py`<br>`tests/architecture/test_vendor_project_workspace_boundary.py` |
 | `compliance.ncc_filing_profiles` | NCC filing profile lifecycle | `command_writer` | NCC workbook evidence ← `external:ncc`<br>filing mapping commands ← `compliance.ncc_filing_profiles`<br>operator tenant scope ← `tenancy.operator_tenant`<br>bounded complaints snapshot ← `compliance.ncc_complaints_reporting` | `owner_managed` | `native` | regulatory compliance | `docs/designs/NCC_FILING_PROFILES.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_ncc_filing_profile.py`<br>`tests/integration/test_ncc_weekly_delivery_migration.py`<br>`tests/architecture/test_ncc_filing_profiles_boundary.py` |
 | `compliance.ncc_filing_profiles` | NCC filing projection | `resolver` | published and draft filing profiles ← `compliance.ncc_filing_profiles`<br>operator tenant scope ← `tenancy.operator_tenant`<br>bounded complaints snapshot ← `compliance.ncc_complaints_reporting` | `owner_managed` | `native` | regulatory compliance | `docs/designs/NCC_FILING_PROFILES.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_ncc_filing_profile.py`<br>`tests/integration/test_ncc_weekly_delivery_migration.py`<br>`tests/architecture/test_ncc_filing_profiles_boundary.py` |
-| `compliance.ncc_complaints_reporting` | NCC complaints report projection | `resolver` | typed NCC report query ← `compliance.ncc_complaints_reporting`<br>native customer-linked ticket facts and operational provenance ← `support.ticket_lifecycle`<br>native subscriber facts ← `customer.accounts`<br>original inbox intake ← `communications.team_inbox_threads`<br>NCC filing vocabulary ← `external:ncc` | `read_only` | `cut_over` | regulatory compliance | `docs/designs/NCC_WEEKLY_REPORT_DELIVERY.md`<br>`docs/designs/CRM_REPORT_DATA_FLOW_GUIDE.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_ncc_complaints_report.py`<br>`tests/test_ncc_workbook.py` |
+| `compliance.ncc_complaints_reporting` | NCC complaints report projection | `resolver` | typed NCC report query ← `compliance.ncc_complaints_reporting`<br>native customer-linked ticket facts and operational provenance ← `support.ticket_lifecycle`<br>configured infrastructure ticket types ← `support.ticket_configuration`<br>native subscriber facts ← `customer.accounts`<br>original inbox intake ← `communications.team_inbox_threads`<br>NCC filing vocabulary ← `external:ncc` | `read_only` | `cut_over` | regulatory compliance | `docs/designs/NCC_WEEKLY_REPORT_DELIVERY.md`<br>`docs/designs/CRM_REPORT_DATA_FLOW_GUIDE.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_ncc_complaints_report.py`<br>`tests/test_ncc_workbook.py` |
 | `control.settings_form_updates` | atomic administrative setting form updates | `command_writer` | authenticated settings administrator ← `auth.permission_gate`<br>normalized declared setting batch ← `control.settings_spec`<br>canonical domain setting rows ← `control.domain_settings` | `owner_managed` | `complete` | platform operations | `docs/SOT_RELATIONSHIP_MAP.md`<br>`docs/runbooks/ADMIN_SYSTEM_SETTINGS_ATOMICITY.md`<br>`tests/test_web_system_settings_forms.py`<br>`tests/test_web_walled_garden_settings.py`<br>`tests/architecture/test_settings_form_update_boundary.py` |
 | `auth.user_passwords` | user password representation verification | `policy` | submitted user password and stored representation ← `auth.user_passwords`<br>explicit password policy and parameters ← `auth.user_passwords` | `not_applicable` | `native` | platform security | `docs/designs/USER_PASSWORD_POLICY_FOUNDATION.md`<br>`tests/test_user_password_policy.py`<br>`tests/test_user_password_admission.py`<br>`tests/test_user_password_work.py`<br>`tests/architecture/test_credential_verifier_boundary.py`<br>`tests/test_auth_legacy_bcrypt.py` |
 | `auth.user_passwords` | explicit Argon2id hash parameters | `policy` | explicit password policy and parameters ← `auth.user_passwords` | `not_applicable` | `native` | platform security | `docs/designs/USER_PASSWORD_POLICY_FOUNDATION.md`<br>`tests/test_user_password_policy.py`<br>`tests/test_user_password_admission.py`<br>`tests/test_user_password_work.py`<br>`tests/architecture/test_credential_verifier_boundary.py`<br>`tests/test_auth_legacy_bcrypt.py` |
@@ -6156,7 +6164,11 @@ Service intent:
     prefixes represented by active IP-address offers and the active subscriber
     subscriptions that grant each prefix. ONT configuration consumes this
     owner instead of a copied dropdown list.
-2. `service_intent.catalog_validation`: owns catalog consistency checks.
+2. `service_intent.catalog_validation`: owns catalog consistency checks. Admin
+   and API subscription creation require a router after any existing customer
+   POP default has been considered. The catalog subscription creation service
+   rejects an external request that still has no router before it saves a
+   subscription. Legacy internal creation paths retain optional router intake.
 3. `service_intent.catalog_billing_governance`: owns billing-critical catalog
    mutation safety, audit, and operator alerts. Live pricing, cadence, and VAT
    basis are versioned rather than edited in place, and routes require
