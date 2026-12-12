@@ -9,7 +9,7 @@ from typing import TypeAlias
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.services import ncc_complaints_report, ncc_workbook
 from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
+from app.services.list_query import ListPage, PageMeta
 from app.services.ncc_filing_profile import (
     DateStyle,
     Filing,
@@ -164,16 +165,25 @@ def get_version(db: Session, *, version_id: UUID) -> Version:
     return _view(_load(db, version_id))
 
 
-def list_versions(db: Session) -> tuple[Version, ...]:
-    return tuple(
+def list_versions(db: Session, *, page: int = 1) -> ListPage[Version]:
+    scope = NccFilingProfileVersion.tenant_id == operator_tenant_id()
+    total = db.scalar(
+        select(func.count()).select_from(NccFilingProfileVersion).where(scope)
+    )
+    meta = PageMeta.from_count(page=page, per_page=15, total_items=total or 0)
+    rows = tuple(
         _view(row)
         for row in db.scalars(
             select(NccFilingProfileVersion)
-            .where(NccFilingProfileVersion.tenant_id == operator_tenant_id())
-            .order_by(NccFilingProfileVersion.created_at.desc())
-            .limit(30)
+            .where(scope)
+            .order_by(
+                NccFilingProfileVersion.created_at.desc(), NccFilingProfileVersion.id
+            )
+            .offset((meta.page - 1) * meta.per_page)
+            .limit(meta.per_page)
         )
     )
+    return ListPage(rows, meta)
 
 
 def _require_draft(row: NccFilingProfileVersion, revision: int) -> None:

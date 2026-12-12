@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.services import ticket_sla_reports, web_reports_extended
@@ -8,7 +9,8 @@ REPORT_TEMPLATES = Path("templates/admin/reports")
 
 def test_every_previously_uncovered_report_exposes_an_export_control() -> None:
     expected = {
-        "_customer_retention_queue.html": "/admin/customer-retention/export",
+        "customer_retention_tracker.html": "/admin/customer-retention/export",
+        "churn.html": "/admin/reports/churn/export",
         "ticket_sla.html": "/admin/reports/ticket-sla/export",
         "discounts.html": "/admin/reports/discounts/export",
         "subscriber_growth.html": "/admin/reports/extended-export/subscriber-growth",
@@ -28,12 +30,15 @@ def test_every_previously_uncovered_report_exposes_an_export_control() -> None:
         assert endpoint in source
 
 
-def test_usage_by_plan_exposes_accessible_client_search() -> None:
-    source = (REPORT_TEMPLATES / "usage_by_plan.html").read_text(encoding="utf-8")
-
-    assert 'id="usage-plan-search"' in source
-    assert "data-usage-plan-row" in source
-    assert 'aria-live="polite"' in source
+def test_plan_reports_use_the_shared_search_and_pagination_form() -> None:
+    for name in ("usage_by_plan.html", "revenue_per_plan.html"):
+        source = (REPORT_TEMPLATES / name).read_text(encoding="utf-8")
+        assert '{% extends "admin/reports/_record_report.html" %}' in source
+        assert "{% set search_filter = true %}" in source
+    layout = (REPORT_TEMPLATES / "_record_report.html").read_text(encoding="utf-8")
+    assert 'for="report-search"' in layout
+    assert 'id="report-search" name="search" type="search"' in layout
+    assert "list_pagination(report.list_query, report.page_meta" in layout
 
 
 def test_subscriber_growth_export_uses_the_owned_chart_projection(monkeypatch) -> None:
@@ -113,30 +118,45 @@ def test_upcoming_charges_export_preserves_the_redesigned_report_filters(
 
 
 def test_ticket_sla_export_preserves_the_filter_and_columns(monkeypatch) -> None:
-    captured = {}
+    class SelectedRecords:
+        def yield_per(self, batch_size: int) -> tuple[()]:
+            assert batch_size > 0
+            return ()
 
-    def fake_records(_db, **kwargs):
-        captured.update(kwargs)
-        return [
-            {
-                "ticket_reference": "TKT-1",
-                "title": "Slow response",
-                "status": "open",
-                "service_team": "Support",
-                "assignee": "Agent",
-                "due_at": "2026-08-31T09:00:00Z",
-                "breached_at": "2026-08-31T10:00:00Z",
-                "breach_duration": "1h",
-                "priority": "high",
-            }
-        ]
+    def fake_selection(
+        _db, *, query: ticket_sla_reports.TicketSlaExportQuery
+    ) -> SelectedRecords:
+        assert query.open_only
+        return SelectedRecords()
 
-    monkeypatch.setattr(ticket_sla_reports, "violation_records", fake_records)
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    record = ticket_sla_reports.TicketSlaViolationRecord(
+        ticket_id="1",
+        ticket_reference="TKT-1",
+        ticket_url="/admin/support/tickets/TKT-1",
+        title="Slow response",
+        status="open",
+        priority="high",
+        region="Unassigned",
+        service_team_id=None,
+        service_team="Support",
+        assignee_person_id=None,
+        assignee="Agent",
+        sla_status="open",
+        started_at=now,
+        due_at=now,
+        breached_at=now,
+        breach_minutes=60,
+        breach_duration="1h",
+    )
+
+    monkeypatch.setattr(ticket_sla_reports, "_violation_selection", fake_selection)
+    monkeypatch.setattr(
+        ticket_sla_reports, "_project_violations", lambda _rows: iter((record,))
+    )
     content = ticket_sla_reports.build_violation_export_csv(
         object(), ticket_sla_reports.TicketSlaExportQuery(open_only=True)
     )
 
-    assert captured["open_only"] is True
-    assert captured["limit"] == 10000
     assert "ticket_reference,title,status,service_team,assignee" in content
     assert "TKT-1,Slow response,open,Support,Agent" in content

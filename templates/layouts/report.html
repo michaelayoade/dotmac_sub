@@ -1,0 +1,12 @@
+{% extends "layouts/admin.html" %}
+
+{% block head %}
+    {{ super() }}
+    <link rel="stylesheet" href="/static/css/reports.css?v=2">
+{% endblock %}
+
+{% block content %}
+<div class="report-page">
+    {% block report_body %}{% endblock %}
+</div>
+{% endblock %}

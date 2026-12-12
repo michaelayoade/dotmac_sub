@@ -512,11 +512,13 @@ DOMAIN = DomainSOT(
                 "events.dispatcher",
                 "observability.audit_log",
                 "scheduler.registry",
+                "ui.list_contracts",
             ),
             notes=(
                 "The scheduler polls only. This owner decides Tuesday/local-time "
                 "eligibility, stores the exact CSV, arbitrates one local-date "
-                "occurrence, and stages one durable attachment delivery intent."
+                "occurrence, and stages one durable attachment delivery intent. "
+                "The read projection pages stored runs and their delivery evidence."
             ),
             contract=ServiceContract(
                 concerns=(

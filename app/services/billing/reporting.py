@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import calendar
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -28,7 +29,7 @@ from sqlalchemy import (
     select,
     tuple_,
 )
-from sqlalchemy.orm import Session, aliased, joinedload
+from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -36,6 +37,7 @@ from app.models.billing import (
     CreditNote,
     CreditNoteStatus,
     Invoice,
+    InvoiceLine,
     InvoiceStatus,
     Payment,
     PaymentAllocation,
@@ -43,11 +45,17 @@ from app.models.billing import (
     PaymentMethod,
     PaymentStatus,
 )
-from app.models.catalog import ServiceType, Subscription
+from app.models.catalog import CatalogOffer, ServiceType, Subscription
 from app.models.domain_settings import SettingDomain
 from app.models.subscriber import Subscriber, SubscriberStatus
 from app.services import display_format, settings_spec
 from app.services.invoice_classification import collectible_ar_invoice_filter
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.subscription_lifecycle_policy import mrr_countable_service_filters
 
 logger = logging.getLogger(__name__)
@@ -55,6 +63,36 @@ logger = logging.getLogger(__name__)
 DEFAULT_AR_AGING_BUCKET_DAYS = (30, 60, 90)
 DEFAULT_UPCOMING_CHARGE_BANDS = "50000-100000,100000-500000,500000-"
 DASHBOARD_COLLECTION_STATUSES = (InvoiceStatus.paid, InvoiceStatus.partially_paid)
+
+
+@dataclass(frozen=True, slots=True)
+class RevenuePaymentExportQuery:
+    paid_since: datetime | None
+
+
+def iter_revenue_payment_export(
+    db: Session, *, query: RevenuePaymentExportQuery
+) -> Iterator[Payment]:
+    """Read active payment records in export order using bounded fetch batches."""
+    stmt = (
+        select(Payment)
+        .where(Payment.is_active.is_(True))
+        .options(
+            selectinload(Payment.account).selectinload(Subscriber.organization),
+            selectinload(Payment.payment_method),
+            selectinload(Payment.provider),
+            selectinload(Payment.allocations),
+        )
+        .order_by(Payment.paid_at.desc(), Payment.id.asc())
+        .execution_options(yield_per=500)
+    )
+    if query.paid_since is not None:
+        stmt = stmt.where(Payment.paid_at >= query.paid_since)
+    payments = db.scalars(stmt)
+    try:
+        yield from payments
+    finally:
+        payments.close()
 
 
 @dataclass(frozen=True, slots=True)
@@ -2180,37 +2218,159 @@ def get_recurring_revenue(db: Session) -> Decimal:
     ) or Decimal("0")
 
 
-def get_revenue_by_offer(
-    db: Session,
-    *,
-    issued_from: datetime | None = None,
-    issued_before: datetime | None = None,
-) -> list[dict]:
-    """Invoice-line revenue and distinct invoice count per catalog offer."""
-    from app.models.billing import InvoiceLine
-    from app.models.catalog import CatalogOffer
+class PlanReportKind(StrEnum):
+    usage = "usage-by-plan"
+    revenue = "revenue-per-plan"
 
+
+_PLAN_LISTS = {
+    kind: ListDefinition(
+        key=kind.value,
+        fields=(
+            ListFieldDefinition("name", "Plan", searchable=True, sortable=True),
+            *(
+                (ListFieldDefinition("count", "Subscribers", sortable=True),)
+                if kind is PlanReportKind.usage
+                else (
+                    ListFieldDefinition("count", "Invoices", sortable=True),
+                    ListFieldDefinition("revenue", "Revenue", sortable=True),
+                    ListFieldDefinition("date_from", "From", filterable=True),
+                    ListFieldDefinition("date_to", "To", filterable=True),
+                )
+            ),
+        ),
+        default_sort="count" if kind is PlanReportKind.usage else "revenue",
+    )
+    for kind in PlanReportKind
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PlanReportQuery:
+    kind: PlanReportKind
+    search: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    page: int = 1
+    per_page: int | None = None
+    sort: str | None = None
+    direction: str | None = None
+
+    def normalize(self) -> ListQuery:
+        filters: dict[str, date | None] = {}
+        if self.kind is PlanReportKind.revenue:
+            if self.date_from and self.date_to and self.date_from > self.date_to:
+                raise ValueError("The end date must be on or after the start date.")
+            filters = {"date_from": self.date_from, "date_to": self.date_to}
+        return _PLAN_LISTS[self.kind].build_query(
+            search=self.search,
+            filters=filters,
+            page=self.page,
+            per_page=self.per_page,
+            sort_by=self.sort,
+            sort_dir=self.direction,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PlanReportRow:
+    name: str
+    count: int
+    revenue: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PlanReportPage:
+    rows: tuple[PlanReportRow, ...]
+    list_query: ListQuery
+    page_meta: PageMeta
+    chart_rows: tuple[PlanReportRow, ...]
+
+
+def _plan_report_statement(
+    *, query: PlanReportQuery, list_query: ListQuery
+) -> Select[tuple[str, int, Decimal]]:
+    revenue_kind = query.kind is PlanReportKind.revenue
+    count = (
+        func.count(func.distinct(Invoice.id))
+        if revenue_kind
+        else func.count(Subscription.id)
+    )
+    revenue = func.coalesce(func.sum(InvoiceLine.amount), 0) if revenue_kind else None
     stmt = (
         select(
             CatalogOffer.name,
-            func.count(func.distinct(Invoice.id)).label("invoice_count"),
-            func.coalesce(func.sum(InvoiceLine.amount), 0).label("total_revenue"),
+            count,
+            revenue if revenue is not None else cast(0, InvoiceLine.amount.type),
         )
         .select_from(CatalogOffer)
-        .join(Subscription, Subscription.offer_id == CatalogOffer.id, isouter=True)
-        .join(InvoiceLine, InvoiceLine.subscription_id == Subscription.id, isouter=True)
-        .join(Invoice, Invoice.id == InvoiceLine.invoice_id, isouter=True)
+        .outerjoin(Subscription, Subscription.offer_id == CatalogOffer.id)
         .group_by(CatalogOffer.id, CatalogOffer.name)
-        .order_by(func.coalesce(func.sum(InvoiceLine.amount), 0).desc())
     )
-    if issued_from:
-        stmt = stmt.where(Invoice.issued_at >= issued_from)
-    if issued_before:
-        stmt = stmt.where(Invoice.issued_at < issued_before)
-    return [
-        {"name": r[0], "invoice_count": r[1], "revenue": r[2]}
-        for r in db.execute(stmt).all()
-    ]
+    if revenue_kind:
+        stmt = stmt.outerjoin(
+            InvoiceLine, InvoiceLine.subscription_id == Subscription.id
+        ).outerjoin(Invoice, Invoice.id == InvoiceLine.invoice_id)
+        if query.date_from:
+            stmt = stmt.where(
+                Invoice.issued_at >= datetime.combine(query.date_from, time.min, UTC)
+            )
+        if query.date_to and query.date_to < date.max:
+            stmt = stmt.where(
+                Invoice.issued_at
+                < datetime.combine(query.date_to + timedelta(days=1), time.min, UTC)
+            )
+        elif query.date_to:
+            stmt = stmt.where(Invoice.issued_at.is_not(None))
+    if list_query.search:
+        stmt = stmt.where(
+            CatalogOffer.name.icontains(list_query.search, autoescape=True)
+        )
+    sort_column = (
+        revenue
+        if list_query.sort_by == "revenue" and revenue is not None
+        else CatalogOffer.name
+        if list_query.sort_by == "name"
+        else count
+    )
+    return stmt.order_by(
+        sort_column.desc() if list_query.sort_dir == "desc" else sort_column.asc(),
+        CatalogOffer.name,
+        CatalogOffer.id,
+    )
+
+
+def get_plan_report_page(db: Session, *, query: PlanReportQuery) -> PlanReportPage:
+    """Page grouped offers and keep the revenue chart based on the full filters."""
+    list_query = query.normalize()
+    stmt = _plan_report_statement(query=query, list_query=list_query)
+    matching = select(func.count()).select_from(stmt.order_by(None).subquery())
+    page = PageMeta.from_query(list_query, db.scalar(matching) or 0)
+    rows = tuple(
+        PlanReportRow(name, count, revenue)
+        for name, count, revenue in db.execute(
+            stmt.offset((page.page - 1) * page.per_page).limit(page.per_page)
+        )
+    )
+    chart_rows: tuple[PlanReportRow, ...] = ()
+    if query.kind is PlanReportKind.revenue:
+        chart_query = list_query.with_sort("revenue", "desc")
+        chart_rows = tuple(
+            PlanReportRow(name, count, revenue)
+            for name, count, revenue in db.execute(
+                _plan_report_statement(query=query, list_query=chart_query).limit(20)
+            )
+        )
+    return PlanReportPage(rows, list_query.with_page(page.page), page, chart_rows)
+
+
+def iter_plan_report_rows(
+    db: Session, *, query: PlanReportQuery
+) -> Iterator[PlanReportRow]:
+    """Read all matching grouped offers for export in table order."""
+    stmt = _plan_report_statement(query=query, list_query=query.normalize())
+    for name, count, revenue in db.execute(stmt.execution_options(yield_per=500)):
+        yield PlanReportRow(name, count, revenue)
 
 
 def get_revenue_by_service_type(db: Session) -> tuple[RevenueByServiceTypeRow, ...]:
@@ -2242,25 +2402,6 @@ def get_revenue_by_service_type(db: Session) -> tuple[RevenueByServiceTypeRow, .
         )
         for r in db.execute(stmt).all()
     )
-
-
-def get_customer_statement_totals(db: Session, *, limit: int = 200) -> list[dict]:
-    """Per-subscriber document count and lifetime invoiced total."""
-    full_name = (Subscriber.first_name + " " + Subscriber.last_name).label("full_name")
-    stmt = (
-        select(
-            full_name,
-            func.count(Invoice.id).label("doc_count"),
-            func.coalesce(func.sum(Invoice.total), 0).label("total"),
-        )
-        .join(Invoice, Invoice.account_id == Subscriber.id, isouter=True)
-        .group_by(Subscriber.id, full_name)
-        .order_by(full_name)
-        .limit(limit)
-    )
-    return [
-        {"name": r[0], "doc_count": r[1], "total": r[2]} for r in db.execute(stmt).all()
-    ]
 
 
 def get_active_subscription_count(db: Session) -> int:
@@ -2372,20 +2513,3 @@ def get_subscription_movement(db: Session, *, year: int | None = None) -> list[d
         )
 
     return months
-
-
-def get_subscription_count_by_offer(db: Session) -> list[dict]:
-    """Subscription count per catalog offer (all statuses), largest first."""
-    from app.models.catalog import CatalogOffer
-
-    stmt = (
-        select(
-            CatalogOffer.name,
-            func.count(Subscription.id).label("sub_count"),
-        )
-        .join(Subscription, Subscription.offer_id == CatalogOffer.id, isouter=True)
-        .group_by(CatalogOffer.id, CatalogOffer.name)
-        .order_by(func.count(Subscription.id).desc())
-    )
-    rows = db.execute(stmt).all()
-    return [{"name": r[0], "count": r[1]} for r in rows]

@@ -1,4 +1,5 @@
-{% extends "layouts/admin.html" %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_page_navigation, report_header with context %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, status_badge, animation_styles
@@ -6,8 +7,8 @@
 
 {% block title %}Inbox Escalations - Admin{% endblock %}
 
-{% block content %}
-{{ ambient_background("rose", "orange") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
     {% if request.query_params.get('message') %}
@@ -16,24 +17,21 @@
     </div>
     {% endif %}
 
-    {% call(content) page_header(
+    {% call report_header(
         title="Inbox Escalations",
         subtitle="Conversations that have breached response or queue rules and need supervisor attention",
-        icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M4.93 19h14.14c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.2 16c-.77 1.33.19 3 1.73 3z"/></svg>',
-        color="rose",
-        color2="orange",
         breadcrumbs=[
-            {"label": "Reports", "href": "/admin/reports"},
+            {"label": "Reports", "href": "/admin/reports/hub"},
             {"label": "Inbox Escalations"}
         ]
     ) %}
-        <a href="/admin/reports/inbox-escalations/export?response_sla_seconds={{ response_sla_seconds }}&queue_sla_seconds={{ queue_sla_seconds }}{% if include_inactive %}&include_inactive=true{% endif %}" class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
+        <a href="/admin/reports/inbox-escalations/export?response_sla_seconds={{ response_sla_seconds }}&queue_sla_seconds={{ queue_sla_seconds }}{% if include_inactive %}&include_inactive=true{% endif %}{% if search %}&search={{ search|urlencode }}{% endif %}" class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             Export
         </a>
     {% endcall %}
 
-    <form method="get" action="/admin/reports/inbox-escalations" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+    <form method="get" action="/admin/reports/inbox-escalations" class="report-filter rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="grid gap-3 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
             <div>
                 <label for="response_sla_seconds" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Response SLA seconds</label>
@@ -63,7 +61,7 @@
 
     {% call card("Escalation Queue", color="rose", padding=False) %}
     <div class="flex justify-end border-b border-slate-200/60 px-6 py-3 dark:border-slate-700/60">
-        <form method="get" action="/admin/reports/inbox-escalations" class="flex w-full gap-2 sm:max-w-sm">
+        <form method="get" action="/admin/reports/inbox-escalations" class="report-filter flex w-full gap-2 sm:max-w-sm">
             <input type="hidden" name="response_sla_seconds" value="{{ response_sla_seconds }}">
             <input type="hidden" name="queue_sla_seconds" value="{{ queue_sla_seconds }}">
             {% if include_inactive %}<input type="hidden" name="include_inactive" value="true">{% endif %}
@@ -155,19 +153,8 @@
     {% else %}
     <div class="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{% if search %}No escalation candidates match “{{ search }}”.{% else %}No escalation candidates for the selected rules.{% endif %}</div>
     {% endif %}
-    {% if has_previous or has_next %}
-    <nav class="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-slate-700" aria-label="Escalation Queue pages">
-        <p class="text-sm text-slate-500 dark:text-slate-400">Page {{ page }} · {{ candidate_count }} total candidates</p>
-        <div class="flex gap-2">
-            {% if has_previous %}
-            <a href="?page={{ page - 1 }}&response_sla_seconds={{ response_sla_seconds }}&queue_sla_seconds={{ queue_sla_seconds }}{% if include_inactive %}&include_inactive=true{% endif %}&search={{ search|urlencode }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Previous</a>
-            {% endif %}
-            {% if has_next %}
-            <a href="?page={{ page + 1 }}&response_sla_seconds={{ response_sla_seconds }}&queue_sla_seconds={{ queue_sla_seconds }}{% if include_inactive %}&include_inactive=true{% endif %}&search={{ search|urlencode }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Next</a>
-            {% endif %}
-        </div>
-    </nav>
-    {% endif %}
+    {{ report_page_navigation("Escalation queue", candidate_count ~ " matching candidates / Page " ~ page,
+        page, has_previous, has_next) }}
     {% endcall %}
 </div>
 

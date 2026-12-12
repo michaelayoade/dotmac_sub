@@ -54,6 +54,111 @@ DOMAIN = DomainSOT(
             ),
         ),
         SOTService(
+            name="ui.admin_report_records",
+            module="app.services.admin_report_records",
+            owns=("typed admin record report rows and matching export scope",),
+            depends_on=(
+                "auth.permission_gate",
+                "customer.accounts",
+                "financial.invoices",
+                "service_intent.catalog_policy",
+                "service_intent.subscription_lifecycle",
+                "ui.list_contracts",
+                "ui.status_presentation",
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="typed admin record report rows and matching export scope",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "authorized report scope",
+                            "normalized report filters and order",
+                            "canonical invoices",
+                            "canonical subscriber identities",
+                            "canonical catalog offer identities",
+                            "canonical subscriptions and add-ons",
+                            "canonical invoice status presentation",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="authorized report scope",
+                        owner="auth.permission_gate",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Granular report route permissions for the page and CSV.",
+                    ),
+                    AuthorityInput(
+                        name="normalized report filters and order",
+                        owner="ui.list_contracts",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Validated UTC dates, invoice status, sort, and page.",
+                    ),
+                    AuthorityInput(
+                        name="canonical invoices",
+                        owner="financial.invoices",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Committed invoices and their denoted currency and amounts.",
+                    ),
+                    AuthorityInput(
+                        name="canonical subscriber identities",
+                        owner="customer.accounts",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Subscriber identity from the native account row.",
+                    ),
+                    AuthorityInput(
+                        name="canonical catalog offer identities",
+                        owner="service_intent.catalog_policy",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Catalog offer names referenced by subscriptions.",
+                    ),
+                    AuthorityInput(
+                        name="canonical subscriptions and add-ons",
+                        owner="service_intent.subscription_lifecycle",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Recorded start, lifecycle, and explicit subscription prices and add-on end dates.",
+                    ),
+                    AuthorityInput(
+                        name="canonical invoice status presentation",
+                        owner="ui.status_presentation",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="Invoice state presentation for the original status.",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="Read within the adapter session with no writes or transaction completion.",
+                    locking="Uses the configured isolation of the read session.",
+                    idempotency="The same committed facts and query produce the same stable row order.",
+                    retries="A failed read can be retried with the same normalized query.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=("ui.admin_report_records.invalid_query",),
+                    mapping_owner="app.web.admin.reports record report and CSV adapters",
+                    fail_closed_on=(
+                        "invalid dates, sort, or page size",
+                        "missing permission",
+                        "unavailable source query",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.COMPLETE,
+                    old_owner="Capped extended report contexts and customer statement projection",
+                    new_owner="ui.admin_report_records",
+                    verification="Page boundaries, export parity, currency grouping, and report-template routing checks.",
+                    cutover_gate="The four record pages and their exports consume the same typed query.",
+                    fallback_retirement="The old capped report queries and the old statement projection are removed.",
+                ),
+                steward="Staff reporting",
+                design_refs=("docs/designs/ADMIN_REPORT_LAYOUT.md",),
+                test_refs=(
+                    "tests/test_admin_report_records.py",
+                    "tests/architecture/test_admin_report_layout.py",
+                ),
+            ),
+        ),
+        SOTService(
             name="ui.crm_operational_reports",
             module="app.services.crm_reporting",
             owns=_CRM_REPORT_CONCERNS,
@@ -83,7 +188,9 @@ DOMAIN = DomainSOT(
                 "They never copy CRM retention notes, dispositions, follow-ups, "
                 "campaign state, outreach history, or engagement records. Agent "
                 "analytics include only active service-team members, retain nullable "
-                "SLA configuration, and never rewrite legacy assignment rows."
+                "SLA configuration, and never rewrite legacy assignment rows. "
+                "The infrastructure report pages ONT records within the activity "
+                "window and supplies the same window's full record set for export."
             ),
             contract=ServiceContract(
                 concerns=tuple(
@@ -314,7 +421,8 @@ DOMAIN = DomainSOT(
                 "connection type, active service, and winning region are "
                 "current-state inputs and are labeled as such in the UI. "
                 "The POP site view reads NAS links and splits shared financial "
-                "facts equally across the customer's linked regions."
+                "facts equally across the customer's linked regions. The display "
+                "pages rows by region while totals and exports use the full selection."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -451,7 +559,8 @@ DOMAIN = DomainSOT(
                 "The live summary counts canonical not-closed Tickets and distinct "
                 "Tickets whose current SLA clock status is breached. Historical "
                 "breach records remain confined to the explicitly labelled queue, "
-                "export, and clock-start trend."
+                "export, and clock-start trend. The queue and complete CSV "
+                "use the same filtered selection and stable breach order."
             ),
             contract=ServiceContract(
                 concerns=(

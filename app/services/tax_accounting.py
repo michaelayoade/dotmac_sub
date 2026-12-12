@@ -177,6 +177,40 @@ class _MutableWithholdingTaxTotal:
 
 
 @dataclass(frozen=True, slots=True)
+class TaxReportSectionQuery:
+    page: int = 1
+    page_size: int | None = TAX_REPORT_ROW_LIMIT
+
+    def page_for(self, total: int) -> TaxReportSectionPage:
+        pages = (
+            max(1, (total + self.page_size - 1) // self.page_size)
+            if self.page_size
+            else 1
+        )
+        return TaxReportSectionPage(
+            min(max(1, self.page), pages), pages, self.page_size
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TaxReportSectionPage:
+    number: int
+    pages: int
+    page_size: int | None
+
+    @property
+    def offset(self) -> int:
+        return (self.number - 1) * self.page_size if self.page_size else 0
+
+
+@dataclass(frozen=True, slots=True)
+class TaxReportSections:
+    invoices: TaxReportSectionQuery = TaxReportSectionQuery()
+    credit_notes: TaxReportSectionQuery = TaxReportSectionQuery()
+    withholding: TaxReportSectionQuery = TaxReportSectionQuery()
+
+
+@dataclass(frozen=True, slots=True)
 class TaxReportResult:
     report_basis: str
     date_from: str
@@ -191,6 +225,9 @@ class TaxReportResult:
     wht_rows: tuple[WithholdingTaxReportRow, ...]
     wht_totals: tuple[WithholdingTaxTotal, ...]
     wht_record_count: int
+    invoice_page: TaxReportSectionPage
+    credit_note_page: TaxReportSectionPage
+    wht_page: TaxReportSectionPage
 
     def to_context(self) -> dict[str, object]:
         """Serialize the typed read model only at the web presentation boundary."""
@@ -200,22 +237,18 @@ class TaxReportResult:
             "date_from": self.date_from,
             "date_to": self.date_to,
             "invoice_rows": self.invoice_rows,
+            "invoice_page": self.invoice_page,
+            "credit_note_page": self.credit_note_page,
+            "wht_page": self.wht_page,
             "output_tax_totals": self.output_tax_totals,
             "output_tax_invoice_count": self.output_tax_invoice_count,
-            "output_tax_rows_truncated": (
-                self.output_tax_invoice_count > len(self.invoice_rows)
-            ),
             "credit_note_rows": self.credit_note_rows,
             "credit_note_tax_totals": self.credit_note_tax_totals,
             "credit_note_count": self.credit_note_count,
-            "credit_note_rows_truncated": (
-                self.credit_note_count > len(self.credit_note_rows)
-            ),
             "net_output_tax_totals": self.net_output_tax_totals,
             "wht_rows": self.wht_rows,
             "wht_totals": self.wht_totals,
             "wht_record_count": self.wht_record_count,
-            "wht_rows_truncated": self.wht_record_count > len(self.wht_rows),
         }
 
 
@@ -414,7 +447,13 @@ def _output_tax_projection(
     *,
     date_from: str | None,
     date_to: str | None,
-) -> tuple[tuple[OutputTaxInvoiceRow, ...], tuple[OutputTaxTotal, ...], int]:
+    section: TaxReportSectionQuery,
+) -> tuple[
+    tuple[OutputTaxInvoiceRow, ...],
+    tuple[OutputTaxTotal, ...],
+    int,
+    TaxReportSectionPage,
+]:
     tax_point, filters = _invoice_filters(date_from, date_to)
     aggregates = db.execute(
         select(
@@ -436,12 +475,15 @@ def _output_tax_projection(
         for currency, count, tax, gross in aggregates
     )
     totals = tuple(sorted(totals, key=lambda item: item.currency))
+    total_count = sum(item.invoice_count for item in totals)
+    page = section.page_for(total_count)
     invoices = list(
         db.scalars(
             select(Invoice)
             .where(*filters)
             .order_by(tax_point.desc(), Invoice.id.desc())
-            .limit(TAX_REPORT_ROW_LIMIT)
+            .offset(page.offset)
+            .limit(page.page_size)
         ).all()
     )
     rows = tuple(
@@ -457,12 +499,21 @@ def _output_tax_projection(
         )
         for invoice in invoices
     )
-    return rows, totals, sum(item.invoice_count for item in totals)
+    return rows, totals, total_count, page
 
 
 def _credit_note_tax_projection(
-    db: Session, *, date_from: str | None, date_to: str | None
-) -> tuple[tuple[CreditNoteTaxRow, ...], tuple[CreditNoteTaxTotal, ...], int]:
+    db: Session,
+    *,
+    date_from: str | None,
+    date_to: str | None,
+    section: TaxReportSectionQuery,
+) -> tuple[
+    tuple[CreditNoteTaxRow, ...],
+    tuple[CreditNoteTaxTotal, ...],
+    int,
+    TaxReportSectionPage,
+]:
     tax_point, filters = _credit_note_filters(date_from, date_to)
     aggregates = db.execute(
         select(
@@ -484,12 +535,15 @@ def _credit_note_tax_projection(
         for currency, count, tax, gross in aggregates
     )
     totals = tuple(sorted(totals, key=lambda item: item.currency))
+    total_count = sum(item.credit_note_count for item in totals)
+    page = section.page_for(total_count)
     notes = list(
         db.scalars(
             select(CreditNote)
             .where(*filters)
             .order_by(tax_point.desc(), CreditNote.id.desc())
-            .limit(TAX_REPORT_ROW_LIMIT)
+            .offset(page.offset)
+            .limit(page.page_size)
         ).all()
     )
     rows = tuple(
@@ -505,7 +559,7 @@ def _credit_note_tax_projection(
         )
         for note in notes
     )
-    return rows, totals, sum(item.credit_note_count for item in totals)
+    return rows, totals, total_count, page
 
 
 def _net_output_tax_totals(
@@ -543,7 +597,13 @@ def _wht_projection(
     *,
     date_from: str | None,
     date_to: str | None,
-) -> tuple[tuple[WithholdingTaxReportRow, ...], tuple[WithholdingTaxTotal, ...], int]:
+    section: TaxReportSectionQuery,
+) -> tuple[
+    tuple[WithholdingTaxReportRow, ...],
+    tuple[WithholdingTaxTotal, ...],
+    int,
+    TaxReportSectionPage,
+]:
     filters = _wht_filters(date_from, date_to)
     aggregates = db.execute(
         select(
@@ -572,6 +632,8 @@ def _wht_projection(
         bucket.by_status[status_key] = (
             bucket.by_status.get(status_key, Decimal("0.00")) + amount
         )
+    total_count = sum(item.record_count for item in by_currency.values())
+    page = section.page_for(total_count)
     records = list(
         db.scalars(
             select(WithholdingTaxRecord)
@@ -580,7 +642,8 @@ def _wht_projection(
                 WithholdingTaxRecord.created_at.desc(),
                 WithholdingTaxRecord.id.desc(),
             )
-            .limit(TAX_REPORT_ROW_LIMIT)
+            .offset(page.offset)
+            .limit(page.page_size)
         ).all()
     )
     rows = tuple(
@@ -618,21 +681,25 @@ def _wht_projection(
         )
         for key in sorted(by_currency)
     )
-    return rows, totals, sum(item.record_count for item in totals)
+    return rows, totals, total_count, page
 
 
 def build_tax_report(
-    db: Session, *, date_from: str | None = None, date_to: str | None = None
+    db: Session,
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    sections: TaxReportSections = TaxReportSections(),
 ) -> TaxReportResult:
     """Build the read-only source-document tax register, grouped by currency."""
-    invoice_rows, output_totals, invoice_count = _output_tax_projection(
-        db, date_from=date_from, date_to=date_to
+    invoice_rows, output_totals, invoice_count, invoice_page = _output_tax_projection(
+        db, date_from=date_from, date_to=date_to, section=sections.invoices
     )
-    credit_rows, credit_totals, credit_count = _credit_note_tax_projection(
-        db, date_from=date_from, date_to=date_to
+    credit_rows, credit_totals, credit_count, credit_page = _credit_note_tax_projection(
+        db, date_from=date_from, date_to=date_to, section=sections.credit_notes
     )
-    wht_rows, wht_totals, wht_count = _wht_projection(
-        db, date_from=date_from, date_to=date_to
+    wht_rows, wht_totals, wht_count, wht_page = _wht_projection(
+        db, date_from=date_from, date_to=date_to, section=sections.withholding
     )
     return TaxReportResult(
         report_basis=(
@@ -650,6 +717,9 @@ def build_tax_report(
         wht_rows=wht_rows,
         wht_totals=wht_totals,
         wht_record_count=wht_count,
+        invoice_page=invoice_page,
+        credit_note_page=credit_page,
+        wht_page=wht_page,
     )
 
 

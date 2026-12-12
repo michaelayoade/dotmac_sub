@@ -8,12 +8,13 @@ reconstructing query-string or pagination rules independently.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, cast
+from typing import Generic, Literal, TypeVar, cast
 from urllib.parse import urlencode
 
 SortDirection = Literal["asc", "desc"]
+Row = TypeVar("Row")
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,8 +228,23 @@ class ListQuery:
         sort_dir: SortDirection | None = None,
         filters: Mapping[str, object | None] | None = None,
         per_page: int | None = None,
+        section_pages: Mapping[str, int] | None = None,
     ) -> str:
-        return f"{base_url}?{urlencode(self.params(page=page, sort_by=sort_by, sort_dir=sort_dir, filters=filters, per_page=per_page))}"
+        params = self.params(
+            page=page,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            filters=filters,
+            per_page=per_page,
+        )
+        if section_pages:
+            reserved = {key for key, _ in params}
+            params += tuple(
+                (key, str(value))
+                for key, value in section_pages.items()
+                if key not in reserved
+            )
+        return f"{base_url}?{urlencode(params)}"
 
 
 def request_needs_canonicalization(
@@ -292,14 +308,27 @@ class PageMeta:
         *,
         total_is_exact: bool = True,
     ) -> PageMeta:
+        return cls.from_count(
+            page=query.page,
+            per_page=query.per_page,
+            total_items=total_items,
+            total_is_exact=total_is_exact,
+        )
+
+    @classmethod
+    def from_count(
+        cls, *, page: int, per_page: int, total_items: int, total_is_exact: bool = True
+    ) -> PageMeta:
+        if per_page < 1:
+            raise ValueError("per_page must be at least 1")
         safe_total = max(0, int(total_items))
-        total_pages = max(1, (safe_total + query.per_page - 1) // query.per_page)
-        page = min(query.page, total_pages)
-        start_item = (page - 1) * query.per_page + 1 if safe_total else 0
-        end_item = min(page * query.per_page, safe_total) if safe_total else 0
+        total_pages = max(1, (safe_total + per_page - 1) // per_page)
+        page = min(max(1, page), total_pages)
+        start_item = (page - 1) * per_page + 1 if safe_total else 0
+        end_item = min(page * per_page, safe_total) if safe_total else 0
         return cls(
             page=page,
-            per_page=query.per_page,
+            per_page=per_page,
             total_items=safe_total,
             total_pages=total_pages,
             start_item=start_item,
@@ -329,3 +358,17 @@ class PageMeta:
             navigation.append(page)
             previous = page
         return tuple(navigation)
+
+
+@dataclass(frozen=True, slots=True)
+class ListPage(Generic[Row]):
+    rows: tuple[Row, ...]
+    meta: PageMeta
+
+    @classmethod
+    def from_rows(
+        cls, rows: Sequence[Row], *, page: int, per_page: int
+    ) -> ListPage[Row]:
+        """Page an ordered projection already loaded to compute report aggregates."""
+        meta = PageMeta.from_count(page=page, per_page=per_page, total_items=len(rows))
+        return cls(tuple(rows[max(0, meta.start_item - 1) : meta.end_item]), meta)

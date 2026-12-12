@@ -1,33 +1,26 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, empty_state, status_presentation_badge, animation_styles, icon_chart_bar %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_message, report_date_fields, report_filter_actions, report_header, report_page_navigation with context %}
+{% from "components/ui/macros.html" import card, empty_state, status_presentation_badge, animation_styles %}
 {% block title %}Tax Accounting Report - Admin{% endblock %}
-{% block content %}
-{{ ambient_background("brand", "teal") }}
+{% block report_body %}
+
 <div class="relative space-y-8">
-    {% call page_header(title="Tax Accounting Report", subtitle="Net output-tax liability and withholding-tax receivables", icon=icon_chart_bar(), color="brand", color2="teal") %}{% endcall %}
-    {% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/tax" %}{% include "admin/reports/_csv_export_button.html" %}
+    {% call report_header(title="Tax Accounting Report", subtitle="Net output-tax liability and withholding-tax receivables") %}
+        {% if not report_error %}{% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/tax" %}{% include "admin/reports/_csv_export_button.html" %}{% endif %}
+    {% endcall %}
 
     <div class="status-panel status-panel-info status-foreground status-tone-info rounded-xl border p-4 text-sm" role="note">
         Output tax is recognized from issued invoice documents and reduced by issued credit-note tax adjustments in the same recognition period. It is not labelled as cash collected. WHT shows the receivable raised when a reseller settles gross billing value with net cash plus tax withheld at source.
     </div>
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 animate-fade-in-up" style="animation-delay: 50ms;">
-        <form method="GET" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-                <label for="tax-date-from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label>
-                <input id="tax-date-from" type="date" name="date_from" value="{{ date_from }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            </div>
-            <div>
-                <label for="tax-date-to" class="block text-sm font-medium text-slate-700 dark:text-slate-300">To</label>
-                <input id="tax-date-to" type="date" name="date_to" value="{{ date_to }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-            </div>
-            <div class="flex items-end gap-2">
-                <button type="submit" class="rounded-lg bg-[var(--color-brand-600)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--color-brand-700)]">Filter</button>
-                <a href="{{ request.url.path }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Clear</a>
-            </div>
-        </form>
-    </div>
+    <form method="get" action="{{ request.url.path }}" class="report-filter">
+        {{ report_date_fields(date_from, date_to, prefix="tax") }}
+        {{ report_filter_actions(request.url.path) }}
+    </form>
 
+    {% if report_error %}
+    {{ report_message(report_error, unavailable=true) }}
+    {% else %}
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {% for total in net_output_tax_totals %}
         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
@@ -63,7 +56,8 @@
             </tbody>
         </table>
     </div>
-    {% if output_tax_rows_truncated %}<p class="mt-3 text-xs text-slate-500">Showing the newest {{ invoice_rows|length }} of {{ output_tax_invoice_count }} matching invoices. Totals include the full filtered set.</p>{% endif %}
+    {{ report_page_navigation("Tax invoices", output_tax_invoice_count ~ " matching / Page " ~ invoice_page.number ~ " of " ~ invoice_page.pages,
+        invoice_page.number, invoice_page.number > 1, invoice_page.number < invoice_page.pages, parameter="invoice_page") }}
     {% else %}
         {{ empty_state("No output tax", "No issued tax-bearing invoices match this period.") }}
     {% endif %}
@@ -87,7 +81,8 @@
             </tbody>
         </table>
     </div>
-    {% if credit_note_rows_truncated %}<p class="mt-3 text-xs text-slate-500">Showing the newest {{ credit_note_rows|length }} of {{ credit_note_count }} matching credit notes. Totals include the full filtered set.</p>{% endif %}
+    {{ report_page_navigation("Credit notes", credit_note_count ~ " matching / Page " ~ credit_note_page.number ~ " of " ~ credit_note_page.pages,
+        credit_note_page.number, credit_note_page.number > 1, credit_note_page.number < credit_note_page.pages, parameter="credit_note_page") }}
     {% else %}
         {{ empty_state("No credit-note tax adjustments", "No issued tax-bearing credit notes match this period.") }}
     {% endif %}
@@ -111,11 +106,13 @@
             </tbody>
         </table>
     </div>
-    {% if wht_rows_truncated %}<p class="mt-3 text-xs text-slate-500">Showing the newest {{ wht_rows|length }} of {{ wht_record_count }} matching WHT records. Totals include the full filtered set.</p>{% endif %}
+    {{ report_page_navigation("Withholding tax", wht_record_count ~ " matching / Page " ~ wht_page.number ~ " of " ~ wht_page.pages,
+        wht_page.number, wht_page.number > 1, wht_page.number < wht_page.pages, parameter="wht_page") }}
     {% else %}
         {{ empty_state("No withholding tax", "No WHT receivables match this period.") }}
     {% endif %}
     {% endcall %}
+    {% endif %}
 </div>
 {{ animation_styles() }}
 {% endblock %}

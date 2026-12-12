@@ -18,8 +18,8 @@ from string import Formatter
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.domain_settings import SettingDomain
 from app.models.ncc_reporting import NccWeeklyReportRun, NccWeeklyReportRunStatus
@@ -44,6 +44,7 @@ from app.services.domain_settings import notification_settings
 from app.services.email import resolve_recipient_addresses
 from app.services.events import emit_event
 from app.services.events.types import EventType
+from app.services.list_query import ListPage, PageMeta
 from app.services.owner_commands import (
     CommandContext,
     OwnerCommandDefinition,
@@ -207,7 +208,7 @@ class NccWeeklyRunView:
 
 @dataclass(frozen=True, slots=True)
 class NccWeeklyRunHistoryQuery:
-    limit: int = 10
+    page: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -948,15 +949,19 @@ def run_due_delivery(
     )
 
 
-def list_recent_runs(
+def list_run_history(
     db: Session, query: NccWeeklyRunHistoryQuery
-) -> tuple[NccWeeklyRunView, ...]:
+) -> ListPage[NccWeeklyRunView]:
+    total = db.scalar(select(func.count()).select_from(NccWeeklyReportRun)) or 0
+    meta = PageMeta.from_count(page=query.page, per_page=10, total_items=total)
     rows = db.execute(
         select(NccWeeklyReportRun)
-        .order_by(NccWeeklyReportRun.created_at.desc())
-        .limit(max(1, min(query.limit, 50)))
+        .options(selectinload(NccWeeklyReportRun.notification))
+        .order_by(NccWeeklyReportRun.created_at.desc(), NccWeeklyReportRun.id)
+        .offset((meta.page - 1) * meta.per_page)
+        .limit(meta.per_page)
     ).scalars()
-    return tuple(
+    result = tuple(
         NccWeeklyRunView(
             run_id=row.id,
             scheduled_local_date=row.scheduled_local_date.isoformat(),
@@ -970,6 +975,7 @@ def list_recent_runs(
         )
         for row in rows
     )
+    return ListPage(result, meta)
 
 
 def get_artifact(db: Session, query: NccWeeklyArtifactQuery) -> NccWeeklyArtifact:

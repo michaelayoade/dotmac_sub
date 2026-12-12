@@ -1,4 +1,5 @@
-{% extends "layouts/admin.html" %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_section_pagination with context %}
 {% from "components/ui/macros.html" import status_badge, report_chart_card %}
 
 {% block title %}Network Usage Report - Admin{% endblock %}
@@ -8,20 +9,10 @@
 <script src="/static/js/echarts-charts.js"></script>
 {% endblock %}
 
-{% block content %}
+{% block report_body %}
 <div class="space-y-6">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <h1 class="text-2xl font-bold text-slate-900 dark:text-white">Network Usage</h1>
-            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Review network utilization and infrastructure status</p>
-        </div>
-        <div class="flex flex-col gap-3">
-            <form method="GET" action="/admin/reports/network" class="flex flex-wrap items-end gap-2">
-                <div><label for="network-date-from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Start date</label><input id="network-date-from" name="date_from" type="date" value="{{ date_from }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-                <div><label for="network-date-to" class="block text-sm font-medium text-slate-700 dark:text-slate-300">End date</label><input id="network-date-to" name="date_to" type="date" value="{{ date_to }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Apply</button>
-                <a href="/admin/reports/network" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Clear</a>
-            </form>
+    {% call report_header("Network Usage", "Review network utilization and infrastructure status.") %}
+
             {% if can(request, "reports:network:export") %}
             <form method="GET" action="/admin/reports/network/export" class="flex justify-end">
                 <input type="hidden" name="date_from" value="{{ date_from }}">
@@ -32,8 +23,14 @@
                 </button>
             </form>
             {% endif %}
-        </div>
-    </div>
+    {% endcall %}
+
+            <form method="GET" action="/admin/reports/network" class="report-filter flex flex-wrap items-end gap-2">
+                <div><label for="network-date-from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Start date</label><input id="network-date-from" name="date_from" type="date" value="{{ date_from }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
+                <div><label for="network-date-to" class="block text-sm font-medium text-slate-700 dark:text-slate-300">End date</label><input id="network-date-to" name="date_to" type="date" value="{{ date_to }}" required class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
+                <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Apply</button>
+                <a href="/admin/reports/network" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">Clear</a>
+            </form>
 
     <p class="text-sm text-slate-500 dark:text-slate-400">Current infrastructure snapshot{% if network_as_of %} as of {{ network_as_of | app_datetime('%b %d, %Y %H:%M') }}{% endif %}. The date range below applies to ONT records by last update.</p>
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -125,9 +122,9 @@
                 <h2 class="font-semibold text-slate-900 dark:text-white">OLT Status</h2>
             </div>
             <div class="p-6">
-                {% if olts %}
-                <div class="space-y-3">
-                    {% for olt in olts[:10] %}
+                {% if olts.rows %}
+                <div id="olt_page-results" class="space-y-3">
+                    {% for olt in olts.rows %}
                     <div class="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-700 last:border-0">
                         <div class="flex items-center gap-3">
                             <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
@@ -146,6 +143,7 @@
                     </div>
                     {% endfor %}
                 </div>
+                {{ report_section_pagination("OLT status", olts.meta, "olt_page", anchor="olt_page-results") }}
                 <div class="mt-4 text-center">
                     <a href="/admin/network/olts" class="text-sm text-primary-600 hover:text-primary-700">View all OLTs</a>
                 </div>
@@ -160,9 +158,9 @@
                 <h2 class="font-semibold text-slate-900 dark:text-white">IP Pool Allocation</h2>
             </div>
             <div class="p-6">
-                {% if ip_pools %}
-                <div class="space-y-4">
-                    {% for pool in ip_pools[:5] %}
+                {% if ip_pools.rows %}
+                <div id="pool_page-results" class="space-y-4">
+                    {% for pool in ip_pools.rows %}
                     <div>
                         <div class="flex justify-between text-sm mb-1">
                             <span class="text-slate-700 dark:text-slate-300">{{ pool.name }}</span>
@@ -175,6 +173,7 @@
                     </div>
                     {% endfor %}
                 </div>
+                {{ report_section_pagination("IP pool allocation", ip_pools.meta, "pool_page", anchor="pool_page-results") }}
                 <div class="mt-4 text-center">
                     <a href="/admin/network/ip-management" class="text-sm text-primary-600 hover:text-primary-700">Manage IP Pools</a>
                 </div>
@@ -188,12 +187,12 @@
     <!-- Recent Network Events -->
     <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
-            <h2 class="font-semibold text-slate-900 dark:text-white">{% if date_from %}ONT Records Updated in Selected Range{% else %}Recent ONT Records{% endif %}</h2>
+            <h2 class="font-semibold text-slate-900 dark:text-white">{% if date_from %}ONT Records Updated in Selected Range{% else %}ONT Records by Last Update{% endif %}</h2>
         </div>
         <div class="p-6">
-            <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">{% if date_from %}{{ activity_total }} records last updated from {{ date_from }} to {{ date_to }}; {{ activity_online }} currently online.{% else %}{{ activity_total }} ONT records; {{ activity_online }} currently online.{% endif %} Showing the latest 10.</p>
+            <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">{% if date_from %}{{ activity_total }} records last updated from {{ date_from }} to {{ date_to }}; {{ activity_online }} currently online.{% else %}{{ activity_total }} ONT records; {{ activity_online }} currently online.{% endif %}</p>
             {% if recent_ont_activity %}
-            <div class="overflow-x-auto">
+            <div id="ont-results" class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
                     <thead>
                         <tr>
@@ -223,6 +222,7 @@
                     </tbody>
                 </table>
             </div>
+            {{ report_section_pagination("ONT records", activity_page, "ont_page", anchor="ont-results") }}
             {% else %}
             <p class="text-sm text-slate-500 dark:text-slate-400">{% if date_from %}No ONT records were updated in this range.{% else %}No ONT records are available.{% endif %}</p>
             {% endif %}

@@ -2768,7 +2768,9 @@ SERVICES: tuple[SOTService, ...] = (
             "immutable evidence timeline. Dotmac ERP exclusively owns tax "
             "account mappings, balanced journals, tax transactions, and "
             "financial statements; Sub exports line tax treatment and WHT "
-            "facts through bounded sync feeds and has no local posting path."
+            "facts through bounded sync feeds and has no local posting path. "
+            "The staff tax register pages invoices, adjustments, and WHT "
+            "independently while its totals and CSV cover the entire period."
         ),
         contract=ServiceContract(
             concerns=(

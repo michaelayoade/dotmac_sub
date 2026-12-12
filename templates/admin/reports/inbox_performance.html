@@ -1,4 +1,5 @@
-{% extends "layouts/admin.html" %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_page_navigation with context %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, status_badge, animation_styles
@@ -6,28 +7,25 @@
 
 {% block title %}Inbox Performance - Admin{% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "cyan") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
-    {% call(content) page_header(
+    {% call report_header(
         title="Inbox Performance",
         subtitle="Monitor team response SLA, queue load, and active agent assignments",
-        icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h5m7-2a8 8 0 11-4.7-7.3L20 4v4h-4"/></svg>',
-        color="teal",
-        color2="cyan",
         breadcrumbs=[
-            {"label": "Reports", "href": "/admin/reports"},
+            {"label": "Reports", "href": "/admin/reports/hub"},
             {"label": "Inbox Performance"}
         ]
     ) %}
-        <a href="/admin/reports/inbox-performance/export?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}" class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
+        <a href="/admin/reports/inbox-performance/export?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}{% if team_search %}&team_search={{ team_search|urlencode }}{% endif %}" class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-            Export
+            Export team CSV
         </a>
     {% endcall %}
 
-    <form method="get" action="/admin/reports/inbox-performance" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+    <form method="get" action="/admin/reports/inbox-performance" class="report-filter rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto_auto] lg:items-end">
             <div>
                 <label for="date_from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label>
@@ -74,7 +72,7 @@
         </div>
         {% endcall %}
 
-        {% call card("Highest Breach Counts", color="red") %}
+        {% call card("Top 5 teams by SLA breaches", color="red") %}
         <div class="space-y-3">
             {% for row in team_rows | sort(attribute="response_sla_breached_count", reverse=True) %}
                 {% if loop.index <= 5 %}
@@ -89,7 +87,7 @@
         </div>
         {% endcall %}
 
-        {% call card("Queue Load", color="amber") %}
+        {% call card("Top 5 teams by unassigned conversations", color="amber") %}
         <div class="space-y-3">
             {% for row in team_rows | sort(attribute="unassigned_open_count", reverse=True) %}
                 {% if loop.index <= 5 %}
@@ -107,11 +105,13 @@
 
     {% call card("Team Performance", color="teal", padding=False) %}
     <div class="flex justify-end border-b border-slate-200/60 px-6 py-3 dark:border-slate-700/60">
-        <form method="get" action="/admin/reports/inbox-performance" class="flex w-full gap-2 sm:max-w-sm">
+        <form method="get" action="/admin/reports/inbox-performance" class="report-filter flex w-full gap-2 sm:max-w-sm">
             <input type="hidden" name="response_sla_seconds" value="{{ response_sla_seconds }}">
             <input type="hidden" name="date_from" value="{{ date_from }}">
             <input type="hidden" name="date_to" value="{{ date_to }}">
             {% if include_inactive %}<input type="hidden" name="include_inactive" value="true">{% endif %}
+            <input type="hidden" name="agent_page" value="{{ agent_page }}">
+            {% if agent_search %}<input type="hidden" name="agent_search" value="{{ agent_search }}">{% endif %}
             <label for="team-performance-search" class="sr-only">Search teams</label>
             <input id="team-performance-search" type="search" name="team_search" value="{{ team_search }}" placeholder="Search teams..." class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 dark:border-slate-600 dark:bg-slate-700 dark:text-white">
             <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Search</button>
@@ -158,22 +158,19 @@
     {% else %}
     <div class="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{% if team_search %}No teams match “{{ team_search }}”.{% else %}No inbox team data available.{% endif %}</div>
     {% endif %}
-    {% if team_total_pages > 1 %}
-    <nav class="flex items-center justify-end gap-2 border-t border-slate-200/60 px-6 py-3 dark:border-slate-700/60" aria-label="Team Performance pages">
-        <span class="mr-2 text-xs text-slate-500 dark:text-slate-400">Page {{ team_page }} of {{ team_total_pages }}</span>
-        {% if team_page > 1 %}<a class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700" href="?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}&team_search={{ team_search|urlencode }}&team_page={{ team_page - 1 }}">Previous</a>{% endif %}
-        {% if team_page < team_total_pages %}<a class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700" href="?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}&team_search={{ team_search|urlencode }}&team_page={{ team_page + 1 }}">Next</a>{% endif %}
-    </nav>
-    {% endif %}
+    {{ report_page_navigation("Team Performance", team_total_count ~ " matching / Page " ~ team_page ~ " of " ~ team_total_pages,
+        team_page, team_page > 1, team_page < team_total_pages, parameter="team_page") }}
     {% endcall %}
 
     {% call card("Agent Load", color="cyan", padding=False) %}
     <div class="flex justify-end border-b border-slate-200/60 px-6 py-3 dark:border-slate-700/60">
-        <form method="get" action="/admin/reports/inbox-performance" class="flex w-full gap-2 sm:max-w-sm">
+        <form method="get" action="/admin/reports/inbox-performance" class="report-filter flex w-full gap-2 sm:max-w-sm">
             <input type="hidden" name="response_sla_seconds" value="{{ response_sla_seconds }}">
             <input type="hidden" name="date_from" value="{{ date_from }}">
             <input type="hidden" name="date_to" value="{{ date_to }}">
             {% if include_inactive %}<input type="hidden" name="include_inactive" value="true">{% endif %}
+            <input type="hidden" name="team_page" value="{{ team_page }}">
+            {% if team_search %}<input type="hidden" name="team_search" value="{{ team_search }}">{% endif %}
             <label for="agent-load-search" class="sr-only">Search agents</label>
             <input id="agent-load-search" type="search" name="agent_search" value="{{ agent_search }}" placeholder="Search agents..." class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 dark:border-slate-600 dark:bg-slate-700 dark:text-white">
             <button type="submit" class="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-700">Search</button>
@@ -209,13 +206,8 @@
     {% else %}
     <div class="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">{% if agent_search %}No agents match “{{ agent_search }}”.{% else %}No active inbox agent assignments yet.{% endif %}</div>
     {% endif %}
-    {% if agent_total_pages > 1 %}
-    <nav class="flex items-center justify-end gap-2 border-t border-slate-200/60 px-6 py-3 dark:border-slate-700/60" aria-label="Agent Load pages">
-        <span class="mr-2 text-xs text-slate-500 dark:text-slate-400">Page {{ agent_page }} of {{ agent_total_pages }}</span>
-        {% if agent_page > 1 %}<a class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700" href="?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}&agent_search={{ agent_search|urlencode }}&agent_page={{ agent_page - 1 }}">Previous</a>{% endif %}
-        {% if agent_page < agent_total_pages %}<a class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700" href="?response_sla_seconds={{ response_sla_seconds }}&date_from={{ date_from }}&date_to={{ date_to }}{% if include_inactive %}&include_inactive=true{% endif %}&agent_search={{ agent_search|urlencode }}&agent_page={{ agent_page + 1 }}">Next</a>{% endif %}
-    </nav>
-    {% endif %}
+    {{ report_page_navigation("Agent Load", agent_total_count ~ " matching / Page " ~ agent_page ~ " of " ~ agent_total_pages,
+        agent_page, agent_page > 1, agent_page < agent_total_pages, parameter="agent_page") }}
     {% endcall %}
 </div>
 

@@ -1,0 +1,169 @@
+.report-page {
+    --report-text: #0f172a;
+    --report-muted: #475569;
+    --report-border: #cbd5e1;
+    --report-surface: #fff;
+    --report-tint: #f8fafc;
+    --report-accent: #326c22;
+    --report-contrast: #fff;
+    min-width: 0;
+}
+
+.dark .report-page {
+    --report-text: #f1f5f9;
+    --report-muted: #cbd5e1;
+    --report-border: #475569;
+    --report-surface: #1e293b;
+    --report-tint: #172033;
+    --report-accent: #a3d88e;
+    --report-contrast: #182418;
+}
+
+.report-header,
+.report-pagination {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem 1.5rem;
+}
+
+.report-header {
+    padding-block-end: 1rem;
+    border-block-end: 1px solid var(--report-border);
+}
+
+.report-header h1 {
+    color: var(--report-text);
+    font-size: 1.5rem;
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.report-header p, .report-breadcrumb, .report-pagination, .report-message {
+    color: var(--report-muted);
+    font-size: .875rem;
+}
+
+.report-header p { margin-block-start: .25rem; }
+
+.report-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem;
+    margin-block-end: .375rem;
+}
+
+.report-breadcrumb a:hover { text-decoration: underline; }
+
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+.report-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: .375rem .75rem;
+    border: 1px solid var(--report-border);
+    border-radius: .5rem;
+    background: var(--report-surface);
+    color: var(--report-text);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.report-button:hover { background: var(--report-tint); }
+.report-button-primary, .report-button-primary:hover {
+    background: var(--report-accent);
+    color: var(--report-contrast);
+    border-color: var(--report-accent);
+}
+
+.report-filter:not(.grid) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+}
+
+.report-filter label { color: var(--report-muted); }
+.report-filter input:not([type=hidden]), .report-filter select { max-width: 100%; }
+.report-filter .report-field {
+    display: grid;
+    gap: .25rem;
+    min-width: 0;
+    font-size: .875rem;
+}
+
+.report-filter .report-field :is(input, select) {
+    min-height: 2.5rem;
+    padding: .375rem .625rem;
+    border-radius: .5rem;
+    border: 1px solid var(--report-border);
+    background: var(--report-surface);
+    color: var(--report-text);
+}
+
+.report-table-scroll { overflow-x: auto; }
+.report-table {
+    width: 100%;
+    background: var(--report-surface);
+    color: var(--report-text);
+    font-size: .875rem;
+    text-align: start;
+}
+
+.report-table :is(th, td) {
+    text-align: start;
+    padding: .625rem .75rem;
+    border-block-end: 1px solid var(--report-border);
+}
+
+.report-table thead th { background: var(--report-tint); font-weight: 600; }
+.report-table .report-number { text-align: end; font-variant-numeric: tabular-nums; }
+.report-pagination {
+    padding: .75rem;
+    align-items: center;
+    border-block-start: 1px solid var(--report-border);
+}
+
+.report-message { padding: 1.5rem .75rem; min-height: 5rem; }
+.report-message[role=alert] { border-inline-start: .25rem solid currentColor; }
+
+.report-sla-breakdowns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+}
+
+.report-sla-rows {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.report-sla-rows li + li { border-block-start: 1px solid var(--report-border); }
+
+.report-sla-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .25rem .5rem;
+    align-items: baseline;
+    padding-block: .5rem;
+    font-size: .875rem;
+}
+
+.report-sla-row > :first-child { overflow-wrap: anywhere; }
+.report-sla-row > :nth-child(2) { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.report-sla-row-detail { grid-column: 1 / -1; justify-self: end; }
+
+@media (min-width: 640px) {
+    .report-sla-breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+    .report-sla-breakdowns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+    .report-button, .report-filter .report-field :is(input, select) { min-height: 2.75rem; }
+}

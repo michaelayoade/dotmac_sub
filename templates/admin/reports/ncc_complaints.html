@@ -1,19 +1,16 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_section_pagination with context %}
 {% from "components/ui/list_macros.html" import list_pagination %}
 
 {% block title %}NCC Complaints - Reports{% endblock %}
 
-{% block content %}
-{{ ambient_background("amber", "orange") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
-  {% call page_header(
+  {% call report_header(
       title="NCC Complaints (Weekly)",
-      subtitle="Customer complaints, categories, SLA outcome and the filing CSV",
-      icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
-      color="amber",
-      color2="orange"
+      subtitle="Customer complaints, categories, SLA outcome and the filing CSV"
   ) %}{% endcall %}
 
   {% if can(request, ncc_mapping_permission) %}
@@ -33,7 +30,7 @@
   {% endif %}
 
   <form method="GET" action="/admin/reports/ncc-complaints"
-        class="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
+        class="report-filter rounded-2xl border border-slate-200/70 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
     <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
     {% if list_query.filter_value('cohort') %}
     <input type="hidden" name="cohort" value="{{ list_query.filter_value('cohort') }}">
@@ -126,13 +123,13 @@
   </form>
 
   <section class="rounded-2xl border border-slate-200/70 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
-    <h3 class="text-sm font-semibold">Recent scheduled delivery evidence</h3>
+    <h3 id="weekly-delivery-history" class="text-sm font-semibold">Scheduled delivery history</h3>
     <p class="mt-1 text-xs text-slate-500">Each Tuesday occurrence is recorded once. Queued rows retain the exact CSV sent.</p>
     <div class="mt-4 overflow-x-auto">
       <table class="min-w-full text-left text-sm">
         <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-700"><tr><th class="px-3 py-2">Tuesday</th><th class="px-3 py-2">Run</th><th class="px-3 py-2">Delivery</th><th class="px-3 py-2">Rows</th><th class="px-3 py-2">Not filable</th><th class="px-3 py-2">Artifact</th></tr></thead>
         <tbody>
-          {% for run in weekly_runs %}
+          {% for run in weekly_runs.rows %}
           <tr class="border-b border-slate-100 dark:border-slate-700/50">
             <td class="px-3 py-2 whitespace-nowrap">{{ run.scheduled_local_date }}</td>
             <td class="px-3 py-2">{{ run.status.value }}</td>
@@ -144,6 +141,7 @@
         </tbody>
       </table>
     </div>
+    {{ report_section_pagination("NCC scheduled delivery history", weekly_runs.meta, "runs_page", anchor="weekly-delivery-history") }}
   </section>
 </div>
 {% endblock %}

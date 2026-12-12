@@ -48,6 +48,7 @@ from app.services.customer_regions import (
     list_regions,
 )
 from app.services.invoice_classification import REGIONAL_REPORT_INVOICE_STATUSES
+from app.services.list_query import ListPage, PageMeta
 from app.services.service_address import address_parts
 from app.services.ui_contracts import ChartProjection, ChartSeries, Kpi, StateValue
 from app.timezone import APP_TIMEZONE
@@ -82,6 +83,7 @@ class NetworkPoolReportRow:
 class NetworkReportQuery:
     date_from: date | None = None
     date_to: date | None = None
+    activity_page: int | None = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +112,7 @@ class NetworkReportData:
     date_to: date | None = None
     as_of: datetime | None = None
     activity_total: int = 0
+    activity_page: PageMeta | None = None
     activity_online: int = 0
 
 
@@ -351,8 +354,9 @@ class SubscriberReportData(TypedDict):
     status_filter: str
     status_options: list[str]
     growth_data: CustomerGrowthSeries
-    plan_distribution: dict[str, int]
-    regional_breakdown: list[RegionalSubscriberReportRow]
+    plan_distribution: ListPage[tuple[str, int]]
+    regional_breakdown: ListPage[RegionalSubscriberReportRow]
+    customer_page: PageMeta
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +424,10 @@ def get_network_report_data(
         else None
     )
     facts = crm_reporting_service.network_infrastructure_facts(
-        db=db, activity_start_at=start_at, activity_end_at=end_at
+        db=db,
+        activity_start_at=start_at,
+        activity_end_at=end_at,
+        activity_page=query.activity_page,
     )
     as_of = datetime.now(UTC)
     pool_data = tuple(
@@ -508,6 +515,7 @@ def get_network_report_data(
         date_to=query.date_to,
         as_of=as_of,
         activity_total=facts.activity_total,
+        activity_page=facts.activity_page,
         activity_online=facts.activity_online,
     )
 
@@ -596,7 +604,7 @@ def _load_report_subscribers(
     stmt = (
         select(Subscriber)
         .where(subscriber_service.visible_subscriber_clause())
-        .order_by(Subscriber.created_at.desc())
+        .order_by(Subscriber.created_at.desc(), Subscriber.id)
     )
     if limit is not None:
         stmt = stmt.limit(limit)
@@ -1610,20 +1618,13 @@ def _subscriber_growth_percent(db: Session) -> float | None:
 
 
 def build_revenue_export_csv(db: Session, days: int | None = None) -> str:
-    payments = billing_service.payments.list(
-        db=db,
-        account_id=None,
-        invoice_id=None,
-        status=None,
-        is_active=None,
-        order_by="paid_at",
-        order_dir="desc",
-        limit=5000,
-        offset=0,
+    from app.services.billing import reporting as billing_reporting
+
+    cutoff = datetime.now(UTC) - timedelta(days=days) if days else None
+    payments = billing_reporting.iter_revenue_payment_export(
+        db,
+        query=billing_reporting.RevenuePaymentExportQuery(paid_since=cutoff),
     )
-    if days:
-        cutoff = datetime.now(UTC) - timedelta(days=days)
-        payments = [p for p in payments if p.paid_at and p.paid_at >= cutoff]
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -1671,6 +1672,8 @@ def get_subscribers_report_data(
     status: str | None = None,
     page: int = 1,
     per_page: int = 50,
+    plan_page: int = 1,
+    region_page: int = 1,
 ) -> SubscriberReportData:
     all_subscribers = _load_report_subscribers(
         db,
@@ -1688,6 +1691,7 @@ def get_subscribers_report_data(
         end=usage_end,
     )
     total_subscribers = len(all_subscribers)
+    customer_page = ListPage.from_rows(all_subscribers, page=page, per_page=per_page)
     status_breakdown: dict[str, int] = {}
     active_count = 0
     suspended_count = 0
@@ -1736,7 +1740,9 @@ def get_subscribers_report_data(
         db,
         subscriber_ids=tuple(subscriber_ids),
     )
-    plan_distribution = dict(segment_facts.plan_distribution)
+    plan_distribution = sorted(
+        segment_facts.plan_distribution, key=lambda item: (-item[1], item[0])
+    )
     region_counts: dict[str, int] = {}
     for subscriber in all_subscribers:
         region = address_parts(subscriber).region or "Unspecified"
@@ -1749,7 +1755,7 @@ def get_subscribers_report_data(
             "tickets": ticket_region_counts.get(region, 0),
         }
         for region, count in sorted(
-            region_counts.items(), key=lambda item: item[1], reverse=True
+            region_counts.items(), key=lambda item: (-item[1], item[0])
         )
     ]
     growth_start, growth_end, _, _ = _date_range_values(
@@ -1777,11 +1783,11 @@ def get_subscribers_report_data(
         "active_rate": active_rate,
         "status_breakdown": status_breakdown,
         "recent_subscribers": recent_subscribers,
-        "customers": all_subscribers[(page - 1) * per_page : page * per_page],
-        "page": page,
+        "customers": list(customer_page.rows),
+        "page": customer_page.meta.page,
         "per_page": per_page,
-        "has_previous": page > 1,
-        "has_next": page * per_page < total_subscribers,
+        "has_previous": customer_page.meta.has_previous,
+        "has_next": customer_page.meta.has_next,
         "date_from": date_from or "",
         "date_to": date_to or "",
         "usage_date_from": usage_date_from,
@@ -1796,8 +1802,13 @@ def get_subscribers_report_data(
             "total": list(growth_series.total),
             "new": list(growth_series.new),
         },
-        "plan_distribution": plan_distribution,
-        "regional_breakdown": regional_breakdown,
+        "plan_distribution": ListPage.from_rows(
+            plan_distribution, page=plan_page, per_page=15
+        ),
+        "regional_breakdown": ListPage.from_rows(
+            regional_breakdown, page=region_page, per_page=15
+        ),
+        "customer_page": customer_page.meta,
     }
 
 
@@ -2234,8 +2245,7 @@ def get_technician_report_data(
 
     The aggregated figures are owned by
     app.services.provisioning_managers.technician_report_stats; this function
-    assembles them with the recent-completion listing and owns presentation
-    (the top-10 slice) only.
+    assembles them with the ten most recent completed appointments.
     """
     from app.services import provisioning_managers
 
@@ -2255,7 +2265,7 @@ def get_technician_report_data(
         "jobs_completed": stats["jobs_completed"],
         "avg_completion_hours": stats["avg_completion_hours"],
         "appointment_completion_rate": stats["appointment_completion_rate"],
-        "technician_stats": stats["technician_stats"][:10],
+        "technician_stats": stats["technician_stats"],
         "job_type_breakdown": stats["job_type_breakdown"],
         "recent_completions": recent_completions,
         "date_from": date_from or "",
@@ -2273,7 +2283,6 @@ def build_technician_export_csv(
     if days and not date_from:
         date_from = (datetime.now(UTC) - timedelta(days=days)).date().isoformat()
     report_data = get_technician_report_data(db, date_from=date_from, date_to=date_to)
-    technician_stats = list(report_data.get("technician_stats") or [])
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -2287,8 +2296,7 @@ def build_technician_export_csv(
             "report_window_days",
         ]
     )
-    jobs_completed = report_data.get("jobs_completed", 0)
-    for tech in technician_stats:
+    for tech in report_data["technician_stats"]:
         writer.writerow(
             [
                 tech["name"],
@@ -2296,7 +2304,7 @@ def build_technician_export_csv(
                 tech["completed_jobs"],
                 tech["avg_hours"],
                 tech["completion_rate"],
-                jobs_completed,
+                report_data["jobs_completed"],
                 days or "",
             ]
         )

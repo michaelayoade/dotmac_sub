@@ -1,18 +1,16 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, empty_state, animation_styles, icon_chart_bar %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_section_pagination with context %}
+{% from "components/ui/macros.html" import card, stats_card, empty_state, animation_styles, icon_chart_bar %}
 
 {% block title %}Regional Performance - Admin{% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "cyan") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
-    {% call page_header(
+    {% call report_header(
         title="Regional Performance",
-        subtitle="Revenue and customer status by region and POP/BTS site",
-        icon=icon_chart_bar(),
-        color="teal",
-        color2="cyan"
+        subtitle="Revenue and customer status by region and POP/BTS site"
     ) %}
         <div class="flex flex-wrap items-center gap-2">
         <a href="?view={{ 'regions' if report_view == 'pop-sites' else 'pop-sites' }}&amp;date_from={{ report.date_from }}&amp;date_to={{ report.date_to }}{% if report.selected_region_id %}&amp;region_id={{ report.selected_region_id }}{% endif %}" class="inline-flex items-center rounded-lg border border-teal-300 bg-white px-4 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 dark:border-teal-700 dark:bg-slate-800 dark:text-teal-300">{{ 'Show regional overview' if report_view == 'pop-sites' else 'Show POP sites by region' }}</a>
@@ -30,7 +28,7 @@
             </div>
             <span class="rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">{{ report.date_from }} – {{ report.date_to }}</span>
         </div>
-        <form method="GET" action="{{ request.url.path }}" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <form method="GET" action="{{ request.url.path }}" class="report-filter grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <input type="hidden" name="view" value="{{ report_view }}">
             <div>
                 <label for="regional-date-from" class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label>
@@ -68,12 +66,12 @@
     {% endif %}
 
 
-    {% if report.rows %}
-    <section class="grid gap-6 lg:grid-cols-2">
+    {% if region_page.rows %}
+    <section id="regional-results" class="grid gap-6 lg:grid-cols-2">
         {% call card("Collections by Region", color="teal") %}
-            {% if report.rows %}
+            {% if region_page.rows %}
             <div class="space-y-4">
-                {% for row in report.rows %}
+                {% for row in region_page.rows %}
                     {% set ns = namespace(primary=None) %}
                     {% for item in row.money %}{% if item.currency == report.primary_currency %}{% set ns.primary = item %}{% endif %}{% endfor %}
                     <div>
@@ -95,7 +93,7 @@
             </div>
             {% if report.currency_totals %}
             <div class="mt-5 space-y-1 border-t border-slate-200 pt-4 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200">
-                <p class="font-semibold">Total across displayed regions</p>
+                <p class="font-semibold">Total across matching regions</p>
                 {% for total in report.currency_totals %}<p class="font-mono tabular-nums">{{ total.currency }} · Collected {{ "{:,.2f}".format(total.collected) }} · Billed {{ "{:,.2f}".format(total.billed) }} · Outstanding {{ "{:,.2f}".format(total.outstanding) }}</p>{% endfor %}
             </div>
             {% endif %}
@@ -108,7 +106,7 @@
         {% call card('POP site status mix' if report_view == 'pop-sites' else 'Customer status mix', color="blue") %}
             {% if report_view == 'pop-sites' %}
             <div class="space-y-4">
-                {% for row in report.rows %}<div>
+                {% for row in region_page.rows %}<div>
                     <div class="mb-1.5 flex items-center justify-between gap-3 text-sm"><span class="font-medium text-slate-700 dark:text-slate-200">{{ row.name }}</span><span class="font-mono text-xs tabular-nums text-slate-500">{{ row.pop_site_count }} POP/BTS · {{ row.nas_count }} NAS</span></div>
                     <div class="flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700" title="Active {{ row.active_site_count }}, inactive {{ row.pop_site_count - row.active_site_count }}">{% if row.pop_site_count %}<span class="bg-emerald-500" style="width: {{ (row.active_site_count / row.pop_site_count * 100)|round(1) }}%"></span><span class="bg-slate-400" style="width: {{ ((row.pop_site_count - row.active_site_count) / row.pop_site_count * 100)|round(1) }}%"></span>{% endif %}</div>
                 </div>{% endfor %}
@@ -116,7 +114,7 @@
             <p class="mt-5 text-xs text-slate-500 dark:text-slate-400"><span class="text-emerald-600">●</span> Active POP/BTS · <span class="text-slate-500">●</span> Inactive POP/BTS. NAS totals include all linked devices.</p>
             {% else %}
             <div class="space-y-4">
-                {% for row in report.rows %}
+                {% for row in region_page.rows %}
                 {% set status_total = row.total_customers %}
                 <div>
                     <div class="mb-1.5 flex items-center justify-between gap-3 text-sm">
@@ -156,7 +154,7 @@
                 <th class="px-5 py-3">Region</th><th class="px-4 py-3 text-right">BTS/POP</th><th class="px-4 py-3 text-right">NAS</th><th class="px-4 py-3 text-right">Active customers</th><th class="px-4 py-3 text-right">Suspended customers</th><th class="px-4 py-3 text-right">Collected</th><th class="px-4 py-3 text-right">Billed</th><th class="px-5 py-3 text-right">Outstanding</th>
             </tr></thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
-                {% for row in report.rows %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                {% for row in region_page.rows %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30">
                     <td class="px-5 py-4 text-sm font-semibold text-slate-900 dark:text-white">{{ row.name }}</td>
                     <td class="px-4 py-4 text-right font-mono text-sm tabular-nums">{{ row.pop_site_count }}</td><td class="px-4 py-4 text-right font-mono text-sm tabular-nums">{{ row.nas_count }}</td><td class="px-4 py-4 text-right font-mono text-sm tabular-nums">{{ row.active_customers }}</td><td class="px-4 py-4 text-right font-mono text-sm tabular-nums">{{ row.suspended_customers }}</td>
                     <td class="px-4 py-4 text-right font-mono text-sm tabular-nums text-emerald-700 dark:text-emerald-300">{% for item in row.money %}<div>{{ item.currency }} {{ "{:,.2f}".format(item.collected) }}</div>{% else %}—{% endfor %}</td><td class="px-4 py-4 text-right font-mono text-sm tabular-nums">{% for item in row.money %}<div>{{ item.currency }} {{ "{:,.2f}".format(item.billed) }}</div>{% else %}—{% endfor %}</td><td class="px-5 py-4 text-right font-mono text-sm tabular-nums text-amber-700 dark:text-amber-300">{% for item in row.money %}<div>{{ item.currency }} {{ "{:,.2f}".format(item.outstanding) }}</div>{% else %}—{% endfor %}</td>
@@ -189,7 +187,7 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
-                {% for row in report.rows %}
+                {% for row in region_page.rows %}
                     {% set ns = namespace(primary=None) %}
                     {% for item in row.money %}{% if item.currency == report.primary_currency %}{% set ns.primary = item %}{% endif %}{% endfor %}
                     {% set customer_filter = 'region_id=' ~ row.region_id if row.region_id else 'region_id=unassigned' if row.is_unassigned else '' %}
@@ -226,6 +224,7 @@
     </div>
     {% endcall %}
     {% endif %}
+    {{ report_section_pagination("Regional performance", region_page.meta, anchor="regional-results") }}
     {% else %}
     {{ empty_state("No regional data", "Configure an active region in the Settings Hub or adjust the report filters.") }}
     {% endif %}

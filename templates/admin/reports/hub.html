@@ -1,22 +1,25 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, animation_styles %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header with context %}
+{% from "components/ui/macros.html" import card, animation_styles %}
 
 {% block title %}Reports Hub - Admin{% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "cyan") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
-    <h1 class="sr-only">Reports Hub</h1>
-    {% call page_header(
+
+    {% call report_header(
         title="Reports Hub",
-        subtitle="Open any report page from one place",
-        icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
-        color="teal",
-        color2="cyan"
+        subtitle="Open any report page from one place"
     ) %}{% endcall %}
 
     {% for section in sections %}
+    {% set visible = namespace(has_links=false) %}
+    {% for link in section.links %}
+        {% if can(request, link.permission) %}{% set visible.has_links = true %}{% endif %}
+    {% endfor %}
+    {% if visible.has_links %}
     <div class="animate-fade-in-up" style="animation-delay: {{ 75 + loop.index * 50 }}ms;">
         {% call card(section.name, color=section.color) %}
         <p class="mb-4 text-sm text-slate-500 dark:text-slate-400">{{ section.description }}</p>
@@ -35,6 +38,7 @@
         </div>
         {% endcall %}
     </div>
+    {% endif %}
     {% endfor %}
 </div>
 
