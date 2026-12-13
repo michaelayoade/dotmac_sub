@@ -224,11 +224,20 @@ What staff will see:
 - Conversations linked after the sender confirmed the account name show
   "Linked: confirmed by the customer in chat" (or "represented by the
   reseller"). These links cover the one conversation only; the sender's number
-  is not linked to the account, and NCC profile cleanup is not asked.
+  is not linked to the account, and NCC profile cleanup is not asked. The label
+  stays on later messages in the same conversation; a staff contact link
+  replaces it.
+- The assistant reads account details only after that link is saved. If the
+  link is refused, the conversation is handed to staff without account details.
 - Unlinked conversations with a claimed account show "Claimed account (not
-  verified)" with a **Link this customer** action, which uses the normal
-  reviewed contact link.
-- Identified accounts that are blocked or suspended are routed as billing.
+  verified)" with a **Link this customer** action for staff who may link
+  customers, which uses the normal reviewed contact link.
+- Identified accounts that are blocked or suspended go to the team on the
+  `billing_issue` AI route, however sure the classifier is. With no such route
+  they go to the fallback team, then the channel's team. Make sure a
+  `billing_issue` route exists.
+- A connection diagnosis older than five minutes is not repeated to the
+  customer.
 
 ## Staging Verification Plan
 

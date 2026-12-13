@@ -9,11 +9,13 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from string import Template
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -205,6 +207,37 @@ IDENTITY_STAGES = frozenset(
 # owner (``team_inbox_contact_links.link_conversation_only``).
 LINK_PROVENANCE_CUSTOMER_CONFIRMED = "customer_confirmed_in_chat"
 LINK_PROVENANCE_RESELLER_REPRESENTED = "reseller_represented_customer"
+
+
+class AccountLinkProvenance(StrEnum):
+    """Why the engine asks for a conversation-only link."""
+
+    customer_confirmed_in_chat = LINK_PROVENANCE_CUSTOMER_CONFIRMED
+    reseller_represented_customer = LINK_PROVENANCE_RESELLER_REPRESENTED
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmedAccountLinkRequest:
+    """The account the sender confirmed, to be linked before any account read.
+
+    ``reseller_id`` is the reseller recorded for the trusted sender endpoint,
+    never a value taken from the claimed account.
+    """
+
+    subscriber_id: UUID
+    provenance: AccountLinkProvenance
+    reseller_id: UUID | None = None
+
+
+class AccountLinkOutcome(StrEnum):
+    linked = "linked"
+    rejected = "rejected"
+
+
+# Supplied by the AI intake owner, which alone may ask the contact-resolution
+# owner for the link.  The engine reads no account data until it returns
+# ``linked``.
+AccountLinker = Callable[[ConfirmedAccountLinkRequest], AccountLinkOutcome]
 # Decision purpose for a reply that contains the account name: it is sent
 # exactly as written and is never shown to a model.
 ACCOUNT_NAME_CONFIRMATION_PURPOSE = "account_name_confirmation"
@@ -886,6 +919,7 @@ def run_conversational_turn(
     classifier_attempt: AiClassifierAttempt | None = None,
     now: datetime | None = None,
     tool_mode: str = "live_read_only",
+    account_linker: AccountLinker | None = None,
 ) -> ConversationEngineDecision:
     state = ConversationalState.load(conversation=conversation, session=session)
     _reset_turn_planner_evidence(state)
@@ -951,6 +985,7 @@ def run_conversational_turn(
         latest_facts=latest_facts,
         tool_mode=tool_mode,
         now=now,
+        account_linker=account_linker,
     )
     if identity_decision is not None:
         return identity_decision
@@ -2377,6 +2412,7 @@ def identity_step(
     latest_facts: Mapping[str, object],
     tool_mode: str,
     now: datetime,
+    account_linker: AccountLinker | None = None,
 ) -> ConversationEngineDecision | None:
     """Identify an unlinked sender whose need is about an existing account.
 
@@ -2391,8 +2427,10 @@ def identity_step(
       ``IDENTITY_LOOKUP_LIMIT`` lookups per conversation);
     * a reseller sender gets the Customer only if the reseller owns it, and
       may identify it by Portal ID only;
-    * any other sender must confirm the account name before the engine asks
-      the contact-resolution owner for a conversation-only link;
+    * any other sender must confirm the account name;
+    * the conversation-only link is made through ``account_linker`` *before*
+      the account is treated as identified, so no account data (monitoring,
+      diagnosis) is read for an account whose link is refused;
     * everything else ends in a handoff carrying only identifiers that exist.
     """
 
@@ -2417,8 +2455,13 @@ def identity_step(
     if state.identity_stage == IDENTITY_STAGE_AWAITING_CONFIRMATION:
         answer = _confirmation_answer(latest_body)
         if answer is True:
-            _accept_claimed_account(state, LINK_PROVENANCE_CUSTOMER_CONFIRMED)
-            return None
+            return _link_claimed_account(
+                state,
+                policy,
+                provenance=AccountLinkProvenance.customer_confirmed_in_chat,
+                account_linker=account_linker,
+                tool_mode=tool_mode,
+            )
         if answer is False:
             state.identity_denial_count += 1
             state.claimed_account = {}
@@ -2490,8 +2533,13 @@ def identity_step(
                 "identifier_type": identifier_type,
             }
             if reseller_sender:
-                _accept_claimed_account(state, LINK_PROVENANCE_RESELLER_REPRESENTED)
-                return None
+                return _link_claimed_account(
+                    state,
+                    policy,
+                    provenance=AccountLinkProvenance.reseller_represented_customer,
+                    account_linker=account_linker,
+                    tool_mode=tool_mode,
+                )
             state.identity_stage = IDENTITY_STAGE_AWAITING_CONFIRMATION
             return _confirmation_decision(state, now=now)
         if status == ClaimedAccountStatus.not_reseller_customer.value:
@@ -2700,6 +2748,50 @@ def _confirmation_answer(text: str) -> bool | None:
     if yes == no:
         return None
     return yes
+
+
+def _link_claimed_account(
+    state: ConversationalState,
+    policy: dict[str, object],
+    *,
+    provenance: AccountLinkProvenance,
+    account_linker: AccountLinker | None,
+    tool_mode: str,
+) -> ConversationEngineDecision | None:
+    """Link the confirmed account, then (only then) treat it as identified.
+
+    Returns ``None`` to continue the support flow in the same turn, or a
+    handoff when the link cannot be made.  Without a linker only a simulated
+    preview may continue; a live turn never reads an unlinked account.
+    """
+
+    subscriber_id = coerce_uuid(state.claimed_account.get("subscriber_id"))
+    if subscriber_id is None:
+        state.claimed_account = {}
+        return _identity_handoff(policy, state, reason="customer_lookup_unavailable")
+    if account_linker is None:
+        if tool_mode == "simulation":
+            _accept_claimed_account(state, provenance.value)
+            return None
+        return _identity_handoff(policy, state, reason="conversation_link_unavailable")
+    outcome = account_linker(
+        ConfirmedAccountLinkRequest(
+            subscriber_id=subscriber_id,
+            provenance=provenance,
+            reseller_id=(
+                coerce_uuid(state.sender_reseller_id)
+                if provenance is AccountLinkProvenance.reseller_represented_customer
+                else None
+            ),
+        )
+    )
+    if outcome is not AccountLinkOutcome.linked:
+        state.claimed_account = {}
+        state.identity_link_request = {}
+        return _identity_handoff(policy, state, reason="conversation_link_rejected")
+    _accept_claimed_account(state, provenance.value)
+    state.identity_link_request = {**state.identity_link_request, "applied": True}
+    return None
 
 
 def _accept_claimed_account(state: ConversationalState, provenance: str) -> None:

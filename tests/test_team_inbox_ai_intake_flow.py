@@ -207,7 +207,19 @@ def _identifier_state():
     return state
 
 
-def _identity_turn(state, *, body, facts=None, policy=None, lookups=None):
+class _Linker:
+    """Stand-in for the AI owner's conversation-only link callback."""
+
+    def __init__(self, outcome="linked"):
+        self.outcome = ai_intake_conversation_engine.AccountLinkOutcome(outcome)
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        return self.outcome
+
+
+def _identity_turn(state, *, body, facts=None, policy=None, linker=None):
     """Run one identity step with a fake ``customer_lookup``."""
 
     conversation = InboxConversation(
@@ -223,6 +235,7 @@ def _identity_turn(state, *, body, facts=None, policy=None, lookups=None):
         latest_facts=facts or {},
         tool_mode="live",
         now=datetime.now(UTC),
+        account_linker=linker if linker is not None else _Linker(),
     )
 
 
@@ -357,16 +370,60 @@ def test_found_account_is_confirmed_by_name_before_it_is_linked(monkeypatch):
     # The account name never enters tool history.
     assert "account_name" not in state.tool_executions[-1]["result"]
 
-    assert _identity_turn(state, body="Yes, that's me") is None
+    linker = _Linker()
+    assert _identity_turn(state, body="Yes, that's me", linker=linker) is None
 
+    # The link is requested before the account is treated as identified.
+    assert [str(item.subscriber_id) for item in linker.requests] == [
+        _FOUND["subscriber_id"]
+    ]
+    assert linker.requests[0].provenance.value == "customer_confirmed_in_chat"
+    assert linker.requests[0].reseller_id is None
     assert state.subscriber_id == _FOUND["subscriber_id"]
     assert state.portal_id == "100245"
-    assert state.identity_link_request == {
-        "provenance": "customer_confirmed_in_chat",
-        "subscriber_id": _FOUND["subscriber_id"],
-        "reseller_id": None,
-        "applied": False,
-    }
+    assert state.identity_link_request["applied"] is True
+
+
+def test_refused_link_hands_off_before_the_account_is_identified(monkeypatch):
+    _fake_lookup(monkeypatch, _FOUND)
+    state = _identifier_state()
+    _identity_turn(state, body="no internet")
+    _identity_turn(state, body="100245")
+
+    handoff = _identity_turn(state, body="yes", linker=_Linker("rejected"))
+
+    assert handoff is not None and handoff.action == "handoff"
+    assert handoff.metadata["reason"] == "conversation_link_rejected"
+    assert state.subscriber_id is None
+    assert state.portal_id is None
+    assert state.claimed_account == {}
+    assert state.service_account_identity == {}
+
+
+def test_live_turn_without_a_linker_never_identifies_the_account(monkeypatch):
+    _fake_lookup(monkeypatch, _FOUND)
+    state = _identifier_state()
+    _identity_turn(state, body="no internet")
+    _identity_turn(state, body="100245")
+    conversation = InboxConversation(
+        id=UUID(state.conversation_id),
+        channel_type=InboxChannelType.whatsapp.value,
+    )
+
+    handoff = ai_intake_conversation_engine.identity_step(
+        None,
+        state=state,
+        policy={"permitted_identifiers": ("portal_id",)},
+        conversation=conversation,
+        latest_body="yes",
+        latest_facts={},
+        tool_mode="live",
+        now=datetime.now(UTC),
+    )
+
+    assert handoff is not None
+    assert handoff.metadata["reason"] == "conversation_link_unavailable"
+    assert state.subscriber_id is None
 
 
 def test_two_denials_hand_off(monkeypatch):
@@ -437,8 +494,12 @@ def test_reseller_gets_its_own_customer_without_a_name_confirmation(monkeypatch)
         "Please send the Portal ID of the customer account you are asking about."
     )
 
-    assert _identity_turn(state, body="100245") is None
+    linker = _Linker()
+    assert _identity_turn(state, body="100245", linker=linker) is None
     assert calls[0]["reseller_id"] == reseller_id
+    # The reseller on the trusted endpoint, not the claim, scopes the link.
+    assert str(linker.requests[0].reseller_id) == reseller_id
+    assert linker.requests[0].provenance.value == "reseller_represented_customer"
     assert state.identity_link_request["provenance"] == (
         "reseller_represented_customer"
     )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -1733,3 +1734,225 @@ def test_langgraph_runtime_fallback_is_observable():
     assert "ai_intake_langgraph_unavailable_falling_back" in source
     assert '"ai_intake_engine_requested"' in source
     assert '"requested_engine"' in source
+    
+
+def _run_engine_turn(
+    db_session, *, engine_mode, conversation, session, version, body, linker
+):
+    if engine_mode == "langgraph":
+        decision = ai_intake_graph.run_ai_intake_graph(
+            db_session,
+            conversation=conversation,
+            session=session,
+            version=version,
+            latest_body=body,
+            classification=_classification(),
+            account_linker=linker,
+        )
+    else:
+        decision = engine.run_conversational_turn(
+            db_session,
+            conversation=conversation,
+            session=session,
+            version=version,
+            latest_body=body,
+            classification=_classification(),
+            account_linker=linker,
+        )
+    engine.persist_state(session, decision.state)
+    return decision
+
+
+def _confirmation_fixture(db_session, engine_mode):
+    subscriber = _subscriber(db_session)
+    subscriber.account_number = f"55{uuid4().int % 10**6:06d}"
+    conversation = _conversation(db_session)
+    metadata: dict[str, object] = {"permitted_identifiers": ["portal_id"]}
+    if engine_mode == "langgraph":
+        metadata["conversation_engine_mode"] = "langgraph_v1"
+    version = _version(db_session, metadata=metadata)
+    session = _session(db_session, conversation, version)
+    return subscriber, conversation, version, session
+
+
+@pytest.mark.parametrize("engine_mode", ["custom", "langgraph"])
+def test_refused_link_reads_no_account_data(db_session, monkeypatch, engine_mode):
+    """A refused link hands off before monitoring or diagnosis is read."""
+
+    subscriber, conversation, version, session = _confirmation_fixture(
+        db_session, engine_mode
+    )
+
+    def _must_not_read(*_args, **_kwargs):
+        raise AssertionError("account data read before the link was approved")
+
+    monkeypatch.setattr(
+        engine.support_monitoring, "project_support_monitoring", _must_not_read
+    )
+    monkeypatch.setattr(engine, "_connection_diagnoses", _must_not_read)
+    requests = []
+
+    def _refuse(request):
+        requests.append(request)
+        return engine.AccountLinkOutcome.rejected
+
+    turns = [
+        _run_engine_turn(
+            db_session,
+            engine_mode=engine_mode,
+            conversation=conversation,
+            session=session,
+            version=version,
+            body=body,
+            linker=_refuse,
+        )
+        for body in ("My internet is down.", subscriber.account_number, "yes")
+    ]
+    final = turns[-1]
+
+    assert [item.subscriber_id for item in requests] == [subscriber.id]
+    assert final.action == "handoff"
+    assert final.metadata["reason"] == "conversation_link_rejected"
+    assert final.state.subscriber_id is None
+    assert final.state.monitoring_results == []
+    assert not any(
+        item["tool"] == "subscriber_monitoring" for item in final.state.tool_executions
+    )
+    assert "Engine Customer" not in (final.handoff_summary or "")
+    request = ai_conversation_intake._composition_request(
+        version=version,
+        inbound=SimpleNamespace(body="yes", channel_type=conversation.channel_type),
+        recent=(),
+        decision=final,
+    )
+    assert request.monitoring is None
+    assert request.connection_diagnosis == ()
+    assert request.customer_identity.identified is False
+    assert request.facts.portal_id is None
+
+
+@pytest.mark.parametrize("engine_mode", ["custom", "langgraph"])
+def test_account_is_read_only_after_the_link_is_approved(
+    db_session, monkeypatch, engine_mode
+):
+    subscriber, conversation, version, session = _confirmation_fixture(
+        db_session, engine_mode
+    )
+    order: list[str] = []
+
+    def _monitoring(*_args, **_kwargs):
+        order.append("monitoring")
+        return support_monitoring.SupportMonitoringProjection(
+            support_monitoring.SupportMonitoringStatus.no_data
+        )
+
+    monkeypatch.setattr(
+        engine.support_monitoring, "project_support_monitoring", _monitoring
+    )
+
+    def _approve(request):
+        order.append("link")
+        conversation.subscriber_id = request.subscriber_id
+        return engine.AccountLinkOutcome.linked
+
+    for body in ("My internet is down.", subscriber.account_number, "yes"):
+        final = _run_engine_turn(
+            db_session,
+            engine_mode=engine_mode,
+            conversation=conversation,
+            session=session,
+            version=version,
+            body=body,
+            linker=_approve,
+        )
+
+    assert order[0] == "link"
+    assert "monitoring" not in order[:1]
+    assert final.state.subscriber_id == str(subscriber.id)
+
+
+def _diagnosis_state(*, checked_at):
+    item = {
+        "state": "area_outage",
+        "headline": "Service outage in your area",
+        "message": "Engineers are restoring an outage affecting your area.",
+        "advice": "No action is needed.",
+        "area_outage": True,
+    }
+    if checked_at is not None:
+        item["checked_at"] = checked_at
+    return engine.ConversationalState(
+        conversation_id=str(uuid4()),
+        session_id=str(uuid4()),
+        policy_version_id=None,
+        channel="whatsapp",
+        monitoring_results=[{"status": "available", "connection_diagnosis": [item]}],
+    )
+
+
+def test_fresh_diagnosis_is_used_in_the_reply():
+    now = datetime.now(UTC)
+    state = _diagnosis_state(checked_at=(now - timedelta(minutes=1)).isoformat())
+
+    diagnoses = ai_conversation_intake._composition_connection_diagnosis(state, now=now)
+
+    assert len(diagnoses) == 1
+    assert diagnoses[0].area_outage is True
+
+
+@pytest.mark.parametrize(
+    "checked_at",
+    [
+        lambda now: (now - timedelta(minutes=20)).isoformat(),
+        lambda now: None,
+        lambda now: "not-a-time",
+        lambda now: (now - timedelta(minutes=1)).replace(tzinfo=None).isoformat(),
+    ],
+)
+def test_stale_or_unverifiable_diagnosis_is_left_out(checked_at):
+    now = datetime.now(UTC)
+    state = _diagnosis_state(checked_at=checked_at(now))
+
+    assert (
+        ai_conversation_intake._composition_connection_diagnosis(state, now=now) == ()
+    )
+
+
+def test_later_turn_after_an_outage_clears_does_not_report_the_outage():
+    """The outage seen earlier is too old to repeat, so the reply cannot."""
+
+    from app.schemas.ai_intake import (
+        AiIntakeResponsePurpose,
+        AiProviderCustomerResponse,
+    )
+    from app.services import ai_intake
+
+    checked = datetime.now(UTC) - timedelta(minutes=30)
+    state = _diagnosis_state(checked_at=checked.isoformat())
+    state.current_intent = "technical_support"
+    state.category = "no_internet"
+    decision = engine.ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text="Let us check your connection.",
+        metadata={"next_action": "provide_guidance"},
+    )
+
+    request = ai_conversation_intake._composition_request(
+        version=None,
+        inbound=SimpleNamespace(body="Still no internet", channel_type="whatsapp"),
+        recent=(),
+        decision=decision,
+    )
+
+    assert request.connection_diagnosis == ()
+    assert (
+        ai_intake._response_safety_reason(
+            AiProviderCustomerResponse(
+                response_text="There is an outage in your area.",
+                purpose=AiIntakeResponsePurpose.guidance,
+            ),
+            request,
+        )
+        == "invented_outage"
+    )

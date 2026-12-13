@@ -122,6 +122,7 @@ class _GraphRuntime:
     recent_messages: tuple[dict[str, str], ...]
     now: datetime
     tool_mode: str
+    account_linker: engine.AccountLinker | None = None
 
 
 def langgraph_available() -> bool:
@@ -153,6 +154,7 @@ def run_ai_intake_graph(
     recent_messages: Sequence[object] = (),
     now: datetime | None = None,
     tool_mode: str = "live_read_only",
+    account_linker: engine.AccountLinker | None = None,
 ) -> engine.ConversationEngineDecision:
     """Run one inbound-message graph turn and return the existing decision type."""
 
@@ -173,6 +175,7 @@ def run_ai_intake_graph(
         recent_messages=_serialize_recent_messages(recent_messages),
         now=now or datetime.now(UTC),
         tool_mode=tool_mode,
+        account_linker=account_linker,
     )
     graph = _build_graph(state_graph, runtime)
     logger.info(
@@ -621,6 +624,7 @@ def _determine_missing_information(runtime: _GraphRuntime):
             latest_facts=_latest_facts(state, runtime),
             tool_mode=runtime.tool_mode,
             now=runtime.now,
+            account_linker=runtime.account_linker,
         )
         if identity is not None:
             _log_node(

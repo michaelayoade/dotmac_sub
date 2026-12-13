@@ -2018,6 +2018,44 @@ class ConversationOnlyLinkProvenance(StrEnum):
 CONVERSATION_ONLY_LINK_STATUSES = frozenset(
     provenance.value for provenance in ConversationOnlyLinkProvenance
 )
+# The link decision lives under its own key.  ``contact_resolution`` is the
+# latest sender observation and every channel receiver replaces it on the next
+# inbound message, so a decision stored there would silently disappear while
+# ``conversation.subscriber_id`` stays set.
+CONVERSATION_ONLY_LINK_KEY = "conversation_only_link"
+
+
+def conversation_only_link_provenance(
+    conversation: InboxConversation,
+) -> ConversationOnlyLinkProvenance | None:
+    """The chat-only link decision for the conversation's current Customer.
+
+    ``None`` when the conversation is unlinked, was linked some other way, or
+    has since been relinked to a different Customer.
+    """
+
+    if conversation.subscriber_id is None:
+        return None
+    raw = (conversation.metadata_ or {}).get(CONVERSATION_ONLY_LINK_KEY)
+    if not isinstance(raw, dict):
+        return None
+    if str(raw.get("subscriber_id") or "") != str(conversation.subscriber_id):
+        return None
+    try:
+        return ConversationOnlyLinkProvenance(str(raw.get("provenance") or ""))
+    except ValueError:
+        return None
+
+
+def resolve_conversation_only_link(
+    db: Session, conversation_id: UUID
+) -> ConversationOnlyLinkProvenance | None:
+    """Read-only lookup of :func:`conversation_only_link_provenance` by id."""
+
+    conversation = db.get(InboxConversation, conversation_id)
+    if conversation is None:
+        return None
+    return conversation_only_link_provenance(conversation)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2115,6 +2153,15 @@ def link_conversation_only(
         }
     )
     metadata["contact_resolution"] = contact_resolution
+    metadata[CONVERSATION_ONLY_LINK_KEY] = {
+        "provenance": command.provenance.value,
+        "subscriber_id": str(subscriber.id),
+        "reseller_id": (
+            str(command.reseller_id) if command.reseller_id is not None else None
+        ),
+        "ai_session_id": str(command.ai_session_id),
+        "decided_at": datetime.now(UTC).isoformat(),
+    }
     conversation.metadata_ = metadata
     db.flush()
     if not already_linked:
@@ -2698,6 +2745,8 @@ def link_conversation_contact(
         }
     )
     metadata["contact_resolution"] = contact_resolution
+    # A reviewed staff link supersedes any chat-only decision on this thread.
+    metadata.pop(CONVERSATION_ONLY_LINK_KEY, None)
     existing_manual_link = metadata.get("manual_contact_link")
     if not (
         same_target

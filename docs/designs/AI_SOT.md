@@ -311,7 +311,11 @@ The approved tool catalogue is backend-owned. Current tools are:
 - `subscriber_monitoring` also returns `connection_diagnosis`: the customer-safe
   diagnosis per current subscription from
   `ui.portal_account_health_projection`. It is the only source of a cause or
-  outage the reply may state.
+  outage the reply may state. A diagnosis is given to response composition
+  only while it is fresh: its `checked_at` must carry a timezone and be at
+  most five minutes old (`CONNECTION_DIAGNOSIS_MAX_AGE`). A stale or undated
+  diagnosis is left out, so a later turn never repeats an outage that has
+  since cleared.
 - `subscriber_monitoring`: read-only wrapper over the existing customer network
   context and ONT/RADIUS status projections. It reports bounded factual service
   state, live-session and equipment status where available. An unavailable
@@ -356,18 +360,34 @@ existing account, both engines run the same `identity_step`:
    placeholder whenever conversation history is given to a model. "No" allows
    one more identifier; a second "no" hands off. An unclear answer is asked
    once more, then hands off.
-5. On confirmation the engine records a link *request*; the AI intake owner asks
+5. On confirmation the engine calls the typed `AccountLinker` port
+   (`ConfirmedAccountLinkRequest` -> `AccountLinkOutcome`) supplied by the AI
+   intake owner, which asks
    `communications.team_inbox_contact_resolution.link_conversation_only` to
-   link this conversation only (status `customer_confirmed_in_chat` or
-   `reseller_represented_customer`). No `InboxContactLink` is created, no other
-   conversation is touched, and NCC profile cleanup is never offered on such a
-   link. A refused link drops the claim and hands off.
+   link this conversation only. The account is treated as identified, and
+   account data (monitoring, diagnosis, status) is read, only after that link
+   succeeds. A refused link, or a live turn with no linker, drops the claim and
+   hands off without reading account data; only simulation accepts the claim
+   in memory. No `InboxContactLink` is created and no other conversation is
+   touched.
+6. The decision is stored in its own conversation metadata field,
+   `conversation_only_link` (`provenance` `customer_confirmed_in_chat` or
+   `reseller_represented_customer`, `subscriber_id`, `reseller_id`,
+   `ai_session_id`, `decided_at`), not in `contact_resolution`, which every
+   inbound receiver rewrites. `conversation_only_link_provenance` reports it
+   only while it names the conversation's current Customer; a staff contact
+   link removes it. NCC profile cleanup is never offered while it is present,
+   and the contact drawer labels the conversation as a chat-only link.
 
 Identity prompts do not count towards the policy turn limit. A handoff note
 lists only identifiers that exist, the claimed account marked as not verified,
 and the identity status; the contact drawer offers staff a "Link this
-customer" action for the claimed account. An identified account that is
-`blocked` or `suspended` is routed as a billing need.
+customer" action for the claimed account (shown only to staff allowed to
+link customers). An identified account that is `blocked` or `suspended` is
+routed by `team_inbox_routing.resolve_account_status_routing_decision`: the
+highest-priority active `billing_issue` AI route for the channel, regardless of
+classifier confidence (reason `account_status_route`), else the fallback team,
+then the channel team (reason `account_status_fallback`).
 
 The model never receives the sender's phone number, email address or the
 account name; it sees only the confirmed Portal ID's presence, the account

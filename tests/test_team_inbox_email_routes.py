@@ -861,3 +861,78 @@ def test_inbox_settings_composes_existing_agent_operations_owners():
     )
     assert 'href="/admin/integrations/connectors"' in ROUTES_TEMPLATE
     assert "Membership stays owned by Service Teams" in ROUTES_TEMPLATE
+
+
+def _status_routing_channel(db_session, default_team_id):
+    team_inbox_commands.create_channel_route(
+        db_session,
+        channel_type="whatsapp",
+        provider="meta_cloud_api",
+        account_scope="phone-1",
+        service_team_id=default_team_id,
+        allow_ai_routing=True,
+    )
+
+
+def test_blocked_account_reaches_billing_even_when_the_classifier_is_unsure(
+    db_session,
+):
+    default_team_id = _team(db_session, "Customer Experience")
+    billing_team_id = _team(db_session, "Billing")
+    _status_routing_channel(db_session, default_team_id)
+    team_inbox_commands.create_ai_route(
+        db_session,
+        channel_type="any",
+        intent_key="billing_issue",
+        service_team_id=billing_team_id,
+        confidence_threshold=0.9,
+    )
+
+    classifier_decision = team_inbox_routing.resolve_channel_routing_decision(
+        db_session,
+        channel_type="whatsapp",
+        provider="meta_cloud_api",
+        account_scope="phone-1",
+        metadata={"ai_intent": "billing_issue", "ai_confidence": 0.4},
+    )
+    status_decision = team_inbox_routing.resolve_account_status_routing_decision(
+        db_session,
+        channel_type="whatsapp",
+        provider="meta_cloud_api",
+        account_scope="phone-1",
+        intent_key="billing_issue",
+    )
+
+    assert classifier_decision.primary_service_team_id == str(default_team_id)
+    assert status_decision.primary_service_team_id == str(billing_team_id)
+    assert status_decision.ai_confidence is None
+    assert status_decision.reason == "account_status_route"
+
+
+def test_blocked_account_without_a_billing_route_goes_to_the_fallback_team(
+    db_session,
+):
+    default_team_id = _team(db_session, "Customer Experience")
+    fallback_team_id = _team(db_session, "Escalations")
+    _status_routing_channel(db_session, default_team_id)
+
+    with_fallback = team_inbox_routing.resolve_account_status_routing_decision(
+        db_session,
+        channel_type="whatsapp",
+        provider="meta_cloud_api",
+        account_scope="phone-1",
+        fallback_service_team_id=fallback_team_id,
+        intent_key="billing_issue",
+    )
+    without_fallback = team_inbox_routing.resolve_account_status_routing_decision(
+        db_session,
+        channel_type="whatsapp",
+        provider="meta_cloud_api",
+        account_scope="phone-1",
+        intent_key="billing_issue",
+    )
+
+    assert with_fallback.primary_service_team_id == str(fallback_team_id)
+    assert with_fallback.reason == "account_status_fallback"
+    assert without_fallback.primary_service_team_id == str(default_team_id)
+    assert without_fallback.reason == "account_status_fallback"

@@ -19,13 +19,20 @@ from app.models.team_inbox import (
     InboxContactLink,
     InboxConversation,
 )
-from app.services import ai_conversation_intake, team_inbox_contact_links
+from app.services import (
+    ai_conversation_intake,
+    team_inbox_channel_receive,
+    team_inbox_contact_links,
+    team_inbox_receive,
+)
 from app.services.owner_commands import CommandContext, execute_owner_command
 from app.services.team_inbox_contact_links import (
+    CONVERSATION_ONLY_LINK_KEY,
     CONVERSATION_ONLY_LINK_STATUSES,
     ContactLinkError,
     ConversationOnlyLinkProvenance,
     LinkConversationOnlyCommand,
+    conversation_only_link_provenance,
     link_conversation_only,
 )
 from app.services.team_inbox_support_identity import (
@@ -126,6 +133,13 @@ def test_confirmed_account_links_this_conversation_only(db_session):
     resolution = conversation.metadata_["contact_resolution"]
     assert resolution["status"] == "customer_confirmed_in_chat"
     assert resolution["decision_source"] == "ai_intake_identity_confirmation"
+    decision = conversation.metadata_[CONVERSATION_ONLY_LINK_KEY]
+    assert decision["provenance"] == "customer_confirmed_in_chat"
+    assert decision["subscriber_id"] == str(subscriber.id)
+    assert (
+        conversation_only_link_provenance(conversation)
+        is ConversationOnlyLinkProvenance.customer_confirmed_in_chat
+    )
     assert sibling.subscriber_id is None
     assert (
         db_session.query(InboxContactLink)
@@ -315,11 +329,20 @@ def test_profile_cleanup_is_never_asked_on_a_conversation_only_link(
         "resolve_profile_cleanup_eligibility",
         _unexpected,
     )
+    subscriber_id = uuid4()
     conversation = InboxConversation(
         id=uuid4(),
-        subscriber_id=uuid4(),
+        subscriber_id=subscriber_id,
         channel_type=InboxChannelType.whatsapp.value,
-        metadata_={"contact_resolution": {"status": status}},
+        # The receiver rewrites contact_resolution on every inbound message;
+        # the chat-only decision lives in its own field.
+        metadata_={
+            "contact_resolution": {"status": "unmatched"},
+            CONVERSATION_ONLY_LINK_KEY: {
+                "provenance": status,
+                "subscriber_id": str(subscriber_id),
+            },
+        },
     )
 
     asked = ai_conversation_intake._process_data_cleanup_turn(
@@ -342,4 +365,157 @@ def test_conversation_only_statuses_are_the_link_provenances():
     }
     assert team_inbox_contact_links.ConversationOnlyLinkProvenance(
         "customer_confirmed_in_chat"
+    )
+
+
+def test_chat_only_decision_does_not_follow_a_relink_to_another_customer():
+    conversation = InboxConversation(
+        id=uuid4(),
+        subscriber_id=uuid4(),
+        channel_type=InboxChannelType.whatsapp.value,
+        metadata_={
+            CONVERSATION_ONLY_LINK_KEY: {
+                "provenance": "customer_confirmed_in_chat",
+                "subscriber_id": str(uuid4()),
+            }
+        },
+    )
+
+    assert conversation_only_link_provenance(conversation) is None
+
+
+def _receive_channel(db_session, *, channel_type: str, contact: str, body: str):
+    return team_inbox_channel_receive.receive_inbound_channel(
+        db_session,
+        team_inbox_channel_receive.InboundChannelPayload(
+            channel_type=channel_type,
+            contact_address=contact,
+            body=body,
+            external_message_id=f"{channel_type}-{uuid4().hex}",
+        ),
+    ).conversation_id
+
+
+def _receive_email(db_session, *, contact: str, body: str, reply_to: str | None):
+    message_id = f"<{uuid4().hex}@example.test>"
+    conversation_id = team_inbox_receive.receive_inbound_email(
+        db_session,
+        team_inbox_receive.InboundEmailPayload(
+            from_address=contact,
+            to_addresses=["support@example.test"],
+            subject="Line is down",
+            body=body,
+            message_id=message_id,
+            in_reply_to=reply_to,
+        ),
+    ).conversation_id
+    return conversation_id, message_id
+
+
+@pytest.mark.parametrize(
+    "channel_type", ["facebook_messenger", "instagram_dm", "email"]
+)
+def test_chat_only_link_survives_the_next_inbound_message_on_each_receiver(
+    db_session, monkeypatch, channel_type
+):
+    subscriber = _subscriber(db_session, account_number=f"PX-{uuid4().hex[:6]}")
+    if channel_type == "email":
+        contact = f"stranger-{uuid4().hex[:8]}@example.test"
+        first_id, first_message = _receive_email(
+            db_session, contact=contact, body="No internet", reply_to=None
+        )
+    else:
+        contact = f"psid-{uuid4().hex[:12]}"
+        first_id = _receive_channel(
+            db_session, channel_type=channel_type, contact=contact, body="Hi"
+        )
+    db_session.commit()
+
+    _link(
+        db_session,
+        conversation_id=first_id,
+        subscriber_id=subscriber.id,
+        provenance=ConversationOnlyLinkProvenance.customer_confirmed_in_chat,
+    )
+
+    if channel_type == "email":
+        second_id, _ = _receive_email(
+            db_session, contact=contact, body="Still down", reply_to=first_message
+        )
+    else:
+        second_id = _receive_channel(
+            db_session, channel_type=channel_type, contact=contact, body="Still down"
+        )
+    db_session.commit()
+
+    assert second_id == first_id
+    conversation = db_session.get(InboxConversation, first_id)
+    db_session.refresh(conversation)
+    assert conversation.subscriber_id == subscriber.id
+    assert (
+        conversation_only_link_provenance(conversation)
+        is ConversationOnlyLinkProvenance.customer_confirmed_in_chat
+    )
+
+    def _unexpected(*_args, **_kwargs):
+        raise AssertionError("cleanup eligibility must not be evaluated")
+
+    from app.services import subscriber_profile_cleanup
+
+    monkeypatch.setattr(
+        subscriber_profile_cleanup,
+        "resolve_profile_cleanup_eligibility",
+        _unexpected,
+    )
+    asked = ai_conversation_intake._process_data_cleanup_turn(
+        db_session,
+        session=SimpleNamespace(metadata_={}),
+        version=SimpleNamespace(
+            data_cleanup_policy={"production_collection_enabled": True}
+        ),
+        conversation=conversation,
+        inbound=SimpleNamespace(id=uuid4(), body="hello"),
+    )
+    assert asked is False
+
+
+def test_staff_contact_link_supersedes_the_chat_only_decision(db_session):
+    subscriber = _subscriber(db_session, account_number="PX-7740")
+    conversation = _conversation(db_session)
+    _link(
+        db_session,
+        conversation_id=conversation.id,
+        subscriber_id=subscriber.id,
+        provenance=ConversationOnlyLinkProvenance.customer_confirmed_in_chat,
+    )
+    conversation_id = conversation.id
+    db_session.commit()
+
+    team_inbox_contact_links.link_conversation_contact_by_id_committed(
+        db_session,
+        team_inbox_contact_links.LinkConversationContactCommand(
+            context=CommandContext.system(
+                actor="pytest",
+                scope="team-inbox:contact-link",
+                reason="focused contact-link test",
+            ),
+            conversation_id=conversation_id,
+            target=team_inbox_contact_links.ContactLinkTarget(
+                team_inbox_contact_links.ContactLinkTargetType.subscriber,
+                subscriber.id,
+            ),
+            actor_person_id=None,
+            source=team_inbox_contact_links.ContactLinkSource.manual_inbox_conversation,
+        ),
+    )
+
+    conversation = db_session.get(InboxConversation, conversation_id)
+    db_session.refresh(conversation)
+    assert CONVERSATION_ONLY_LINK_KEY not in (conversation.metadata_ or {})
+    assert conversation_only_link_provenance(conversation) is None
+    assert (
+        db_session.query(InboxContactLink)
+        .filter(InboxContactLink.subscriber_id == subscriber.id)
+        .count()
+        == 1
     )

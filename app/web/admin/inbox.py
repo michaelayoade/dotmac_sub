@@ -1366,6 +1366,11 @@ def team_inbox_contact_context(
             "can_manage_leads": can(request, "crm:lead:write"),
             "can_link_customer": can(request, "support:ticket:update")
             and can(request, "support:inbox:contact_link"),
+            "conversation_only_link": (
+                team_inbox_contact_links.resolve_conversation_only_link(
+                    db, conversation_id
+                )
+            ),
             "contact_context": contact_context,
             "customer_history_brief": customer_history_brief,
             "lead_intake_invitations": lead_intake.invitation_for_conversation(

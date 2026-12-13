@@ -1054,6 +1054,83 @@ def resolve_channel_routing_decision(
     )
 
 
+def resolve_account_status_routing_decision(
+    db: Session,
+    *,
+    channel_type: str,
+    provider: str | None = None,
+    account_scope: str | None = None,
+    fallback_service_team_id: str | UUID | None = None,
+    intent_key: str,
+) -> ChannelRoutingDecision:
+    """Route by an authoritative account status, never by classifier output.
+
+    Used when an identified account's status (for example blocked or
+    suspended) already decides the destination.  The classifier's confidence
+    and suggested department are deliberately ignored: the highest-priority
+    active AI intake route for ``intent_key`` on this channel is used, and when
+    none exists (or its team is inactive) the explicit fallback team, then the
+    channel team, receives the conversation.  The reason records which path
+    was taken.
+    """
+
+    channel = _valid_channel(channel_type)
+    route = _active_channel_route(
+        db,
+        channel_type=channel,
+        provider=_normalize_provider(provider),
+        account_scope=_normalize_account_scope(account_scope),
+    )
+    channel_team_id = str(route.service_team_id) if route is not None else None
+    ai_allowed = route.allow_ai_routing if route is not None else True
+    intent = _normalize_key(intent_key)
+    status_route = None
+    status_team_id = None
+    if ai_allowed and intent:
+        status_route = (
+            db.query(TeamInboxAiRoute)
+            .filter(TeamInboxAiRoute.is_active.is_(True))
+            .filter(TeamInboxAiRoute.intent_key == intent)
+            .filter(TeamInboxAiRoute.channel_type.in_((channel, "any")))
+            .order_by(
+                TeamInboxAiRoute.priority.asc(),
+                TeamInboxAiRoute.channel_type.desc(),
+            )
+            .first()
+        )
+        if status_route is not None:
+            status_team_id = _active_team_id(
+                db, team_id=str(status_route.service_team_id)
+            )
+    if status_route is not None and status_team_id is not None:
+        return ChannelRoutingDecision(
+            primary_service_team_id=status_team_id,
+            channel_service_team_id=channel_team_id,
+            ai_service_team_id=status_team_id,
+            channel_route_id=str(route.id) if route is not None else None,
+            ai_route_id=str(status_route.id),
+            ai_routing_allowed=ai_allowed,
+            ai_intent_key=intent,
+            ai_confidence=None,
+            reason="account_status_route",
+        )
+    fallback_team_id = (
+        _active_team_id(db, team_id=_coerce_uuid(fallback_service_team_id))
+        or channel_team_id
+    )
+    return ChannelRoutingDecision(
+        primary_service_team_id=fallback_team_id,
+        channel_service_team_id=channel_team_id,
+        ai_service_team_id=None,
+        channel_route_id=str(route.id) if route is not None else None,
+        ai_route_id=None,
+        ai_routing_allowed=ai_allowed,
+        ai_intent_key=intent,
+        ai_confidence=None,
+        reason="account_status_fallback",
+    )
+
+
 def _demote_other_primaries(
     db: Session, *, service_team_id: UUID, keep_id: UUID | None = None
 ) -> None:
