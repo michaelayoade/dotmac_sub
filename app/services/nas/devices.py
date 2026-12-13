@@ -138,14 +138,17 @@ class NasDevices(ListResponseMixin):
         db: Session, device_id: str | UUID, payload: NasDeviceUpdate
     ) -> NasDevice:
         """Update a NAS device."""
+        if any(
+            "pop_site_id" in source
+            for source in (
+                payload.model_fields_set,
+                vars(payload),
+                payload.model_extra or {},
+            )
+        ):
+            raise ValueError("Manage NAS site links from the POP/BTS site edit page")
         device = NasDevices.get(db, device_id)
         data = payload.model_dump(exclude_unset=True)
-
-        # Validate pop_site if being changed
-        if "pop_site_id" in data and data["pop_site_id"]:
-            pop_site = db.get(PopSite, data["pop_site_id"])
-            if not pop_site:
-                raise HTTPException(status_code=404, detail="POP site not found")
 
         # Encrypt credential fields before storage
         data = encrypt_nas_credentials(data)

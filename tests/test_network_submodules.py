@@ -2356,19 +2356,13 @@ class TestNasDevicesCRUD:
             )
         assert exc_info.value.status_code == 404
 
-    def test_update_nas_device_bad_pop_site(self, db_session):
-        """Test 404 when updating NAS device with non-existent POP site."""
-        device = nas_service.nas_devices.create(
-            db_session,
-            NasDeviceCreate(name="BadPOP-UPD-NAS", ip_address="10.4.1.1"),
-        )
-        with pytest.raises(HTTPException) as exc_info:
-            nas_service.nas_devices.update(
-                db_session,
-                str(device.id),
-                NasDeviceUpdate(pop_site_id=uuid.uuid4()),
-            )
-        assert exc_info.value.status_code == 404
+    def test_update_nas_device_rejects_pop_site_reassignment(self, db_session):
+        """The POP/BTS editor owns reassignment of existing NAS devices."""
+        with pytest.raises(ValueError, match="POP/BTS site edit page"):
+            NasDeviceUpdate.model_validate({"pop_site_id": str(uuid.uuid4())})
+        copied = NasDeviceUpdate().model_copy(update={"pop_site_id": uuid.uuid4()})
+        with pytest.raises(ValueError, match="POP/BTS site edit page"):
+            nas_service.nas_devices.update(db_session, uuid.uuid4(), copied)
 
     def test_delete_nas_device(self, db_session):
         """Test deleting a NAS device (soft delete - decommissions)."""

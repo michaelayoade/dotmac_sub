@@ -227,9 +227,9 @@ SETTINGS_CATEGORIES: list[dict] = [
                 "description": "Vendors, device types, alert groups",
             },
             {
-                "name": "Customer Regions",
+                "name": "Region Configuration",
                 "url": "/admin/customer-regions",
-                "description": "Radius, center coordinates, colors, and overlap rules",
+                "description": "Assign NAS devices to regions for customer and POP/BTS reporting",
                 "permission": "gis:map:view",
             },
             {

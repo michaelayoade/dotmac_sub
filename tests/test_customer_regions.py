@@ -8,9 +8,13 @@ import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from app.api.search import nas_router
+from app.api.search import router as customer_search_router
+from app.main import _CORE_ROUTER_SPECS
 from app.models.catalog import NasDevice, NasDeviceStatus
 from app.models.customer_region import CustomerRegion
-from app.services import customer_regions
+from app.services import customer_regions, typeahead
+from app.services.auth_dependencies import permission_requirement
 from app.services.customer_regions import (
     UNASSIGNED_REGION_FILTER,
     CustomerRegionError,
@@ -182,9 +186,53 @@ def test_region_editor_adds_and_removes_nas_with_existing_typeahead():
         encoding="utf-8"
     )
     assert '<form method="post" action="/admin/customer-regions"' in template
-    assert 'data-typeahead-url="/api/v1/search/nas-devices"' in template
+    assert (
+        'data-typeahead-url="/api/v1/search/nas-devices?include_inactive=true"'
+        in template
+    )
     assert 'name="nas_device_ids"' in template
     assert "typeahead:selected" in template
     assert "data-remove-nas" in template
     assert 'name="radius_meters"' not in template
     assert 'name="latitude"' not in template
+
+
+def test_region_picker_can_add_inactive_nas_devices(db_session):
+    inactive = NasDevice(
+        name=f"Inactive region NAS {uuid4().hex}",
+        status=NasDeviceStatus.decommissioned,
+        is_active=False,
+    )
+    db_session.add(inactive)
+    db_session.flush()
+
+    assert (
+        typeahead.nas_devices(
+            db_session, query=typeahead.NasDeviceSearchQuery(inactive.name, 20)
+        )
+        == ()
+    )
+    assert [
+        item.id
+        for item in typeahead.nas_devices(
+            db_session,
+            query=typeahead.NasDeviceSearchQuery(
+                inactive.name, 20, include_inactive=True
+            ),
+        )
+    ] == [inactive.id]
+
+
+def test_nas_picker_permission_matches_region_and_pop_editors():
+    assert ("app.api.search", "nas_router", "api", "user") in _CORE_ROUTER_SPECS
+    assert all(
+        route.path != "/search/nas-devices" for route in customer_search_router.routes
+    )
+    route = next(
+        route for route in nas_router.routes if route.path == "/search/nas-devices"
+    )
+    requirement = permission_requirement(route.dependencies[0].dependency)
+    assert requirement is not None
+    assert {"customer:read", "gis:area:write", "network:pop:write"} <= set(
+        requirement.read_any_of
+    )

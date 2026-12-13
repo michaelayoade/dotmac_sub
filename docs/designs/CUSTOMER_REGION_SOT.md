@@ -1,7 +1,7 @@
 # Customer Region Source of Truth
 
 `gis.customer_regions` owns named customer-region records and their manually
-linked NAS devices. The existing Customer Regions editor uses the shared NAS
+linked NAS devices. The Region Configuration editor uses the shared NAS
 typeahead to add and remove links. Each save enters `execute_owner_command`
 once, locks the region row, replaces its links, and stages
 `customer_region.changed` in the same transaction.
@@ -13,8 +13,9 @@ once, locks the region row, replaces its links, and stages
 region name, state, and linked NAS names. The primary action saves a named
 region and its selected NAS set. Row actions edit or disable a region. The
 NAS picker reuses the existing searchable typeahead; selected devices can be
-removed before saving. The owner validates names, colors, and NAS identities.
-The page reports validation errors without inventing an assignment.
+removed before saving. The picker includes inactive NAS devices because a
+subscription can still reference one. The owner validates names, colors, and
+NAS identities. The page reports validation errors without inventing an assignment.
 
 A customer belongs to every active region linked to a configured NAS on any of
 their subscriptions. Subscription provisioning NAS is the authoritative input;
@@ -28,6 +29,12 @@ Customer-wide invoice and payment amounts are divided equally among that
 customer's regions so total money is not duplicated. The unassigned row owns
 amounts for customers with no mapped region. Network maps may still use service
 coordinates for point markers, but no longer draw region circles.
+
+The regional report's Active Services metric counts active subscriptions using
+each subscription's NAS region links. An active subscription whose NAS has no
+active region appears in the Unassigned service count even if its customer has
+another mapped subscription. One subscription may appear in several region
+rows when its NAS is linked to several regions; the top total counts it once.
 
 Migration 713 copies each legacy single-NAS link into the membership table and
 allows region rows without coordinates. Legacy geometry columns remain in the

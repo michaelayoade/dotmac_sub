@@ -6,11 +6,12 @@ from app.schemas.common import ListResponse
 from app.schemas.typeahead import TypeaheadItem
 from app.services import customer_search as customer_search_service
 from app.services import typeahead as typeahead_service
-from app.services.auth_dependencies import require_permission
+from app.services.auth_dependencies import require_any_permission, require_permission
 from app.services.field import material_catalog
 from app.services.response import list_response
 
 router = APIRouter(prefix="/search", tags=["search"])
+nas_router = APIRouter(prefix="/search", tags=["search"])
 
 
 @router.get(
@@ -116,13 +117,32 @@ def search_invoices(
     return typeahead_service.invoices_response(db, q, limit, account_id)
 
 
-@router.get("/nas-devices", response_model=ListResponse[TypeaheadItem])
+@nas_router.get(
+    "/nas-devices",
+    response_model=ListResponse[TypeaheadItem],
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "customer:read",
+                "gis:area:write",
+                "network:pop:write",
+                "network:nas:read",
+            )
+        )
+    ],
+)
 def search_nas_devices(
     q: str = Query(min_length=2),
     limit: int = Query(default=20, ge=1, le=50),
+    include_inactive: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
-    return typeahead_service.nas_devices_response(db, q, limit)
+    return typeahead_service.nas_devices_response(
+        db,
+        query=typeahead_service.NasDeviceSearchQuery(
+            text=q, limit=limit, include_inactive=include_inactive
+        ),
+    )
 
 
 @router.get("/network-devices", response_model=ListResponse[TypeaheadItem])

@@ -146,7 +146,8 @@
             var controller = activeController;
             activeRequestId += 1;
             var requestId = activeRequestId;
-            var requestUrl = url + "?q=" + encodeURIComponent(query) + "&limit=" + limit;
+            var requestUrl = url + (url.indexOf("?") === -1 ? "?" : "&")
+                + "q=" + encodeURIComponent(query) + "&limit=" + limit;
             var didTimeout = false;
             var timeout = controller
                 ? window.setTimeout(function () {

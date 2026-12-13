@@ -103,6 +103,10 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Location (POP Site)</label>
+                        {% if device %}
+                        <p class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:text-slate-200">{{ device.pop_site.name if device.pop_site else 'Not linked' }}</p>
+                        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Manage this link from the <a class="font-medium text-primary-600 hover:underline" href="/admin/network/pop-sites">POP/BTS site list</a>.</p>
+                        {% else %}
                         <select name="pop_site_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-primary-500 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                             <option value="">Select location</option>
                             {% for site in pop_sites %}
@@ -110,6 +114,7 @@
                             <option value="{{ site.id }}" {% if selected_site %}selected{% endif %}>{{ site.name }}{% if site.city %} ({{ site.city }}){% endif %}</option>
                             {% endfor %}
                         </select>
+                        {% endif %}
                     </div>
                     <div class="sm:col-span-2">
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Partner / Organization</label>

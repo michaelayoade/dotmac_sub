@@ -860,6 +860,18 @@ def get_regional_report_data(
     # Customer-wide money is split equally across each customer's regions.
     assignments = customer_region_assignment_cte().prefix_with("MATERIALIZED")
     winning_assignment = assignments.c.assignment_rank == 1
+    service_region_links = (
+        select(
+            customer_region_nas_devices.c.nas_device_id,
+            CustomerRegion.id.label("region_id"),
+        )
+        .select_from(customer_region_nas_devices)
+        .join(
+            CustomerRegion, CustomerRegion.id == customer_region_nas_devices.c.region_id
+        )
+        .where(CustomerRegion.is_active.is_(True))
+        .cte("active_service_region_links")
+    )
 
     region_keys: tuple[UUID | None, ...]
     if region_id is not None:
@@ -928,7 +940,7 @@ def get_regional_report_data(
     )
     active_stmt = (
         select(
-            assignments.c.region_id,
+            service_region_links.c.region_id,
             literal("active_services", type_=String).label("metric"),
             null_string.label("dimension_a"),
             null_string.label("dimension_b"),
@@ -941,28 +953,13 @@ def get_regional_report_data(
         .select_from(Subscription)
         .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
         .join(
-            assignments,
-            and_(
-                assignments.c.subscriber_id == Subscription.subscriber_id,
-                winning_assignment,
-            ),
+            service_region_links,
+            service_region_links.c.nas_device_id
+            == Subscription.provisioning_nas_device_id,
             isouter=True,
         )
-        .where(
-            visible_clause,
-            Subscription.status == SubscriptionStatus.active,
-            or_(
-                assignments.c.region_id.is_(None),
-                select(customer_region_nas_devices.c.region_id)
-                .where(
-                    customer_region_nas_devices.c.region_id == assignments.c.region_id,
-                    customer_region_nas_devices.c.nas_device_id
-                    == Subscription.provisioning_nas_device_id,
-                )
-                .exists(),
-            ),
-        )
-        .group_by(assignments.c.region_id)
+        .where(visible_clause, Subscription.status == SubscriptionStatus.active)
+        .group_by(service_region_links.c.region_id)
     )
     invoice_stmt = (
         select(
@@ -1047,7 +1044,7 @@ def get_regional_report_data(
     )
     if region_filter is not None:
         status_stmt = status_stmt.where(region_filter)
-        active_stmt = active_stmt.where(region_filter)
+        active_stmt = active_stmt.where(service_region_links.c.region_id == region_id)
         invoice_stmt = invoice_stmt.where(region_filter)
         payment_stmt = payment_stmt.where(region_filter)
     report_stmt = union_all(status_stmt, active_stmt, invoice_stmt, payment_stmt)
@@ -1207,12 +1204,11 @@ def get_regional_report_data(
     )
     if region_id is not None:
         total_active_services_stmt = total_active_services_stmt.join(
-            customer_region_nas_devices,
-            and_(
-                customer_region_nas_devices.c.nas_device_id
-                == Subscription.provisioning_nas_device_id,
-                customer_region_nas_devices.c.region_id == region_id,
-            ),
+            service_region_links,
+            service_region_links.c.nas_device_id
+            == Subscription.provisioning_nas_device_id,
+        ).where(
+            service_region_links.c.region_id == region_id,
         )
     total_active_services = int(db.scalar(total_active_services_stmt) or 0)
     return RegionalReportData(
@@ -1271,7 +1267,6 @@ def get_pop_site_regional_report_data(
         .outerjoin(active_region_nas, active_region_nas.c.nas_device_id == NasDevice.id)
         .cte("regional_pop_sites")
     )
-    assignments = customer_region_assignment_cte().prefix_with("MATERIALIZED")
     memberships = (
         select(
             Subscription.subscriber_id.label("subscriber_id"),
@@ -1280,19 +1275,6 @@ def get_pop_site_regional_report_data(
         .select_from(Subscription)
         .join(Subscriber, Subscriber.id == Subscription.subscriber_id)
         .join(sites, sites.c.nas_id == Subscription.provisioning_nas_device_id)
-        .join(
-            assignments,
-            and_(
-                assignments.c.subscriber_id == Subscription.subscriber_id,
-                or_(
-                    assignments.c.region_id == sites.c.region_id,
-                    and_(
-                        assignments.c.region_id.is_(None),
-                        sites.c.region_id.is_(None),
-                    ),
-                ),
-            ),
-        )
         .where(subscriber_service.visible_subscriber_clause())
         .distinct()
         .cte("pop_region_memberships")

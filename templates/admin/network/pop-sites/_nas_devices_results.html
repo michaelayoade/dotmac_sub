@@ -1,0 +1,39 @@
+{% set nas_fragment_url = "/admin/network/pop-sites/" ~ pop_site.id ~ "/nas-devices" %}
+<div id="pop-site-nas-results" aria-live="polite">
+    <p class="px-6 py-2 text-xs text-slate-500 dark:text-slate-400">{{ nas_pagination.total }} linked device{{ '' if nas_pagination.total == 1 else 's' }}</p>
+                {% if nas_devices %}
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                        <thead class="bg-slate-50 dark:bg-slate-900/50"><tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase text-slate-500">Name</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase text-slate-500">IP address</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium uppercase text-slate-500">Status</th>
+                        </tr></thead>
+                        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
+                            {% for nas in nas_devices %}<tr>
+                                <td class="px-6 py-3 text-sm"><a class="font-medium text-primary-600 hover:text-primary-700" href="/admin/network/nas/devices/{{ nas.id }}">{{ nas.name }}</a></td>
+                                <td class="px-6 py-3 font-mono text-sm text-slate-600 dark:text-slate-300">{{ nas.management_ip or nas.ip_address or '-' }}</td>
+                                <td class="px-6 py-3 text-sm text-slate-600 dark:text-slate-300">{{ 'Active' if nas.is_active else 'Inactive' }}</td>
+                            </tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}<p class="px-6 py-8 text-sm text-slate-500 dark:text-slate-400">{{ 'No linked NAS devices match this search.' if nas_pagination.search else 'No NAS devices are linked to this site.' }}</p>{% endif %}
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-3 text-sm dark:border-slate-700">
+                    <form method="get" action="/admin/network/pop-sites/{{ pop_site.id }}" hx-get="{{ nas_fragment_url }}" hx-trigger="change from:select, submit" hx-target="#pop-site-nas-results" hx-swap="outerHTML" class="flex items-center gap-2">
+                        <input type="hidden" name="tab" value="information">
+                        {% if nas_pagination.search %}<input type="hidden" name="nas_search" value="{{ nas_pagination.search }}">{% endif %}
+                        <label for="nas-per-page">Show</label>
+                        <select id="nas-per-page" name="nas_per_page" class="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800">
+                            {% for size in [5, 10, 50, 100] %}<option value="{{ size }}" {% if nas_pagination.per_page == size %}selected{% endif %}>{{ size }}</option>{% endfor %}
+                        </select>
+                        <span>per page</span>
+                        <button type="submit" class="text-primary-600 hover:underline">Apply</button>
+                    </form>
+                    <nav aria-label="NAS device pages" class="flex items-center gap-3">
+                        <span>Page {{ nas_pagination.page }} of {{ nas_pagination.total_pages }}</span>
+                        {% if nas_pagination.page > 1 %}<a class="text-primary-600 hover:underline" href="?tab=information&amp;nas_page={{ nas_pagination.page - 1 }}&amp;nas_per_page={{ nas_pagination.per_page }}{% if nas_pagination.search %}&amp;nas_search={{ nas_pagination.search|urlencode }}{% endif %}" hx-get="{{ nas_fragment_url }}?nas_page={{ nas_pagination.page - 1 }}&amp;nas_per_page={{ nas_pagination.per_page }}{% if nas_pagination.search %}&amp;nas_search={{ nas_pagination.search|urlencode }}{% endif %}" hx-target="#pop-site-nas-results" hx-swap="outerHTML">Previous</a>{% endif %}
+                        {% if nas_pagination.page < nas_pagination.total_pages %}<a class="text-primary-600 hover:underline" href="?tab=information&amp;nas_page={{ nas_pagination.page + 1 }}&amp;nas_per_page={{ nas_pagination.per_page }}{% if nas_pagination.search %}&amp;nas_search={{ nas_pagination.search|urlencode }}{% endif %}" hx-get="{{ nas_fragment_url }}?nas_page={{ nas_pagination.page + 1 }}&amp;nas_per_page={{ nas_pagination.per_page }}{% if nas_pagination.search %}&amp;nas_search={{ nas_pagination.search|urlencode }}{% endif %}" hx-target="#pop-site-nas-results" hx-swap="outerHTML">Next</a>{% endif %}
+                    </nav>
+                </div>
+</div>

@@ -1,12 +1,12 @@
 {% extends "layouts/admin.html" %}
-{% block title %}Customer Regions - Settings{% endblock %}
+{% block title %}Region Configuration - Settings{% endblock %}
 {% block content %}
 {% set values = form_values|default({}) %}
 <div class="space-y-6">
   <div class="border-b border-slate-200 pb-4 dark:border-slate-700">
-    <nav class="mb-2 text-sm text-slate-500"><a href="/admin/system/settings-hub">Settings Hub</a> / Customer Regions</nav>
-    <h1 class="font-display text-2xl font-bold text-slate-900 dark:text-white">Customer regions</h1>
-    <p class="mt-1 text-sm text-slate-500">Link NAS devices to regions. Customers appear in every region served by their subscriptions.</p>
+    <nav class="mb-2 text-sm text-slate-500"><a href="/admin/system/settings-hub">Settings Hub</a> / Region Configuration</nav>
+    <h1 class="font-display text-2xl font-bold text-slate-900 dark:text-white">Region Configuration</h1>
+    <p class="mt-1 text-sm text-slate-500">Link NAS devices to regions used by customer lists and POP/BTS reports. Customers appear in every region served by their subscriptions.</p>
   </div>
   {% if error %}<div class="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{{ error }}</div>{% endif %}
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -33,7 +33,7 @@
         <div><label for="region-name" class="mb-1 block text-xs font-semibold">Name</label><input id="region-name" name="name" required value="{{ values.get('name', editing_region.name if editing_region else '') }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 dark:bg-slate-900"></div>
         <div><label for="region-color" class="mb-1 block text-xs font-semibold">Region color</label><input id="region-color" name="color" type="color" value="{{ values.get('color', editing_region.color if editing_region else '#0ea5e9') }}" class="h-10 w-full rounded-lg border border-slate-300 p-1"></div>
         <div><label for="region-nas-search" class="mb-1 block text-xs font-semibold">NAS devices</label>
-          <div id="region-nas-picker" class="relative" data-typeahead-url="/api/v1/search/nas-devices" data-typeahead-min="2" data-typeahead-limit="20" data-typeahead-validate-selection="true">
+          <div id="region-nas-picker" class="relative" data-typeahead-url="/api/v1/search/nas-devices?include_inactive=true" data-typeahead-min="2" data-typeahead-limit="20" data-typeahead-validate-selection="true">
             <input id="region-nas-search" type="search" data-typeahead-input placeholder="Search NAS name or address" autocomplete="off" class="w-full rounded-lg border border-slate-300 px-3 py-2 dark:bg-slate-900">
             <input type="hidden" data-typeahead-hidden><div data-typeahead-results></div>
           </div>

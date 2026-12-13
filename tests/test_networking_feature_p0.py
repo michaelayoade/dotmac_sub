@@ -326,6 +326,7 @@ def test_build_nas_payload_normalizes_literal_none_optional_fields(db_session):
             "snmp_community": "None",
             "backup_schedule": "None",
             "notes": "None",
+            "pop_site_id": str(uuid4()),
         },
         existing_tags=None,
         for_update=True,
@@ -343,6 +344,7 @@ def test_build_nas_payload_normalizes_literal_none_optional_fields(db_session):
     assert "api_token" not in payload.model_fields_set
     assert "snmp_community" not in payload.model_fields_set
     assert payload.backup_schedule is None
+    assert "pop_site_id" not in payload.model_fields_set
     assert payload.notes is None
 
 

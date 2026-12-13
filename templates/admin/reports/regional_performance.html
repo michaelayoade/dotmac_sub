@@ -222,7 +222,7 @@
         </table>
     </div>
     <div class="border-t border-slate-200 px-5 py-4 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-        Connection-type counts use each customer’s explicit configured classification; customers without one remain Unspecified for manual backfill. Active service counts customers with at least one active subscription. Account status counts are based on the current customer status. Revenue is grouped by the customer’s current region assignment; customers without a winning region appear as Unassigned.
+        Connection-type counts use each customer’s explicit configured classification; customers without one remain Unspecified for manual backfill. Active Services counts active subscriptions under each subscription NAS region; a service without a region appears in Unassigned, even when its customer has another mapped service. A service linked to several regions appears in each row, while the top card counts each service once. Account status counts are based on the current customer status. Customer-wide revenue is grouped by current region membership; customers with no matching region appear as Unassigned.
     </div>
     {% endcall %}
     {% endif %}

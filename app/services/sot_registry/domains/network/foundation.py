@@ -118,9 +118,9 @@ SERVICES: tuple[SOTService, ...] = (
                 state=AuthorityMigrationState.NATIVE,
                 new_owner="network.pop_site_nas_links",
                 old_owner=None,
-                verification="Focused link, pagination and customer-service tests.",
-                cutover_gate="POP site UI uses the typed link command.",
-                fallback_retirement="No parallel POP-site NAS writer is added.",
+                verification="Focused link, pagination, customer-service, and NAS update rejection tests.",
+                cutover_gate="POP site UI uses the typed link command for existing NAS links.",
+                fallback_retirement="NAS update schema, service, API, and form reject site reassignment; initial site selection on NAS creation remains inventory setup.",
             ),
             steward="network operations",
             design_refs=(
