@@ -55,6 +55,14 @@ from tests.test_team_inbox_ai_intake_flow import (
     _team,
 )
 
+_OWNER_BOUNDARY_SUFFIXES = (
+    ".active_caller_transaction",
+    ".nested_owner_command",
+    ".nested_transaction_completion",
+    ".invalid_command_context",
+    ".command_contract_violation",
+)
+
 
 @pytest.fixture(autouse=True)
 def _operator_tenant(db_session):
@@ -160,6 +168,13 @@ def _save_form(db_session, monkeypatch, scope: _Scope, **fields) -> str:
             "intent_allowed_tools": [""],
             "intent_required_fields": [""],
             "intent_handoff": ["false"],
+            # Required, prefilled textareas: the browser always submits them.
+            "generic_clarification_question": (
+                ai_conversation_intake.DEFAULT_CLARIFICATION_QUESTIONS[0]
+            ),
+            "customer_type_clarification_question": (
+                ai_conversation_intake.DEFAULT_CLARIFICATION_QUESTIONS[1]
+            ),
         }
     )
     values.update(fields)
@@ -198,35 +213,41 @@ def test_h1_legacy_config_api_cannot_detach_live_canonical_policy(db_session):
     policy = db_session.get(AiIntakePolicy, activated.policy_id)
     config_id = policy.legacy_config_id
     assert config_id is not None
+    # Build the command BEFORE releasing the read transaction: reading an
+    # expired ORM attribute afterwards would reopen a transaction and make the
+    # owner command refuse for an unrelated reason.
+    command = ai_intake.UpsertAiIntakeConfigCommand(
+        context=CommandContext.system(
+            actor="user:audit",
+            scope=ai_intake.CONFIG_SCOPE,
+            reason="legacy API write to a canonically owned scope",
+        ),
+        policy=AiIntakeConfigUpsert(
+            scope_key=policy.scope_key,
+            channel_type=InboxChannelType.whatsapp.value,
+            is_enabled=True,
+            fallback_team_id=scope.fallback_id,
+            instructions="Written through the legacy JSON API.",
+            department_mappings=(
+                AiIntakeDepartmentMapping(
+                    intent=AiIntakeIntent.technical_support,
+                    department="Technical",
+                    service_team_id=scope.technical_id,
+                ),
+            ),
+        ),
+    )
 
     db_session_adapter.release_read_transaction(db_session)
     try:
-        ai_intake.upsert_config(
-            db_session,
-            ai_intake.UpsertAiIntakeConfigCommand(
-                context=CommandContext.system(
-                    actor="user:audit",
-                    scope=ai_intake.CONFIG_SCOPE,
-                    reason="legacy API write to a canonically owned scope",
-                ),
-                policy=AiIntakeConfigUpsert(
-                    scope_key=policy.scope_key,
-                    channel_type=InboxChannelType.whatsapp.value,
-                    is_enabled=True,
-                    fallback_team_id=scope.fallback_id,
-                    instructions="Written through the legacy JSON API.",
-                    department_mappings=(
-                        AiIntakeDepartmentMapping(
-                            intent=AiIntakeIntent.technical_support,
-                            department="Technical",
-                            service_team_id=scope.technical_id,
-                        ),
-                    ),
-                ),
-            ),
-        )
-    except (DomainError, ValueError):
-        return  # Refusing the parallel writer is a correct fix.
+        ai_intake.upsert_config(db_session, command)
+    except (DomainError, ValueError) as exc:
+        # Only a deliberate refusal counts as a fix. A transaction-boundary
+        # error means the test itself is misbuilt, so surface it.
+        code = str(getattr(exc, "code", ""))
+        if code.endswith(_OWNER_BOUNDARY_SUFFIXES):
+            raise
+        return
 
     db_session.commit()
     resolved_policy, resolved_version = (
