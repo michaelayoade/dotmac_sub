@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# HTMX partial: Service-port management tab for ONT detail page #}
 
 {% if error %}
@@ -9,7 +10,8 @@
 {# Service Ports Table #}
 {% if service_ports %}
 <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
+    {{ table_column_picker("sub-admin-network-onts-service-ports-tab-1") }}
+    <table class="min-w-full text-sm" data-dmui-table="sub-admin-network-onts-service-ports-tab-1">
         <thead class="bg-slate-50 dark:bg-slate-800">
             <tr>
                 <th class="px-3 py-2 text-left text-xs font-medium uppercase text-slate-500 dark:text-slate-400">Idx</th>

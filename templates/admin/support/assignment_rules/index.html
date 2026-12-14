@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, action_button, icon_plus, status_badge %}
 
 {% block title %}Ticket Assignment Rules{% endblock %}
@@ -20,7 +21,8 @@
     </div>
 
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-support-assignment-rules-index-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-support-assignment-rules-index-1">
             <thead class="bg-slate-50 dark:bg-slate-800/60">
                 <tr>
                     <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rule</th>

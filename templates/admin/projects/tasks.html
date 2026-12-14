@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import action_button, icon_plus, icon_filter %}
 {% from "admin/projects/_components.html" import task_status_badge, project_priority_badge, staff_name, filter_condition_rows %}
 {% block title %}Project Tasks{% endblock %}
@@ -72,7 +73,8 @@
 
     <div class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="overflow-x-auto rounded-lg border border-slate-200/70 dark:border-slate-700/70">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-projects-tasks-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-projects-tasks-1">
                 <thead class="bg-slate-50 dark:bg-slate-900">
                     <tr>
                         <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Task</th>

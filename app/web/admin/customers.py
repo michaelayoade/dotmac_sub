@@ -41,6 +41,7 @@ from app.services import (
     subscriber_party_binding_repair,
     web_prepaid_activation_funding,
 )
+from app.services import customer_billing_tables as customer_billing_tables_service
 from app.services import customer_connection_types as customer_connection_types_service
 from app.services import customer_network_path as customer_network_path_service
 from app.services import customer_regions as customer_regions_service
@@ -1589,6 +1590,58 @@ def customer_billing_ledger(
             "customer": customer,
             "customer_ledger": ledger,
         },
+    )
+
+
+@router.get(
+    "/person/{customer_id}/billing/{kind}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("customer:read"))],
+)
+def customer_billing_table(
+    request: Request,
+    customer_id: UUID,
+    kind: Literal["invoices", "payments"],
+    page: int = Query(1, ge=1, le=1000),
+    per_page: int = Query(10, ge=1, le=50),
+    search: str = Query("", max_length=80),
+    status: str = Query(""),
+    sort: str | None = Query(None),
+    direction: str | None = Query(None, alias="dir"),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Load one bounded billing table page when its customer tab opens."""
+    auth = getattr(request.state, "auth", None) or {}
+    permission = (
+        "billing:invoice:read" if kind == "invoices" else "billing:payment:read"
+    )
+    if not has_permission(auth, db, permission):
+        raise HTTPException(status_code=403, detail="Permission denied")
+    customer = _get_subscriber(db, str(customer_id))
+    if customer.user_type != UserType.customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    try:
+        table_query = (
+            customer_billing_tables_service.build_customer_billing_table_query(
+                account_id=customer.id,
+                kind=kind,
+                page=page,
+                per_page=per_page,
+                search=search,
+                status=status,
+                sort=sort,
+                direction=direction,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result = customer_billing_tables_service.list_customer_billing_table(
+        db,
+        query=table_query,
+    )
+    return templates.TemplateResponse(
+        "admin/customers/_billing_table.html",
+        {"request": request, "customer": customer, "billing_table": result},
     )
 
 

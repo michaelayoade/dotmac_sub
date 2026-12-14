@@ -1,4 +1,5 @@
 {% extends "layouts/customer.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 
 {% block title %}Service Orders - Customer Portal{% endblock %}
@@ -30,7 +31,8 @@
     {% if service_orders %}
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-700 dark:bg-stone-800">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-stone-200 dark:divide-stone-700">
+            {{ table_column_picker("sub-customer-service-orders-index-1") }}
+            <table class="min-w-full divide-y divide-stone-200 dark:divide-stone-700" data-dmui-table="sub-customer-service-orders-index-1">
                 <thead class="bg-stone-50 dark:bg-stone-700/50">
                     <tr>
                         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">Order</th>

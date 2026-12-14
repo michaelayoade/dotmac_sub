@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}As-built evidence review{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"
@@ -45,7 +46,8 @@
       <header class="border-b border-slate-200 px-5 py-4 dark:border-slate-800"><h2 class="font-bold">Installed items</h2></header>
       {% if as_built.line_items %}
       <div class="overflow-x-auto">
-        <table class="w-full text-sm">
+        {{ table_column_picker("sub-admin-vendors-as-built-review-detail-1") }}
+        <table class="w-full text-sm" data-dmui-table="sub-admin-vendors-as-built-review-detail-1">
           <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-800"><tr><th class="px-5 py-3">Description</th><th class="px-5 py-3 text-right">Quantity</th><th class="px-5 py-3 text-right">Unit price</th><th class="px-5 py-3 text-right">Amount</th></tr></thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             {% for line in as_built.line_items %}

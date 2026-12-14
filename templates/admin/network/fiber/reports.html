@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Fiber Network Reports - Admin{% endblock %}
 
 {% block head %}
@@ -252,7 +252,8 @@
                 <h2 class="font-semibold text-slate-900 dark:text-white">Asset Inventory</h2>
             </div>
             <div class="p-6">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-fiber-reports-1") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-fiber-reports-1">
                     <thead>
                         <tr class="border-b border-slate-200 dark:border-slate-700">
                             <th class="pb-3 text-left text-xs font-medium uppercase text-slate-500 dark:text-slate-400">Asset Type</th>

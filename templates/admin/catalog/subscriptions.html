@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 
 {% block title %}Active Services - Catalog - Admin{% endblock %}
@@ -81,7 +82,8 @@
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-catalog-subscriptions-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-catalog-subscriptions-1">
                 <thead class="bg-slate-50 dark:bg-slate-800/50">
                     <tr>
                         <th class="w-12 px-4 py-3">
@@ -244,7 +246,8 @@
                     </dl>
 
                     <div class="max-h-72 overflow-auto border border-slate-200 dark:border-slate-700">
-                        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                        {{ table_column_picker("sub-admin-catalog-subscriptions-2") }}
+                        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-catalog-subscriptions-2">
                             <thead class="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-3 py-2">Subscription</th><th class="px-3 py-2">Current</th><th class="px-3 py-2">Proposed</th><th class="px-3 py-2">Effective</th><th class="px-3 py-2">Eligibility</th></tr></thead>
                             <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                                 <template x-for="item in preview.items" :key="item.subscription_id">
@@ -275,7 +278,8 @@
                         <div><p class="text-xl font-semibold text-red-700 dark:text-red-300" x-text="result.counts.failed"></p><p class="text-xs text-slate-500">Failed</p></div>
                     </div>
                     <div class="max-h-72 overflow-auto border border-slate-200 dark:border-slate-700">
-                        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                        {{ table_column_picker("sub-admin-catalog-subscriptions-3") }}
+                        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-catalog-subscriptions-3">
                             <thead class="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-3 py-2">Subscription</th><th class="px-3 py-2">Outcome</th><th class="px-3 py-2">Detail</th></tr></thead>
                             <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                                 <template x-for="item in result.items" :key="item.subscription_id">

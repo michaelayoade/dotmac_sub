@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 <section id="detected-outages-detail" aria-label="Domain diagnosis" hx-sync="#detected-outages-detail:drop">
     {% if detail %}
 
@@ -21,7 +22,8 @@
         {% endif %}
 
         <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            {{ table_column_picker("sub-admin-network-detected-outages-detail-1") }}
+            <table class="w-full text-left text-sm" data-dmui-table="sub-admin-network-detected-outages-detail-1">
                 <thead class="text-xs uppercase tracking-wide text-slate-400">
                     <tr><th class="pb-2">Customer</th><th class="pb-2">Verdict</th><th class="pb-2">Medium</th><th class="pb-2">Signal</th><th class="pb-2">Action</th></tr>
                 </thead>

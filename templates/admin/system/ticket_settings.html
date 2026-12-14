@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Ticket Settings - Admin{% endblock %}
 
 {% block content %}
@@ -125,7 +125,8 @@
                 </div>
             </div>
             <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                <table class="w-full text-left text-sm">
+                {{ table_column_picker("sub-admin-system-ticket-settings-1") }}
+                <table class="w-full text-left text-sm" data-dmui-table="sub-admin-system-ticket-settings-1">
                     <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-700 dark:text-slate-300">
                         <tr>
                             <th scope="col" class="px-3 py-2">Ticket type</th>
@@ -310,7 +311,8 @@
         </div>
 
         <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-sm">
+            {{ table_column_picker("sub-admin-system-ticket-settings-2") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-sm" data-dmui-table="sub-admin-system-ticket-settings-2">
                 <thead class="bg-slate-50 dark:bg-slate-700 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                     <tr>
                         <th class="px-3 py-2">Rule</th>

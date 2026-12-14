@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, stats_card, icon_network %}
 
 {% block title %}Active Sessions - Admin{% endblock %}
@@ -54,7 +55,8 @@
     <!-- Sessions Table -->
     <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
         <div class="overflow-x-auto">
-            <table class="w-full text-left">
+            {{ table_column_picker("sub-admin-network-sessions-1") }}
+            <table class="w-full text-left" data-dmui-table="sub-admin-network-sessions-1">
                 <thead>
                     <tr class="border-b border-slate-200 dark:border-slate-700">
                         <th class="px-4 py-3 text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Username</th>

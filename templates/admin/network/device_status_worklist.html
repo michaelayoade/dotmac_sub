@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import pagination as table_pagination, status_presentation_badge %}
 
 {% block title %}Device Status Worklist - Admin{% endblock %}
@@ -50,7 +51,8 @@
       </div>
     </div>
     <div class="overflow-x-auto">
-      <table class="w-full text-sm">
+      {{ table_column_picker("sub-admin-network-device-status-worklist-1") }}
+      <table class="w-full text-sm" data-dmui-table="sub-admin-network-device-status-worklist-1">
         <thead>
           <tr class="text-left text-xs uppercase text-slate-400">
             <th class="px-5 py-2">Device</th><th class="px-5 py-2">Mgmt IP</th>

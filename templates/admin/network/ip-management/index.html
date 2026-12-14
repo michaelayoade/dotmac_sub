@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_badge %}
 
 {% block title %}IP Management - Admin{% endblock %}
@@ -192,7 +193,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-ip-management-index-1") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-ip-management-index-1">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -302,7 +304,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-ip-management-index-2") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-ip-management-index-2">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -434,7 +437,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-ip-management-index-3") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-ip-management-index-3">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -515,7 +519,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-ip-management-index-4") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-ip-management-index-4">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -582,7 +587,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-ip-management-index-5") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-ip-management-index-5">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">

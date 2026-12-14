@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Notification Channels - Admin{% endblock %}
 
 {% macro channel_boxes(field, channels, selected) %}
@@ -78,7 +78,8 @@
                 <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">{{ channel_policy_events|length }} events. Leave a row empty to inherit from its category or the global default.</p>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-notifications-channels-1") }}
+                <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-notifications-channels-1">
                     <thead class="bg-slate-50 dark:bg-slate-900/40">
                         <tr>
                             <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Event</th>

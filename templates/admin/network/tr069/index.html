@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, status_badge, stats_card, action_button, filter_bar, filter_select, search_input %}
 
 {% block title %}TR-069 (ACS) - Admin{% endblock %}
@@ -235,7 +236,8 @@
             </div>
             {# Desktop Table View #}
             <div class="hidden lg:block overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-tr069-index-1") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-tr069-index-1">
                     <thead>
                         <tr class="border-b border-slate-100 bg-slate-50/50 dark:border-slate-700/50 dark:bg-slate-800/50">
                             <th class="w-10 px-4 py-3">
@@ -399,7 +401,8 @@
             </div>
             {# Desktop Table View #}
             <div class="hidden lg:block overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-tr069-index-2") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-tr069-index-2">
                     <thead>
                         <tr class="border-b border-slate-100 bg-slate-50/50 dark:border-slate-700/50 dark:bg-slate-800/50">
                             <th class="w-10 px-4 py-3">

@@ -15,7 +15,7 @@
 </div>
 
 <h4 class="text-sm font-semibold text-slate-900 dark:text-white mb-3">Server Profiles</h4>
-{% call data_table() %}
+{% call data_table(table_id="sub-admin-network-olts-tr069-profiles-macro-1") %}
     {{ table_head(["ID", "Name", "ACS URL", "Username", "Inform Interval", "Bindings"]) }}
     <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
         {% for p in tr069_profiles %}
@@ -74,7 +74,7 @@
             Rebind Selected (<span x-text="selectedOnts.length">0</span>)
         </button>
     </div>
-    {% call data_table() %}
+    {% call data_table(table_id="sub-admin-network-olts-tr069-profiles-macro-2") %}
         <thead>
             <tr class="bg-slate-50 dark:bg-slate-800/50">
                 <th class="px-3 py-2 text-left">

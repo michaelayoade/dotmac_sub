@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
 {% block title %}Usage by Plan - Admin{% endblock %}
 {% block content %}
@@ -26,7 +27,8 @@
         </div>
     </div>
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-usage-by-plan-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-usage-by-plan-1">
             <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Plan</th><th class="px-4 py-3">Price</th><th class="px-4 py-3">Subscribers</th></tr></thead>
             <tbody id="usage-plan-table-body" class="divide-y divide-slate-200 dark:divide-slate-700">
                 {% for p in plans %}

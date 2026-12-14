@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, report_chart_card, stats_card, empty_state, animation_styles, icon_chart_bar %}
 
 {% block title %}Revenue by Category - Admin{% endblock %}
@@ -41,7 +42,8 @@
         {% call card("Revenue Categories", color="teal") %}
         {% if categories %}
         <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-revenue-categories-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-revenue-categories-1">
             <thead>
                 <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500">
                     <th class="px-2 py-3">Category</th>

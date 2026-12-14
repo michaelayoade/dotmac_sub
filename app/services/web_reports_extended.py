@@ -15,12 +15,106 @@ from enum import StrEnum
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.billing import Invoice
+from app.schemas.status_presentation import StatusPresentation
 from app.services.billing import reporting as billing_reporting
 from app.services.common import parse_date_filter as _parse_date
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.status_presentation import invoice_status_presentation
 from app.services.ui_contracts import ChartProjection, ChartSeries, StateValue
 
 logger = logging.getLogger(__name__)
+
+INVOICE_REPORT_LIST = ListDefinition(
+    key="invoice-report",
+    fields=(
+        ListFieldDefinition(
+            "invoice_number", "Invoice number", searchable=True, sortable=True
+        ),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("issued_at", "Issued", sortable=True),
+        ListFieldDefinition("total", "Total", sortable=True),
+        ListFieldDefinition("date_from", "From", filterable=True),
+        ListFieldDefinition("date_to", "To", filterable=True),
+    ),
+    default_sort="issued_at",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceReportPage:
+    invoices: tuple[Invoice, ...]
+    invoice_status_presentations: dict[str, StatusPresentation]
+    list_query: ListQuery
+    page_meta: PageMeta
+
+    def to_context(self) -> dict[str, object]:
+        return {
+            "invoices": self.invoices,
+            "invoice_status_presentations": self.invoice_status_presentations,
+            "list_query": self.list_query,
+            "page_meta": self.page_meta,
+            "date_from": self.list_query.filter_value("date_from") or "",
+            "date_to": self.list_query.filter_value("date_to") or "",
+            "status_filter": self.list_query.filter_value("status") or "",
+        }
+
+
+def get_invoice_report_page(db: Session, *, list_query: ListQuery) -> InvoiceReportPage:
+    """Count and fetch one stable invoice page after all filters and search."""
+    if list_query.definition != INVOICE_REPORT_LIST:
+        raise ValueError("Invoice report list definition is required")
+    conditions = []
+    if issued_from := _parse_date(list_query.filter_value("date_from")):
+        conditions.append(Invoice.issued_at >= issued_from)
+    if issued_to := _parse_date(list_query.filter_value("date_to")):
+        conditions.append(Invoice.issued_at < issued_to + timedelta(days=1))
+    if status := list_query.filter_value("status"):
+        conditions.append(Invoice.status == status)
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        conditions.append(Invoice.invoice_number.ilike(f"%{escaped}%", escape="\\"))
+
+    total = db.scalar(select(func.count()).select_from(Invoice).where(*conditions)) or 0
+    page_meta = PageMeta.from_query(list_query, total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_columns = {
+        "invoice_number": Invoice.invoice_number,
+        "status": Invoice.status,
+        "issued_at": Invoice.issued_at,
+        "total": Invoice.total,
+    }
+    sort_column = sort_columns[effective_query.sort_by]
+    direction = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    invoices = tuple(
+        db.scalars(
+            select(Invoice)
+            .where(*conditions)
+            .order_by(direction.nulls_last(), Invoice.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
+    )
+    return InvoiceReportPage(
+        invoices=invoices,
+        invoice_status_presentations={
+            str(invoice.id): invoice_status_presentation(invoice.status)
+            for invoice in invoices
+        },
+        list_query=effective_query,
+        page_meta=page_meta,
+    )
 
 
 class ExtendedReportExportKind(StrEnum):
@@ -879,8 +973,8 @@ def build_extended_report_export(
             (
                 _value(r, "invoice_number") or str(_value(r, "id"))[:8],
                 getattr(_value(r, "status"), "value", _value(r, "status")),
-                _value(r, "tax_amount", 0),
-                _value(r, "total_amount", 0),
+                _value(r, "tax_total", 0),
+                _value(r, "total", 0),
                 _value(r, "issued_at"),
             )
             for r in data["invoices"]

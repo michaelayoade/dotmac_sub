@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, status_presentation_badge %}
 
 {% block title %}Provisioning - Admin{% endblock %}
@@ -33,7 +34,8 @@
             <h2 class="font-display text-sm font-semibold text-slate-900 dark:text-white">{{ facet_label }} <span class="ml-1 font-normal text-slate-400 dark:text-slate-500">· {{ row_count }}</span></h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-800">
+            {{ table_column_picker("sub-admin-network-provisioning-index-1") }}
+            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-800" data-dmui-table="sub-admin-network-provisioning-index-1">
                 <thead>
                     <tr class="bg-slate-50 dark:bg-slate-800/40">
                         {% for col in columns %}

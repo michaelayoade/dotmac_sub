@@ -1,5 +1,5 @@
 {% extends "layouts/customer.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Speed Test - Customer Portal{% endblock %}
 
 {% block content %}
@@ -61,7 +61,8 @@
     <div class="rounded-3xl border border-stone-200 bg-white p-6 shadow-premium dark:border-stone-700 dark:bg-stone-800">
         <h2 class="text-lg font-semibold text-stone-900 dark:text-white">Recent Speed Test History</h2>
         <div class="mt-4 overflow-x-auto">
-            <table class="min-w-full divide-y divide-stone-200 dark:divide-stone-700">
+            {{ table_column_picker("sub-customer-services-speedtest-1") }}
+            <table class="min-w-full divide-y divide-stone-200 dark:divide-stone-700" data-dmui-table="sub-customer-services-speedtest-1">
                 <thead>
                     <tr>
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">Date</th>

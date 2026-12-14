@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header %}
 
 {% block title %}NCC Regulatory Pack - Reports{% endblock %}
@@ -30,7 +31,8 @@
   </div>
 
   <div class="overflow-x-auto rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
-    <table class="min-w-full text-left text-sm">
+    {{ table_column_picker("sub-admin-reports-ncc-pack-1") }}
+    <table class="min-w-full text-left text-sm" data-dmui-table="sub-admin-reports-ncc-pack-1">
       <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-700">
         <tr><th class="px-4 py-2">Return</th><th class="px-4 py-2">Status</th><th class="px-4 py-2">Detail</th></tr>
       </thead>

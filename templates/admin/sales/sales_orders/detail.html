@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_badge %}
 {% block title %}Sales Order Details - Admin{% endblock %}
 
@@ -138,7 +139,8 @@
             <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Line Items</h2>
             <span class="rounded-full bg-cyan-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400">{{ lines | length }}</span>
         </div>
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-sales-sales-orders-detail-1") }}
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-sales-sales-orders-detail-1">
             <thead class="bg-slate-50 dark:bg-slate-900">
                 <tr>
                     <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Description</th>

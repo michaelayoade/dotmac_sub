@@ -1,6 +1,8 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% if rows %}
 <div class="overflow-x-auto">
-    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+    {{ table_column_picker("sub-admin-reports-sales-kpi-table-1") }}
+    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-sales-kpi-table-1">
         <thead class="bg-slate-50 dark:bg-slate-900/40">
             <tr>
                 {% for column in columns %}

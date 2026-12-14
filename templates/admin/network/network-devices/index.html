@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, stats_card, action_button, status_presentation_badge, row_action, empty_state, icon_plus, icon_view, icon_edit, icon_server, icon_check_circle, icon_warning, icon_users, icon_cpu, icon_network, animation_styles %}
 
 {% block title %}Network Devices - Admin{% endblock %}
@@ -143,7 +144,8 @@
         {# Core Devices Table #}
         <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
             <div class="w-full">
-                <table class="w-full table-fixed">
+                {{ table_column_picker("sub-admin-network-network-devices-index-1") }}
+                <table class="w-full table-fixed" data-dmui-table="sub-admin-network-network-devices-index-1">
                     <colgroup>
                         <col class="w-[26%]">
                         <col class="w-[8%]">
@@ -303,7 +305,8 @@
         {# OLTs Table #}
         <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-network-devices-index-2") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-network-devices-index-2">
                     <thead>
                         <tr class="border-b border-slate-100 dark:border-slate-700/50">
                             <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">OLT</th>
@@ -420,7 +423,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-network-devices-index-3") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-network-devices-index-3">
                     <thead>
                         <tr class="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-slate-100/50 dark:border-slate-700/50 dark:from-slate-800/80 dark:to-slate-800/50">
                             <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Serial Number</th>
@@ -507,7 +511,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-network-devices-index-4") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-network-devices-index-4">
                     <thead>
                         <tr class="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-slate-100/50 dark:border-slate-700/50 dark:from-slate-800/80 dark:to-slate-800/50">
                             <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Device</th>

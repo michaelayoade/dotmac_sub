@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Import Payments - Admin{% endblock %}
 
 {% block content %}
@@ -129,7 +129,8 @@
                     </div>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-billing-payment-import-1") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-import-1">
                         <thead class="bg-slate-50 dark:bg-slate-800/50">
                             <tr>
                                 <th class="w-12 px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500">#</th>
@@ -241,7 +242,8 @@
                     </div>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-billing-payment-import-2") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-import-2">
                         <thead class="bg-slate-50 dark:bg-slate-800/50">
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500">Date</th>

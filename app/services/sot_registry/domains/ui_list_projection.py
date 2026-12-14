@@ -3314,6 +3314,71 @@ DOMAIN = DomainSOT(
             ),
         ),
         SOTService(
+            name="ui.customer_billing_tables",
+            module="app.services.customer_billing_tables",
+            owns=("customer detail invoice and payment table presentation",),
+            depends_on=(
+                "auth.permission_gate",
+                "financial.invoices",
+                "financial.payments",
+                "ui.list_contracts",
+            ),
+            notes=(
+                "One typed account-scoped query filters and counts before loading "
+                "a bounded invoice or payment page. The detail page fetches a "
+                "table only when its tab opens; the picker changes presentation "
+                "without loading additional rows."
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="customer detail invoice and payment table presentation",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "canonical customer invoices",
+                            "canonical customer payments",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="canonical customer invoices",
+                        owner="financial.invoices",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="active account-scoped Invoice rows and status",
+                    ),
+                    AuthorityInput(
+                        name="canonical customer payments",
+                        owner="financial.payments",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="active account-scoped Payment rows and status",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="The authenticated customer billing GET owns one read-only session.",
+                    locking="No row locks; count and page query read committed state.",
+                    idempotency="The same query and committed rows return the same page.",
+                    retries="A failed read can be retried without side effects.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(),
+                    mapping_owner="admin customer billing table adapter",
+                    fail_closed_on=("missing customer or billing read permission",),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="ui.customer_billing_tables",
+                ),
+                steward="customer billing operations UI",
+                design_refs=(
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                    "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
+                ),
+                test_refs=("tests/test_customer_billing_tables.py",),
+            ),
+        ),
+        SOTService(
             name="ui.nas_list_projection",
             module="app.services.nas.web_builders",
             owns=(

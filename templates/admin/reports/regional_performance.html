@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, empty_state, animation_styles, icon_chart_bar %}
 
 {% block title %}Regional Performance - Admin{% endblock %}
@@ -151,7 +152,8 @@
     {% if report_view == 'pop-sites' %}
     {% call card("Regional detail", color="teal", padding=False) %}
     <div class="overflow-x-auto">
-        <table class="min-w-[900px] w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-regional-performance-1") }}
+        <table class="min-w-[900px] w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-regional-performance-1">
             <thead class="bg-slate-50 dark:bg-slate-900/50"><tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <th class="px-5 py-3">Region</th><th class="px-4 py-3 text-right">BTS/POP</th><th class="px-4 py-3 text-right">NAS</th><th class="px-4 py-3 text-right">Active customers</th><th class="px-4 py-3 text-right">Suspended customers</th><th class="px-4 py-3 text-right">Collected</th><th class="px-4 py-3 text-right">Billed</th><th class="px-5 py-3 text-right">Outstanding</th>
             </tr></thead>
@@ -169,7 +171,8 @@
     {% else %}
     {% call card("Regional detail", color="teal", padding=False) %}
     <div class="overflow-x-auto">
-        <table class="min-w-[1320px] w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-regional-performance-2") }}
+        <table class="min-w-[1320px] w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-regional-performance-2">
             <thead class="bg-slate-50 dark:bg-slate-900/50">
                 <tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <th class="sticky left-0 z-10 bg-slate-50 px-5 py-3 dark:bg-slate-900/50">Region</th>

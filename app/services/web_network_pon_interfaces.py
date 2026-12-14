@@ -7,7 +7,7 @@ from collections import defaultdict
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.network import OLTDevice, OntAssignment, PonPort
@@ -50,8 +50,22 @@ def _normalize_pon_key(value: str | None) -> str:
 def _resolve_monitoring_devices(
     db: Session, olts: list[OLTDevice]
 ) -> dict[str, NetworkDevice]:
+    ips = {str(olt.mgmt_ip).strip() for olt in olts if olt.mgmt_ip}
+    hostnames = {str(olt.hostname).strip().lower() for olt in olts if olt.hostname}
+    names = {str(olt.name).strip().lower() for olt in olts if olt.name}
+    if not (ips or hostnames or names):
+        return {}
     devices = list(
-        db.scalars(select(NetworkDevice).where(NetworkDevice.is_active.is_(True))).all()
+        db.scalars(
+            select(NetworkDevice).where(
+                NetworkDevice.is_active.is_(True),
+                or_(
+                    NetworkDevice.mgmt_ip.in_(ips),
+                    func.lower(NetworkDevice.hostname).in_(hostnames),
+                    func.lower(NetworkDevice.name).in_(names),
+                ),
+            )
+        ).all()
     )
     by_ip = {
         str(device.mgmt_ip).strip(): device
@@ -96,7 +110,19 @@ def _load_monitoring_interfaces(
     interfaces = list(
         db.scalars(
             select(DeviceInterface)
-            .where(DeviceInterface.device_id.in_(device_ids))
+            .where(
+                DeviceInterface.device_id.in_(device_ids),
+                or_(
+                    *(
+                        column.ilike(f"%{token}%")
+                        for column in (
+                            DeviceInterface.name,
+                            DeviceInterface.description,
+                        )
+                        for token in _PON_TOKENS
+                    )
+                ),
+            )
             .order_by(DeviceInterface.name.asc())
         ).all()
     )
@@ -235,12 +261,19 @@ def build_page_data(
     monitoring_devices = _resolve_monitoring_devices(db, olts)
     monitoring_interfaces = _load_monitoring_interfaces(db, monitoring_devices)
 
-    assignment_counts: dict[str, int] = defaultdict(int)
-    for assignment in db.scalars(
-        select(OntAssignment).where(OntAssignment.active.is_(True))
-    ).all():
-        if getattr(assignment, "pon_port_id", None):
-            assignment_counts[str(assignment.pon_port_id)] += 1
+    assignment_stmt = (
+        select(OntAssignment.pon_port_id, func.count(OntAssignment.id))
+        .join(PonPort, PonPort.id == OntAssignment.pon_port_id)
+        .where(OntAssignment.active.is_(True), PonPort.is_active.is_(True))
+        .group_by(OntAssignment.pon_port_id)
+    )
+    if filters["olt_id"]:
+        assignment_stmt = assignment_stmt.where(
+            PonPort.olt_id == coerce_uuid(filters["olt_id"])
+        )
+    assignment_counts = {
+        str(port_id): int(count) for port_id, count in db.execute(assignment_stmt)
+    }
 
     rows: list[dict[str, object]] = []
     matched_monitoring_keys: set[tuple[str, str]] = set()

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from types import SimpleNamespace
 from typing import cast
 from urllib.parse import urlparse
+from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.integration_platform import (
     IntegrationCapabilityBinding,
@@ -22,8 +26,72 @@ from app.services.integrations.runtime_execution import (
     build_execution_context,
     validate_connection,
 )
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 CONNECTOR_KEY = "webhook.http"
+
+WEBHOOK_ENDPOINTS_LIST = ListDefinition(
+    key="webhook-endpoints",
+    fields=(
+        ListFieldDefinition("name", "Endpoint", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("state", "State", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookEndpointView:
+    id: UUID
+    name: str
+    url: str
+    is_active: bool
+    state: str
+    secret: bool
+    signing_secret_ref_configured: bool
+    authorization_ref_configured: bool
+    delivery_timeout_seconds: int
+    max_retries: int
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookEndpointStats:
+    subscriptions: int = 0
+    pending: int = 0
+    failed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookTotals:
+    total: int
+    active: int
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookListPage:
+    endpoints: tuple[WebhookEndpointView, ...]
+    endpoint_stats: dict[str, WebhookEndpointStats]
+    stats: WebhookTotals
+    list_query: ListQuery
+    page_meta: PageMeta
+
+    def to_context(self) -> dict[str, object]:
+        return {
+            "endpoints": self.endpoints,
+            "endpoint_stats": self.endpoint_stats,
+            "stats": self.stats,
+            "list_query": self.list_query,
+            "page_meta": self.page_meta,
+        }
 
 
 def _optional_int(value: str | int | None, *, default: int) -> int:
@@ -267,66 +335,157 @@ def queue_webhook_test_delivery(
     )
 
 
-def _endpoint_view(endpoint: IntegrationInstallation) -> SimpleNamespace:
+def _endpoint_view(endpoint: IntegrationInstallation) -> WebhookEndpointView:
     revision = endpoint.current_config_revision
     config = dict(revision.config_json if revision is not None else {})
     refs = dict(revision.secret_refs if revision is not None else {})
-    return SimpleNamespace(
+    return WebhookEndpointView(
         id=endpoint.id,
         name=endpoint.name,
-        url=config.get("url", ""),
+        url=str(config.get("url") or ""),
         is_active=endpoint.state == IntegrationInstallationState.enabled.value,
         state=endpoint.state,
         secret=bool(refs.get("signing_secret")),
         signing_secret_ref_configured=bool(refs.get("signing_secret")),
         authorization_ref_configured=bool(refs.get("authorization")),
-        delivery_timeout_seconds=config.get("timeout_seconds", 30),
-        max_retries=config.get("max_attempts", 10),
+        delivery_timeout_seconds=_optional_int(
+            cast(int | str | None, config.get("timeout_seconds")), default=30
+        ),
+        max_retries=_optional_int(
+            cast(int | str | None, config.get("max_attempts")), default=10
+        ),
         created_at=endpoint.created_at,
         updated_at=endpoint.updated_at,
     )
 
 
-def build_webhooks_list_data(db: Session) -> dict[str, object]:
-    installations_list = (
-        db.query(IntegrationInstallation)
-        .filter(
-            IntegrationInstallation.connector_key == CONNECTOR_KEY,
-            IntegrationInstallation.state != IntegrationInstallationState.retired.value,
-        )
-        .order_by(IntegrationInstallation.name.asc())
-        .all()
+def build_webhooks_list_data(db: Session, *, list_query: ListQuery) -> WebhookListPage:
+    """Page HTTP webhook installations and batch their visible-row statistics."""
+    if list_query.definition != WEBHOOK_ENDPOINTS_LIST:
+        raise ValueError("Webhook endpoints list definition is required")
+    base_conditions = (
+        IntegrationInstallation.connector_key == CONNECTOR_KEY,
+        IntegrationInstallation.state != IntegrationInstallationState.retired.value,
     )
-    endpoints = [_endpoint_view(item) for item in installations_list]
-    endpoint_stats: dict[str, dict[str, int]] = {}
-    for endpoint in installations_list:
-        binding = _binding(endpoint)
-        subscriptions = db.query(IntegrationEventSubscription).filter(
-            IntegrationEventSubscription.capability_binding_id == binding.id,
-            IntegrationEventSubscription.state == "enabled",
+    conditions = list(base_conditions)
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
         )
-        deliveries = db.query(IntegrationDelivery).filter(
-            IntegrationDelivery.capability_binding_id == binding.id
+        conditions.append(
+            IntegrationInstallation.name.ilike(f"%{escaped}%", escape="\\")
         )
-        endpoint_stats[str(endpoint.id)] = {
-            "subscriptions": subscriptions.count(),
-            "pending": deliveries.filter(
-                IntegrationDelivery.state.in_(("pending", "leased", "retryable"))
-            ).count(),
-            "failed": deliveries.filter(
-                IntegrationDelivery.state.in_(
-                    ("dead_letter", "reconciliation_required")
-                )
-            ).count(),
-        }
-    return {
-        "endpoints": endpoints,
-        "endpoint_stats": endpoint_stats,
-        "stats": {
-            "total": len(endpoints),
-            "active": sum(1 for endpoint in endpoints if endpoint.is_active),
-        },
+    if state := list_query.filter_value("state"):
+        valid = IntegrationInstallationState(state)
+        if valid is IntegrationInstallationState.retired:
+            raise ValueError("Retired endpoints are not listed")
+        conditions.append(IntegrationInstallation.state == valid.value)
+
+    total = (
+        db.scalar(
+            select(func.count()).select_from(IntegrationInstallation).where(*conditions)
+        )
+        or 0
+    )
+    global_total, active = db.execute(
+        select(
+            func.count(IntegrationInstallation.id),
+            func.count(IntegrationInstallation.id).filter(
+                IntegrationInstallation.state
+                == IntegrationInstallationState.enabled.value
+            ),
+        ).where(*base_conditions)
+    ).one()
+    page_meta = PageMeta.from_query(list_query, total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "name": IntegrationInstallation.name,
+        "created_at": IntegrationInstallation.created_at,
+    }[effective_query.sort_by]
+    direction = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    installations_list = tuple(
+        db.scalars(
+            select(IntegrationInstallation)
+            .options(
+                selectinload(IntegrationInstallation.current_config_revision),
+                selectinload(IntegrationInstallation.capability_bindings),
+            )
+            .where(*conditions)
+            .order_by(direction, IntegrationInstallation.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
+    )
+    binding_by_endpoint = {
+        endpoint.id: binding.id
+        for endpoint in installations_list
+        for binding in endpoint.capability_bindings
+        if binding.capability_id == EVENT_DELIVERY_CAPABILITY
     }
+    binding_ids = tuple(binding_by_endpoint.values())
+    subscription_counts: dict[UUID, int] = {}
+    delivery_counts: dict[UUID, tuple[int, int]] = {}
+    if binding_ids:
+        subscription_counts = {
+            binding_id: int(count)
+            for binding_id, count in db.execute(
+                select(
+                    IntegrationEventSubscription.capability_binding_id,
+                    func.count(IntegrationEventSubscription.id),
+                )
+                .where(
+                    IntegrationEventSubscription.capability_binding_id.in_(binding_ids),
+                    IntegrationEventSubscription.state == "enabled",
+                )
+                .group_by(IntegrationEventSubscription.capability_binding_id)
+            )
+        }
+        delivery_counts = {
+            binding_id: (int(pending), int(failed))
+            for binding_id, pending, failed in db.execute(
+                select(
+                    IntegrationDelivery.capability_binding_id,
+                    func.count(IntegrationDelivery.id).filter(
+                        IntegrationDelivery.state.in_(
+                            ("pending", "leased", "retryable")
+                        )
+                    ),
+                    func.count(IntegrationDelivery.id).filter(
+                        IntegrationDelivery.state.in_(
+                            ("dead_letter", "reconciliation_required")
+                        )
+                    ),
+                )
+                .where(IntegrationDelivery.capability_binding_id.in_(binding_ids))
+                .group_by(IntegrationDelivery.capability_binding_id)
+            )
+        }
+    endpoint_stats = {}
+    for endpoint in installations_list:
+        binding_id = binding_by_endpoint.get(endpoint.id)
+        pending, failed = (
+            delivery_counts.get(binding_id, (0, 0))
+            if binding_id is not None
+            else (0, 0)
+        )
+        endpoint_stats[str(endpoint.id)] = WebhookEndpointStats(
+            subscriptions=(
+                subscription_counts.get(binding_id, 0) if binding_id is not None else 0
+            ),
+            pending=pending,
+            failed=failed,
+        )
+    return WebhookListPage(
+        endpoints=tuple(_endpoint_view(endpoint) for endpoint in installations_list),
+        endpoint_stats=endpoint_stats,
+        stats=WebhookTotals(total=int(global_total), active=int(active)),
+        list_query=effective_query,
+        page_meta=page_meta,
+    )
 
 
 def build_webhook_detail_data(db: Session, *, endpoint_id: str) -> dict[str, object]:
@@ -372,7 +531,7 @@ def build_webhook_detail_data(db: Session, *, endpoint_id: str) -> dict[str, obj
 def build_webhook_edit_data(db: Session, *, endpoint_id: str) -> dict[str, object]:
     endpoint = _require_endpoint(db, endpoint_id)
     detail = build_webhook_detail_data(db, endpoint_id=endpoint_id)
-    view = cast(SimpleNamespace, detail["endpoint"])
+    view = cast(WebhookEndpointView, detail["endpoint"])
     subscriptions = cast(list[IntegrationEventSubscription], detail["subscriptions"])
     return {
         **webhook_form_options(db),

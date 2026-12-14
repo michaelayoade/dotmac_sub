@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -37,17 +37,40 @@ def _base_context(request: Request, db: Session) -> dict:
 )
 def device_groups_index(
     request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    kind: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
-) -> HTMLResponse:
+):
+    try:
+        list_query = device_group_service.DEVICE_GROUPS_LIST.build_query(
+            search=search,
+            filters={"kind": kind},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        result = device_group_service.read_device_groups_page(db, list_query=list_query)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result.page_meta.page != page:
+        return RedirectResponse(
+            result.list_query.url("/admin/network/device-groups"), status_code=303
+        )
     context = _base_context(request, db)
-    rows = device_group_service.list_device_groups(db)
     context.update(
         {
-            "rows": rows,
+            "rows": result.rows,
             "message": request.query_params.get("message", ""),
             "result_status": request.query_params.get("status", ""),
-            "total_groups": len(rows),
-            "total_members": sum(int(row["member_count"]) for row in rows),
+            "total_groups": result.total_groups,
+            "total_members": result.total_members,
+            "list_query": result.list_query,
+            "page_meta": result.page_meta,
         }
     )
     return templates.TemplateResponse("admin/network/device-groups/index.html", context)

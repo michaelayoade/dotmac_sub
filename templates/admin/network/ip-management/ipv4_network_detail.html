@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% set is_block = detail_scope == 'block' %}
 {% block title %}{{ block.cidr if is_block and block else pool.name }} - IPv4 Network - Admin{% endblock %}
 
@@ -81,7 +81,8 @@
             </div>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-ip-management-ipv4-network-detail-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-network-ip-management-ipv4-network-detail-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/50">
                     <tr>
                         <th class="px-4 py-3 text-left text-xs font-medium uppercase text-slate-500">IP Address</th>

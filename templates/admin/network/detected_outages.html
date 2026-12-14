@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 
 {% block title %}Detected Outages - Admin{% endblock %}
@@ -17,7 +18,8 @@
         <h2 class="mb-1 font-semibold text-slate-900 dark:text-white">Classifier incidents <span class="text-sm font-normal text-slate-400">({{ classifier_incidents | length }})</span></h2>
         <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">The persisted, <em>debounced</em> lifecycle — the source of truth. Suspected → confirmed → clearing; false positives are discarded. Firing stays gated.</p>
         <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            {{ table_column_picker("sub-admin-network-detected-outages-1") }}
+            <table class="w-full text-left text-sm" data-dmui-table="sub-admin-network-detected-outages-1">
                 <thead class="text-xs uppercase tracking-wide text-slate-400">
                     <tr>
                         <th class="pb-2">State</th>

@@ -344,7 +344,7 @@
     <p class="mb-6 text-sm text-slate-500 dark:text-slate-400"><code>data_table</code> + <code>table_head</code> + <code>table_row</code> + <code>row_actions</code> + <code>row_action</code></p>
 
     <h3 class="mb-3 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Subscriber Table (amber)</h3>
-    {% call data_table(title="Subscribers", icon=icon_users(), color="amber", count=5, actions='<a href="#" class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200 dark:hover:bg-slate-600 dark:bg-slate-700 dark:text-slate-300">Export CSV</a>' | safe) %}
+    {% call data_table(table_id="sub-admin-design-system-index-macro-1", title="Subscribers", icon=icon_users(), color="amber", count=5, actions='<a href="#" class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200 dark:hover:bg-slate-600 dark:bg-slate-700 dark:text-slate-300">Export CSV</a>' | safe) %}
         {{ table_head([
             {"label": "Name"},
             {"label": "Email"},
@@ -389,7 +389,7 @@
     <div class="mt-6"></div>
 
     <h3 class="mb-3 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Invoice Table (emerald)</h3>
-    {% call data_table(title="Invoices", icon=icon_invoice(), color="emerald", count=3) %}
+    {% call data_table(table_id="sub-admin-design-system-index-macro-2", title="Invoices", icon=icon_invoice(), color="emerald", count=3) %}
         {{ table_head([
             {"label": "#"},
             {"label": "Account"},
@@ -424,7 +424,7 @@
     <div class="mt-6"></div>
 
     <h3 class="mb-3 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Empty State</h3>
-    {% call data_table(title="Speed Tests", icon=icon_lightning(), color="cyan", count=0) %}
+    {% call data_table(table_id="sub-admin-design-system-index-macro-3", title="Speed Tests", icon=icon_lightning(), color="cyan", count=0) %}
         {{ table_head([{"label": "Subscriber"}, {"label": "Download"}, {"label": "Upload"}, {"label": "Date"}]) }}
         <tbody>
             {{ empty_state(

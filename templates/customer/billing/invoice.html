@@ -1,4 +1,5 @@
 {% extends "layouts/customer.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 
 {% block title %}Invoice - My Account{% endblock %}
@@ -103,7 +104,8 @@
                 {% set line_items = invoice.lines if invoice.lines is defined else [] %}
                 {% if line_items %}
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-stone-200/60 dark:divide-stone-700/60">
+                    {{ table_column_picker("sub-customer-billing-invoice-1") }}
+                    <table class="min-w-full divide-y divide-stone-200/60 dark:divide-stone-700/60" data-dmui-table="sub-customer-billing-invoice-1">
                         <thead>
                             <tr class="bg-stone-50/80 dark:bg-stone-800/50">
                                 <th class="px-6 py-4 text-left text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">Description</th>

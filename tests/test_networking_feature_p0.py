@@ -1929,17 +1929,21 @@ def test_dns_threat_list_page_data_filters_and_stats(db_session, subscriber):
 
     data = web_network_dns_threats_service.list_page_data(
         db_session,
-        search="phishing",
-        severity="critical",
-        action="blocked",
-        subscriber_id=str(subscriber.id),
-        network_device_id=str(device.id),
+        list_query=web_network_dns_threats_service.DNS_THREATS_LIST.build_query(
+            search="phishing",
+            filters={
+                "severity": "critical",
+                "action": "blocked",
+                "subscriber_id": str(subscriber.id),
+                "network_device_id": str(device.id),
+            },
+        ),
     )
-    assert len(data["events"]) == 1
-    assert data["events"][0].queried_domain == "phishing.example"
-    assert data["stats"]["total"] == 1
-    assert data["stats"]["blocked"] == 1
-    assert data["stats"]["critical"] == 1
+    assert len(data.events) == 1
+    assert data.events[0].queried_domain == "phishing.example"
+    assert data.stats.total == 1
+    assert data.stats.blocked == 1
+    assert data.stats.critical == 1
 
 
 def test_dns_threat_list_page_data_handles_missing_table(db_session, monkeypatch):
@@ -1949,11 +1953,51 @@ def test_dns_threat_list_page_data_handles_missing_table(db_session, monkeypatch
         lambda _db: False,
     )
 
-    data = web_network_dns_threats_service.list_page_data(db_session)
+    data = web_network_dns_threats_service.list_page_data(
+        db_session,
+        list_query=web_network_dns_threats_service.DNS_THREATS_LIST.build_query(
+            search=None, filters={}
+        ),
+    )
 
-    assert data["events"] == []
-    assert data["stats"]["total"] == 0
-    assert data["schema_missing"] is True
+    assert data.events == ()
+    assert data.stats.total == 0
+    assert data.schema_missing is True
+
+
+def test_dns_threat_search_counts_before_bounded_page(db_session, subscriber):
+    occurred_at = datetime.now(UTC)
+    db_session.add_all(
+        DnsThreatEvent(
+            subscriber_id=subscriber.id,
+            queried_domain=f"routine-{index}.example",
+            severity=DnsThreatSeverity.low,
+            action=DnsThreatAction.monitored,
+            occurred_at=occurred_at,
+        )
+        for index in range(31)
+    )
+    db_session.add(
+        DnsThreatEvent(
+            subscriber_id=subscriber.id,
+            queried_domain="literal%match.example",
+            severity=DnsThreatSeverity.critical,
+            action=DnsThreatAction.blocked,
+            occurred_at=occurred_at - timedelta(days=1),
+        )
+    )
+    db_session.flush()
+
+    page = web_network_dns_threats_service.list_page_data(
+        db_session,
+        list_query=web_network_dns_threats_service.DNS_THREATS_LIST.build_query(
+            search="%", filters={}, page=2
+        ),
+    )
+    assert page.stats.total == 1
+    assert page.stats.blocked == 1
+    assert page.page_meta.page == 1
+    assert [event.queried_domain for event in page.events] == ["literal%match.example"]
 
 
 def test_topology_graph_builds_link_states_from_interface_metrics(db_session, pop_site):

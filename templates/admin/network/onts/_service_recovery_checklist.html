@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% set recovery = service_recovery or {} %}
 {% set recovery_rows = recovery.rows or [] %}
 {% set drift_rows = recovery.drift_rows or [] %}
@@ -76,7 +77,8 @@
             </span>
         </div>
         <div class="overflow-hidden rounded border border-slate-100 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-onts-service-recovery-checklist-1") }}
+            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-service-recovery-checklist-1">
                 <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900/40 dark:text-slate-400">
                     <tr>
                         <th class="px-3 py-2 text-left font-semibold">Check</th>

@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Message affected customers - Admin{% endblock %}
 
 {% block content %}
@@ -94,7 +94,8 @@
             </div>
         </div>
 
-        <table class="mt-4 w-full text-left text-sm">
+        {{ table_column_picker("sub-admin-network-cabinet-notice-1") }}
+        <table class="mt-4 w-full text-left text-sm" data-dmui-table="sub-admin-network-cabinet-notice-1">
             <thead class="text-xs uppercase tracking-wide text-slate-400">
                 <tr><th class="py-2">Customer</th><th class="py-2">Email</th><th class="py-2">Status</th><th class="py-2">Reason</th></tr>
             </thead>

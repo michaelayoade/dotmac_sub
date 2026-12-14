@@ -2543,11 +2543,31 @@ def reports_invoices(
     date_from: str | None = None,
     date_to: str | None = None,
     status: str | None = None,
+    search: str | None = Query(default=None, max_length=80),
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    data = web_reports_ext_service.get_invoice_report_data(
-        db, date_from=date_from, date_to=date_to, status=status
-    )
+    try:
+        list_query = web_reports_ext_service.INVOICE_REPORT_LIST.build_query(
+            search=search,
+            filters={"date_from": date_from, "date_to": date_to, "status": status},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        report_page = web_reports_ext_service.get_invoice_report_page(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if report_page.page_meta.page != page:
+        return RedirectResponse(
+            report_page.list_query.url("/admin/reports/invoices"), status_code=303
+        )
     ctx = _base_context(
         request,
         db,
@@ -2555,7 +2575,8 @@ def reports_invoices(
         "Invoice Report",
         "Detailed invoice listing with tax breakdown",
     )
-    ctx.update(data)
+    ctx.update(report_page.to_context())
+    ctx["status_options"] = tuple(value.value for value in InvoiceStatus)
     return templates.TemplateResponse("admin/reports/invoices.html", ctx)
 
 

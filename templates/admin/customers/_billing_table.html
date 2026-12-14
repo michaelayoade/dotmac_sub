@@ -1,0 +1,67 @@
+{% from "components/ui/macros.html" import status_presentation_badge %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% set table_id = "sub-admin-customers-detail-" ~ billing_table.kind %}
+{% set base_url = "/admin/customers/person/" ~ customer.id ~ "/billing/" ~ billing_table.kind %}
+{% set list_query = billing_table.list_query %}
+{% set page_meta = billing_table.page_meta %}
+<div id="customer-billing-{{ billing_table.kind }}" x-show="billingSubTab === '{{ billing_table.kind }}'" x-cloak class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-700">
+        <h3 class="font-semibold text-slate-900 dark:text-white">{{ billing_table.kind|title }}</h3>
+        <form method="get" action="{{ base_url }}" hx-get="{{ base_url }}" hx-target="#customer-billing-{{ billing_table.kind }}" hx-swap="outerHTML" class="flex flex-wrap items-center gap-2">
+            <label class="sr-only" for="{{ table_id }}-search">Search {{ billing_table.kind }}</label>
+            <input id="{{ table_id }}-search" type="search" name="search" value="{{ list_query.search or '' }}" placeholder="Search reference" maxlength="80" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+            <label class="sr-only" for="{{ table_id }}-status">Status</label>
+            <select id="{{ table_id }}-status" name="status" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+                <option value="">All statuses</option>
+                {% for value in billing_table.status_options %}<option value="{{ value }}" {% if list_query.filter_value('status') == value %}selected{% endif %}>{{ value|replace('_', ' ')|title }}</option>{% endfor %}
+            </select>
+            <label class="sr-only" for="{{ table_id }}-per-page">Rows per page</label>
+            <select id="{{ table_id }}-per-page" name="per_page" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+                {% for size in list_query.definition.per_page_options %}<option value="{{ size }}" {% if list_query.per_page == size %}selected{% endif %}>{{ size }} rows</option>{% endfor %}
+            </select>
+            <input type="hidden" name="sort" value="{{ list_query.sort_by }}">
+            <input type="hidden" name="dir" value="{{ list_query.sort_dir }}">
+            <button type="submit" class="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Apply</button>
+        </form>
+    </div>
+    <div class="px-5 pt-3">{{ table_column_picker(table_id) }}</div>
+    <div class="overflow-x-auto">
+        <table data-dmui-table="{{ table_id }}" class="min-w-full divide-y divide-slate-100 dark:divide-slate-700">
+            <thead class="bg-slate-50 dark:bg-slate-900/40">
+                <tr>
+                    {% for key, label in [('reference', 'Reference'), ('date', 'Date'), ('status', 'Status')] %}
+                    {% set next_dir = 'asc' if list_query.sort_by != key or list_query.sort_dir == 'desc' else 'desc' %}
+                    <th scope="col" data-dmui-column="{{ key }}" data-dmui-label="{{ label }}" aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == key else 'none' }}" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        {% if key == 'status' %}{{ label }}{% else %}<button type="button" hx-get="{{ list_query.url(base_url, sort_by=key, sort_dir=next_dir) }}" hx-target="#customer-billing-{{ billing_table.kind }}" hx-swap="outerHTML" class="hover:text-slate-900 dark:hover:text-white">{{ label }}{% if list_query.sort_by == key %} {{ '↑' if list_query.sort_dir == 'asc' else '↓' }}{% endif %}</button>{% endif %}
+                    </th>
+                    {% endfor %}
+                    {% if billing_table.kind == 'invoices' %}<th scope="col" data-dmui-column="balance" class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">Balance</th>{% endif %}
+                    {% set amount_dir = 'asc' if list_query.sort_by != 'amount' or list_query.sort_dir == 'desc' else 'desc' %}
+                    <th scope="col" data-dmui-column="amount" data-dmui-label="Amount" aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == 'amount' else 'none' }}" class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-500"><button type="button" hx-get="{{ list_query.url(base_url, sort_by='amount', sort_dir=amount_dir) }}" hx-target="#customer-billing-{{ billing_table.kind }}" hx-swap="outerHTML" class="hover:text-slate-900 dark:hover:text-white">Amount{% if list_query.sort_by == 'amount' %} {{ '↑' if list_query.sort_dir == 'asc' else '↓' }}{% endif %}</button></th>
+                    <th scope="col" data-dmui-column="currency" class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Currency</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
+                {% for row in billing_table.rows %}
+                <tr>
+                    <td class="px-5 py-3 text-sm font-semibold"><a class="text-amber-700 hover:underline dark:text-amber-300" href="/admin/billing/{{ billing_table.kind }}/{{ row.id }}">{{ row.reference }}</a></td>
+                    <td class="px-5 py-3 text-sm text-slate-600 dark:text-slate-300">{{ row.occurred_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}</td>
+                    <td class="px-5 py-3">{{ status_presentation_badge(row.status, size='sm') }}</td>
+                    {% if billing_table.kind == 'invoices' %}<td class="px-5 py-3 text-right text-sm tabular-nums">{{ row.currency }} {{ '{:,.2f}'.format(row.balance) }}</td>{% endif %}
+                    <td class="px-5 py-3 text-right text-sm font-semibold tabular-nums">{{ row.currency }} {{ '{:,.2f}'.format(row.amount) }}</td>
+                    <td class="px-5 py-3 text-sm text-slate-600 dark:text-slate-300">{{ row.currency }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="{{ 6 if billing_table.kind == 'invoices' else 5 }}" class="px-5 py-10 text-center text-sm text-slate-500">No {{ billing_table.kind }} match this search and status.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+        <span>{{ page_meta.total_items }} results · Page {{ page_meta.page }} of {{ page_meta.total_pages }}</span>
+        <nav aria-label="{{ billing_table.kind|title }} pages" class="flex gap-2">
+            {% if page_meta.has_previous %}<button type="button" hx-get="{{ list_query.url(base_url, page=page_meta.page - 1) }}" hx-target="#customer-billing-{{ billing_table.kind }}" hx-swap="outerHTML" class="rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600">Previous</button>{% endif %}
+            {% if page_meta.has_next %}<button type="button" hx-get="{{ list_query.url(base_url, page=page_meta.page + 1) }}" hx-target="#customer-billing-{{ billing_table.kind }}" hx-swap="outerHTML" class="rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600">Next</button>{% endif %}
+        </nav>
+    </div>
+</div>

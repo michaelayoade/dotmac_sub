@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 
 {% block title %}{{ reseller.name }} - Reseller{% endblock %}
@@ -204,7 +205,8 @@
             </button>
             {% endif %}
             <div class="mt-4 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                <table class="w-full text-sm">
+                {{ table_column_picker("sub-admin-resellers-detail-1") }}
+                <table class="w-full text-sm" data-dmui-table="sub-admin-resellers-detail-1">
                     <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                         <tr>
                             <th class="px-4 py-3">Subscriber</th>

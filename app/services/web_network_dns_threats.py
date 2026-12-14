@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import inspect
+from sqlalchemy import func, inspect, or_
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -21,8 +21,61 @@ from app.models.network_monitoring import (
 from app.models.subscriber import Subscriber
 from app.services.audit_helpers import log_audit_event
 from app.services.common import coerce_uuid, validate_enum
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 logger = logging.getLogger(__name__)
+
+DNS_THREATS_LIST = ListDefinition(
+    key="dns-threats",
+    fields=(
+        ListFieldDefinition("occurred_at", "Time", sortable=True),
+        ListFieldDefinition("queried_domain", "Domain", searchable=True, sortable=True),
+        ListFieldDefinition("severity", "Severity", filterable=True, sortable=True),
+        ListFieldDefinition("action", "Action", filterable=True, sortable=True),
+        ListFieldDefinition("subscriber_id", "Subscriber", filterable=True),
+        ListFieldDefinition("network_device_id", "Device", filterable=True),
+    ),
+    default_sort="occurred_at",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DnsThreatStats:
+    total: int
+    blocked: int
+    critical: int
+    high: int
+
+
+@dataclass(frozen=True, slots=True)
+class DnsThreatPage:
+    events: tuple[DnsThreatEvent, ...]
+    stats: DnsThreatStats
+    list_query: ListQuery
+    page_meta: PageMeta
+    schema_missing: bool = False
+
+    def to_context(self, db: Session) -> dict[str, object]:
+        return {
+            "events": self.events,
+            "stats": self.stats,
+            "list_query": self.list_query,
+            "page_meta": self.page_meta,
+            "filters": {
+                "search": self.list_query.search or "",
+                **{
+                    key: self.list_query.filter_value(key) or ""
+                    for key in self.list_query.definition.filterable_keys
+                },
+            },
+            "schema_missing": self.schema_missing,
+            **event_form_reference_data(db),
+        }
 
 
 @dataclass
@@ -181,131 +234,104 @@ def create_event_from_values(
     return DnsThreatFormResult(event=event)
 
 
-def list_page_data(
-    db: Session,
-    *,
-    search: str | None = None,
-    severity: str | None = None,
-    action: str | None = None,
-    subscriber_id: str | None = None,
-    network_device_id: str | None = None,
-) -> dict[str, object]:
+def list_page_data(db: Session, *, list_query: ListQuery) -> DnsThreatPage:
+    """Apply search and filters before exact counts and one bounded row page."""
+    if list_query.definition != DNS_THREATS_LIST:
+        raise ValueError("DNS threats list definition is required")
+    empty = DnsThreatStats(total=0, blocked=0, critical=0, high=0)
     if not _dns_threat_table_exists(db):
-        return {
-            "events": [],
-            "stats": {
-                "total": 0,
-                "blocked": 0,
-                "critical": 0,
-                "high": 0,
-            },
-            "filters": {
-                "search": str(search or "").strip(),
-                "severity": str(severity or "").strip().lower(),
-                "action": str(action or "").strip().lower(),
-                "subscriber_id": str(subscriber_id or "").strip(),
-                "network_device_id": str(network_device_id or "").strip(),
-            },
-            "schema_missing": True,
-            **event_form_reference_data(db),
-        }
-
-    query = db.query(DnsThreatEvent).order_by(DnsThreatEvent.occurred_at.desc())
-
-    severity_filter = str(severity or "").strip().lower()
-    if severity_filter:
-        query = query.filter(
-            DnsThreatEvent.severity
-            == validate_enum(severity_filter, DnsThreatSeverity, "severity")
+        return DnsThreatPage(
+            events=(),
+            stats=empty,
+            list_query=list_query.with_page(1),
+            page_meta=PageMeta.from_query(list_query, 0),
+            schema_missing=True,
         )
 
-    action_filter = str(action or "").strip().lower()
-    if action_filter:
-        query = query.filter(
-            DnsThreatEvent.action
-            == validate_enum(action_filter, DnsThreatAction, "action")
+    query = db.query(DnsThreatEvent)
+    if severity := list_query.filter_value("severity"):
+        query = query.filter(DnsThreatEvent.severity == DnsThreatSeverity(severity))
+    if action := list_query.filter_value("action"):
+        query = query.filter(DnsThreatEvent.action == DnsThreatAction(action))
+    if subscriber_id := list_query.filter_value("subscriber_id"):
+        query = query.filter(DnsThreatEvent.subscriber_id == coerce_uuid(subscriber_id))
+    if device_id := list_query.filter_value("network_device_id"):
+        query = query.filter(DnsThreatEvent.network_device_id == coerce_uuid(device_id))
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
         )
-
-    subscriber_filter = str(subscriber_id or "").strip()
-    if subscriber_filter:
+        pattern = f"%{escaped}%"
         query = query.filter(
-            DnsThreatEvent.subscriber_id == coerce_uuid(subscriber_filter)
-        )
-
-    device_filter = str(network_device_id or "").strip()
-    if device_filter:
-        query = query.filter(
-            DnsThreatEvent.network_device_id == coerce_uuid(device_filter)
+            or_(
+                DnsThreatEvent.queried_domain.ilike(pattern, escape="\\"),
+                DnsThreatEvent.threat_category.ilike(pattern, escape="\\"),
+                DnsThreatEvent.threat_feed.ilike(pattern, escape="\\"),
+                DnsThreatEvent.source_ip.ilike(pattern, escape="\\"),
+                DnsThreatEvent.destination_ip.ilike(pattern, escape="\\"),
+                DnsThreatEvent.subscriber.has(
+                    (Subscriber.first_name + " " + Subscriber.last_name).ilike(
+                        pattern, escape="\\"
+                    )
+                ),
+            )
         )
 
     try:
-        items = query.limit(1000).all()
+        total, blocked, critical, high = query.with_entities(
+            func.count(DnsThreatEvent.id),
+            func.count(DnsThreatEvent.id).filter(
+                DnsThreatEvent.action == DnsThreatAction.blocked
+            ),
+            func.count(DnsThreatEvent.id).filter(
+                DnsThreatEvent.severity == DnsThreatSeverity.critical
+            ),
+            func.count(DnsThreatEvent.id).filter(
+                DnsThreatEvent.severity == DnsThreatSeverity.high
+            ),
+        ).one()
+        stats = DnsThreatStats(
+            total=int(total or 0),
+            blocked=int(blocked or 0),
+            critical=int(critical or 0),
+            high=int(high or 0),
+        )
+        page_meta = PageMeta.from_query(list_query, stats.total)
+        effective_query = list_query.with_page(page_meta.page)
+        sort_columns = {
+            "occurred_at": DnsThreatEvent.occurred_at,
+            "queried_domain": DnsThreatEvent.queried_domain,
+            "severity": DnsThreatEvent.severity,
+            "action": DnsThreatEvent.action,
+        }
+        sort_column = sort_columns[effective_query.sort_by]
+        direction = (
+            sort_column.asc()
+            if effective_query.sort_dir == "asc"
+            else sort_column.desc()
+        )
+        events = tuple(
+            query.order_by(direction, DnsThreatEvent.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+            .all()
+        )
     except ProgrammingError:
         logger.exception("dns_threat_events query failed")
         db.rollback()
-        return {
-            "events": [],
-            "stats": {
-                "total": 0,
-                "blocked": 0,
-                "critical": 0,
-                "high": 0,
-            },
-            "filters": {
-                "search": str(search or "").strip(),
-                "severity": severity_filter,
-                "action": action_filter,
-                "subscriber_id": subscriber_filter,
-                "network_device_id": device_filter,
-            },
-            "schema_missing": True,
-            **event_form_reference_data(db),
-        }
+        return DnsThreatPage(
+            events=(),
+            stats=empty,
+            list_query=list_query.with_page(1),
+            page_meta=PageMeta.from_query(list_query, 0),
+            schema_missing=True,
+        )
 
-    search_q = str(search or "").strip().lower()
-    if search_q:
-        items = [
-            item
-            for item in items
-            if search_q
-            in " ".join(
-                [
-                    str(item.queried_domain or ""),
-                    str(item.threat_category or ""),
-                    str(item.threat_feed or ""),
-                    str(item.source_ip or ""),
-                    str(item.destination_ip or ""),
-                    str(item.subscriber.full_name if item.subscriber else ""),
-                ]
-            ).lower()
-        ]
-
-    total = len(items)
-    blocked = sum(
-        1 for item in items if item.action.value == DnsThreatAction.blocked.value
+    return DnsThreatPage(
+        events=events,
+        stats=stats,
+        list_query=effective_query,
+        page_meta=page_meta,
     )
-    critical = sum(
-        1 for item in items if item.severity.value == DnsThreatSeverity.critical.value
-    )
-    high = sum(
-        1 for item in items if item.severity.value == DnsThreatSeverity.high.value
-    )
-
-    return {
-        "events": items,
-        "stats": {
-            "total": total,
-            "blocked": blocked,
-            "critical": critical,
-            "high": high,
-        },
-        "filters": {
-            "search": str(search or "").strip(),
-            "severity": severity_filter,
-            "action": action_filter,
-            "subscriber_id": subscriber_filter,
-            "network_device_id": device_filter,
-        },
-        "schema_missing": False,
-        **event_form_reference_data(db),
-    }

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, stats_card, table_row, status_badge, empty_state, animation_styles, status_presentation_badge %}
 {% block title %}Dispatch Work Orders - Admin{% endblock %}
 {% set work_icon = '<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 6h6M9 12h6m-6 6h6M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z"/></svg>' %}
@@ -91,7 +92,8 @@
     </div>
 
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800"><div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700"><thead class="bg-slate-50 dark:bg-slate-900/40"><tr>{% for heading in ['Work order', 'Customer / infrastructure', 'Origin', 'Schedule', 'Status', ''] %}<th class="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ heading }}</th>{% endfor %}</tr></thead>
+        {{ table_column_picker("sub-admin-dispatch-work-orders-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-dispatch-work-orders-1"><thead class="bg-slate-50 dark:bg-slate-900/40"><tr>{% for heading in ['Work order', 'Customer / infrastructure', 'Origin', 'Schedule', 'Status', ''] %}<th class="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ heading }}</th>{% endfor %}</tr></thead>
         <tbody class="divide-y divide-slate-100 dark:divide-slate-800">{% for item in items %}{% set wo = item.work_order %}{% call table_row(color="cyan") %}
             <td class="px-5 py-4"><a href="/admin/dispatch/work-orders/{{ wo.public_id }}" class="font-semibold text-cyan-700 hover:underline dark:text-cyan-300">{{ wo.title }}</a><div class="font-mono text-xs text-slate-500">{{ wo.public_id }}</div></td>
             <td class="px-5 py-4">{% if item.work_order_kind == 'infrastructure' %}<span class="rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">Infrastructure</span>{% else %}<div class="font-medium">{{ item.subscriber_label }}</div>{% endif %}<div class="max-w-64 text-sm text-slate-500">{{ wo.address or '—' }}</div></td>

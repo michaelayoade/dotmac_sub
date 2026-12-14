@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, metric_row %}
 
 {% block title %}Invoice Cache - Admin{% endblock %}
@@ -40,7 +41,8 @@
                 <h2 class="font-semibold text-slate-900 dark:text-white">Cached Invoice PDFs</h2>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-billing-cache-1") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-billing-cache-1">
                     <thead>
                         <tr class="border-b border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-800/70">
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Invoice</th>

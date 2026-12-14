@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 <div class="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/30">
     <p class="text-sm font-semibold text-slate-900 dark:text-white">Column Mapping</p>
     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Detected {{ row_count }} rows and {{ columns | length }} columns.</p>
@@ -20,7 +21,8 @@
 
     {% if preview_rows %}
     <div class="mt-4 overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-system-import-mapping-1") }}
+        <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700" data-dmui-table="sub-admin-system-import-mapping-1">
             <thead class="bg-slate-100 dark:bg-slate-800">
                 <tr>
                     {% for col in columns %}

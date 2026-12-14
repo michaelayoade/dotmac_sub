@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Bank Reconciliation - Admin{% endblock %}
 
 {% block content %}
@@ -78,7 +78,8 @@
                 <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Unmatched Statement Batches</h2>
             </div>
             <div class="max-h-[420px] overflow-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-billing-payment-reconciliation-1") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-reconciliation-1">
                     <thead class="bg-slate-50 dark:bg-slate-900/40">
                         <tr>
                             <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-slate-500">Date</th>
@@ -106,7 +107,8 @@
                 <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Potential Duplicate Payments</h2>
             </div>
             <div class="max-h-[420px] overflow-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-billing-payment-reconciliation-2") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-reconciliation-2">
                     <thead class="bg-slate-50 dark:bg-slate-900/40">
                         <tr>
                             <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-slate-500">External ID</th>

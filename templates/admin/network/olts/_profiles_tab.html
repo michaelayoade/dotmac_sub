@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# HTMX partial: OLT profile display tab #}
 {% from "components/ui/macros.html" import card, empty_state %}
 
@@ -23,7 +24,8 @@
         {% endfor %}
     </div>
     <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-network-olts-profiles-tab-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-profiles-tab-1">
             <caption class="sr-only">GPON line profiles</caption>
             <thead class="bg-slate-50 dark:bg-slate-800">
                 <tr>
@@ -63,7 +65,8 @@
         {% endfor %}
     </div>
     <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-network-olts-profiles-tab-2") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-profiles-tab-2">
             <caption class="sr-only">GPON service profiles</caption>
             <thead class="bg-slate-50 dark:bg-slate-800">
                 <tr>
@@ -103,7 +106,8 @@
         {% endfor %}
     </div>
     <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-network-olts-profiles-tab-3") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-profiles-tab-3">
             <caption class="sr-only">TR-069 server profiles</caption>
             <thead class="bg-slate-50 dark:bg-slate-800">
                 <tr>

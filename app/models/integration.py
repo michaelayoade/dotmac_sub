@@ -134,6 +134,12 @@ class IntegrationRun(Base):
     __tablename__ = "integration_runs"
     __table_args__ = (
         Index(
+            "ix_integration_runs_job_started_id",
+            "job_id",
+            "started_at",
+            "id",
+        ),
+        Index(
             "ix_integration_runs_binding_started",
             "capability_binding_id",
             "started_at",

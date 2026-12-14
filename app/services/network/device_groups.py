@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.audit import AuditEvent
 from app.models.network import CPEDevice, DeviceGroup, DeviceGroupMember, OntUnit
@@ -17,8 +19,125 @@ from app.services.audit_helpers import (
     load_audit_actor_subscribers,
     resolve_actor_name,
 )
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 DEVICE_GROUP_MEMBER_TYPES = {"ont", "cpe"}
+DEVICE_GROUPS_LIST = ListDefinition(
+    key="network-device-groups",
+    fields=(
+        ListFieldDefinition("name", "Name", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("kind", "Kind", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceGroupsPage:
+    rows: tuple[dict[str, Any], ...]
+    total_groups: int
+    total_members: int
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+def read_device_groups_page(db: Session, *, list_query: ListQuery) -> DeviceGroupsPage:
+    """Page active groups, then count members only for the displayed group IDs."""
+    if list_query.definition != DEVICE_GROUPS_LIST:
+        raise ValueError("Device groups list definition is required")
+    conditions: list[ColumnElement[bool]] = [DeviceGroup.is_active.is_(True)]
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        conditions.append(DeviceGroup.name.ilike(f"%{escaped}%", escape="\\"))
+    if kind := list_query.filter_value("kind"):
+        if kind not in {"manual", "dynamic"}:
+            raise ValueError("Unsupported device group kind")
+        conditions.append(DeviceGroup.kind == kind)
+    filtered_total = (
+        db.scalar(select(func.count()).select_from(DeviceGroup).where(*conditions)) or 0
+    )
+    page_meta = PageMeta.from_query(list_query, filtered_total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "name": DeviceGroup.name,
+        "created_at": DeviceGroup.created_at,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    groups = tuple(
+        db.scalars(
+            select(DeviceGroup)
+            .where(*conditions)
+            .order_by(order, DeviceGroup.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
+    )
+    counts: dict[tuple[UUID, str], int] = {}
+    if groups:
+        counts = {
+            (group_id, device_type): int(count)
+            for group_id, device_type, count in db.execute(
+                select(
+                    DeviceGroupMember.group_id,
+                    DeviceGroupMember.device_type,
+                    func.count(DeviceGroupMember.id),
+                )
+                .where(
+                    DeviceGroupMember.group_id.in_(tuple(group.id for group in groups))
+                )
+                .group_by(DeviceGroupMember.group_id, DeviceGroupMember.device_type)
+            )
+        }
+    rows = tuple(
+        {
+            "group": group,
+            "ont_count": counts.get((group.id, "ont"), 0),
+            "cpe_count": counts.get((group.id, "cpe"), 0),
+            "member_count": sum(
+                counts.get((group.id, device_type), 0)
+                for device_type in DEVICE_GROUP_MEMBER_TYPES
+            ),
+        }
+        for group in groups
+    )
+    total_groups = (
+        db.scalar(
+            select(func.count())
+            .select_from(DeviceGroup)
+            .where(DeviceGroup.is_active.is_(True))
+        )
+        or 0
+    )
+    total_members = (
+        db.scalar(
+            select(func.count(DeviceGroupMember.id))
+            .join(DeviceGroup, DeviceGroup.id == DeviceGroupMember.group_id)
+            .where(DeviceGroup.is_active.is_(True))
+        )
+        or 0
+    )
+    return DeviceGroupsPage(
+        rows=rows,
+        total_groups=int(total_groups),
+        total_members=int(total_members),
+        list_query=effective_query,
+        page_meta=page_meta,
+    )
+
+
 ONT_GROUP_ACTIONS = {
     "reboot",
     "factory_reset",

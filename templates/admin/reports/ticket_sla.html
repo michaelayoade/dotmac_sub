@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, status_badge, animation_styles
@@ -81,7 +82,8 @@
     {% call card("SLA Breach Queue", color="teal", padding=False) %}
     {% if violations %}
     <div class="hidden lg:block">
-        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-ticket-sla-1") }}
+        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-ticket-sla-1">
             <colgroup>
                 <col class="w-[19%]">
                 <col class="w-[10%]">

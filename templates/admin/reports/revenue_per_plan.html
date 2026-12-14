@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
 {% block title %}Revenue per Plan - Admin{% endblock %}
 {% block content %}
@@ -19,7 +20,8 @@
     {% call card("Revenue per Plan", color="teal") %}
     {% if plans %}
     {% if chart_labels %}<div class="mb-6"><canvas id="revenueChart" height="60"></canvas></div><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script>new Chart(document.getElementById("revenueChart"),{type:"bar",data:{labels:{{ chart_labels|tojson }},datasets:[{label:"Revenue",data:{{ chart_values|tojson }},backgroundColor:"#14b8a6"}]},options:{responsive:true}});</script>{% endif %}
-    <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700"><thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Plan</th><th class="px-4 py-3">Price</th><th class="px-4 py-3">Invoices</th><th class="px-4 py-3">Revenue</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for p in plans %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50"><td class="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white">{{ p.name }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums">{{ "{:,.2f}".format(p.price|float) if p.price else "--" }}</td><td class="px-4 py-3 text-sm">{{ p.invoice_count }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums font-medium">{{ "{:,.2f}".format(p.revenue|float) }}</td></tr>{% endfor %}</tbody></table></div>
+    <div class="overflow-x-auto">{{ table_column_picker("sub-admin-reports-revenue-per-plan-1") }}
+<table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-revenue-per-plan-1"><thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Plan</th><th class="px-4 py-3">Price</th><th class="px-4 py-3">Invoices</th><th class="px-4 py-3">Revenue</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for p in plans %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50"><td class="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white">{{ p.name }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums">{{ "{:,.2f}".format(p.price|float) if p.price else "--" }}</td><td class="px-4 py-3 text-sm">{{ p.invoice_count }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums font-medium">{{ "{:,.2f}".format(p.revenue|float) }}</td></tr>{% endfor %}</tbody></table></div>
     {% else %}{{ empty_state("No revenue data", "Revenue data will appear once invoices are generated.") }}{% endif %}
     {% endcall %}
 </div>

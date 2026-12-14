@@ -47,7 +47,7 @@
     <div class="animate-fade-in-up" style="animation-delay: 100ms;">
     {% call card("Queue", color="rose") %}
         {% if notifications %}
-        {% call data_table() %}
+        {% call data_table(table_id="sub-admin-notifications-queue-macro-1") %}
             {{ table_head(["Recipient", "Channel", "Subject / Body", "Status", "Scheduled"]) }}
             <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
                 {% for notification in notifications %}

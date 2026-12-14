@@ -62,7 +62,7 @@ dependencies = [
     "dotmac-subscriptions==0.1.0a3",
     "dotmac-template-studio==0.2.0a5",
     "dotmac-tax==0.1.0a4",
-    "dotmac-ui==0.1.0a7",
+    "dotmac-ui==0.1.0a10",
 ]
 
 [tool.poetry]
@@ -125,7 +125,8 @@ dotmac-inbox = { version = "0.1.0a3", source = "forgejo" }
 # names were derived from Sub's own design-system.css, so this adoption is Sub
 # reclaiming its vocabulary from a shared owner, not learning a new one. a7
 # adds the first inert, namespaced Jinja component without changing UI contract 1.
-dotmac-ui = { version = "0.1.0a7", source = "forgejo" }
+# a10 adds the shared table picker and its browser asset.
+dotmac-ui = { version = "0.1.0a10", source = "forgejo" }
 
 # Same-source enrichment for the dev-group `dotmac-kernel[testing]` entry in
 # [dependency-groups] below.

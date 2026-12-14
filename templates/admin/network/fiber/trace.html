@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Fiber Service Trace - Admin{% endblock %}
 
 {% block content %}
@@ -181,7 +181,8 @@
             <h2 class="font-semibold text-slate-900 dark:text-white">{{ 'Search results' if query else 'Active fiber telemetry worklist' }} <span class="text-sm font-normal text-slate-500">· {{ search_page.total }}</span></h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full text-sm">
+            {{ table_column_picker("sub-admin-network-fiber-trace-1") }}
+            <table class="min-w-full text-sm" data-dmui-table="sub-admin-network-fiber-trace-1">
                 <thead>
                     <tr class="text-left text-xs uppercase tracking-wide text-slate-400">
                         <th class="px-5 py-3">Customer</th>

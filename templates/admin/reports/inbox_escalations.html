@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, status_badge, animation_styles
@@ -74,7 +75,8 @@
     </div>
     {% if rows %}
     <div class="overflow-hidden">
-        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-inbox-escalations-1") }}
+        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-inbox-escalations-1">
             <colgroup>
                 <col class="w-[18%]">
                 <col class="w-[12%]">

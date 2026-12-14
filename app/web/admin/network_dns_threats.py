@@ -1,6 +1,6 @@
 """Admin DNS threat monitoring routes."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -46,18 +46,35 @@ def dns_threats_list(
     action: str | None = None,
     subscriber_id: str | None = None,
     network_device_id: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
-) -> HTMLResponse:
-    data = web_network_dns_threats_service.list_page_data(
-        db,
-        search=search,
-        severity=severity,
-        action=action,
-        subscriber_id=subscriber_id,
-        network_device_id=network_device_id,
-    )
+) -> HTMLResponse | RedirectResponse:
+    try:
+        list_query = web_network_dns_threats_service.DNS_THREATS_LIST.build_query(
+            search=search,
+            filters={
+                "severity": severity,
+                "action": action,
+                "subscriber_id": subscriber_id,
+                "network_device_id": network_device_id,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        data = web_network_dns_threats_service.list_page_data(db, list_query=list_query)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if data.page_meta.page != page:
+        return RedirectResponse(
+            data.list_query.url("/admin/network/dns-threats"), status_code=303
+        )
     context = _base_context(request, db, active_page="dns-threats")
-    context.update(data)
+    context.update(data.to_context(db))
     return templates.TemplateResponse("admin/network/dns_threats/index.html", context)
 
 

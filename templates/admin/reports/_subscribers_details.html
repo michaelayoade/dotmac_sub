@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 <div id="customer-report-details" class="space-y-8">
 {% from "components/ui/macros.html" import stats_card, card, status_badge, empty_state %}
 
@@ -98,7 +99,8 @@
             </div>
         </div>
         <div style="overflow-x: auto;{% if customers|length > 15 %} max-height: 48rem; overflow-y: auto;{% endif %}">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-reports-subscribers-details-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-subscribers-details-1">
                 <thead class="sticky top-0 z-10 bg-white dark:bg-slate-800">
                     <tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <th class="px-4 py-3">Customer</th>

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card %}
 
 {% block title %}Batch Geocode - Admin{% endblock %}
@@ -60,7 +61,8 @@
 
             {% call card("Geocoding logs", color="teal", padding=False) %}
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-system-geocode-tool-1") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-system-geocode-tool-1">
                     <thead>
                         <tr class="border-b border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/70">
                             <th class="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">Subscriber</th>

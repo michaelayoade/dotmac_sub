@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# HTMX partial: VLAN management tab for NAS device detail page #}
 <div class="space-y-6">
     {# Create VLAN Form #}
@@ -50,7 +51,8 @@
         </div>
         {% if vlans %}
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-nas-vlan-tab-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-nas-vlan-tab-1">
                 <thead class="bg-slate-50 dark:bg-slate-800/50">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Name</th>

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import icon_chart_bar, page_header, status_presentation_badge %}
 {% from "components/ui/list_macros.html" import list_pagination %}
 
@@ -115,7 +116,8 @@
     <div class="hidden overflow-hidden rounded-lg border border-slate-200 bg-white md:block dark:border-slate-700 dark:bg-slate-800">
         <div class="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">{{ report.total_count }} discount history {{ 'entry' if report.total_count == 1 else 'entries' }}</div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-reports-discounts-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-reports-discounts-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40"><tr><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Document / Customer</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Original</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Discount</th><th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">After Discount / Total</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Source / Reason</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Applied By / Date</th><th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">State</th></tr></thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                     {% for row in report.rows %}

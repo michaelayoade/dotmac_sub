@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.integration import (
@@ -19,6 +20,12 @@ from app.models.integration import (
 from app.schemas.status_presentation import StatusTone
 from app.services import integration as integration_service
 from app.services.common import coerce_uuid
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.ui_contracts import Action, Kpi, StateValue
 from app.services.web_integrations import _parse_json
 
@@ -27,25 +34,41 @@ from app.services.web_integrations import _parse_json
 # to spot a wedged puller before the failure count climbs.
 _STALE_INTERVAL_MULTIPLE = 2
 
+SYNC_PROFILES_LIST = ListDefinition(
+    key="integration-sync-profiles",
+    fields=(
+        ListFieldDefinition("name", "Profile", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("direction", "Direction", filterable=True),
+        ListFieldDefinition("active", "State", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SyncsListPage:
+    sync_rows: tuple[dict[str, Any], ...]
+    sync_kpis: dict[str, Kpi]
+    daily_counts: list[dict[str, Any]]
+    failed_records: list[IntegrationRecord]
+    list_query: ListQuery
+    page_meta: PageMeta
+
+    def to_context(self) -> dict[str, object]:
+        return {
+            "sync_rows": self.sync_rows,
+            "sync_kpis": self.sync_kpis,
+            "daily_counts": self.daily_counts,
+            "failed_records": self.failed_records,
+            "list_query": self.list_query,
+            "page_meta": self.page_meta,
+        }
+
 
 def _enum_value(value: Any) -> str:
     return value.value if hasattr(value, "value") else str(value or "")
-
-
-def _job_runs(db: Session, job_ids: list) -> dict[str, list[IntegrationRun]]:
-    if not job_ids:
-        return {}
-    rows = (
-        db.query(IntegrationRun)
-        .filter(IntegrationRun.job_id.in_(job_ids))
-        .order_by(IntegrationRun.started_at.desc())
-        .limit(200)
-        .all()
-    )
-    grouped: dict[str, list[IntegrationRun]] = {}
-    for run in rows:
-        grouped.setdefault(str(run.job_id), []).append(run)
-    return grouped
 
 
 def _daily_counts(db: Session, days: int = 14) -> list[dict[str, Any]]:
@@ -84,7 +107,7 @@ def _syncs_cohort_url(
     """
     params = {
         "direction": direction,
-        "active": "1" if active else None,
+        "active": "true" if active else None,
     }
     query = urlencode({key: value for key, value in params.items() if value})
     return "/admin/integrations/syncs" + (f"?{query}" if query else "")
@@ -151,16 +174,53 @@ def _sync_row(job: IntegrationJob, runs: list[IntegrationRun]) -> dict[str, Any]
 def build_syncs_index_data(
     db: Session,
     *,
-    direction: str | None = None,
-    active: bool | None = None,
-) -> dict[str, Any]:
-    sync_jobs = (
-        db.query(IntegrationJob)
-        .filter(IntegrationJob.job_type == IntegrationJobType.sync)
-        .order_by(IntegrationJob.name.asc())
-        .all()
+    list_query: ListQuery,
+) -> SyncsListPage:
+    """Page sync profiles before fetching their latest run and KPI summaries."""
+    if list_query.definition != SYNC_PROFILES_LIST:
+        raise ValueError("Sync profiles list definition is required")
+    conditions = [IntegrationJob.job_type == IntegrationJobType.sync]
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        conditions.append(IntegrationJob.name.ilike(f"%{escaped}%", escape="\\"))
+    if direction := list_query.filter_value("direction"):
+        if direction not in {"pull", "push", "sync"}:
+            raise ValueError("Unsupported sync direction")
+        conditions.append(IntegrationJob.direction == direction)
+    if active := list_query.filter_value("active"):
+        if active not in {"true", "false"}:
+            raise ValueError("active must be true or false")
+        conditions.append(IntegrationJob.is_active.is_(active == "true"))
+
+    total = (
+        db.scalar(select(func.count()).select_from(IntegrationJob).where(*conditions))
+        or 0
     )
-    runs_by_job = _job_runs(db, [job.id for job in sync_jobs])
+    page_meta = PageMeta.from_query(list_query, total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "name": IntegrationJob.name,
+        "created_at": IntegrationJob.created_at,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    sync_jobs = tuple(
+        db.scalars(
+            select(IntegrationJob)
+            .where(*conditions)
+            .order_by(order, IntegrationJob.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
+    )
+    latest_runs = integration_service.integration_runs.latest_for_jobs(
+        db, job_ids=tuple(job.id for job in sync_jobs)
+    )
     failed_records = (
         db.query(IntegrationRecord)
         .filter(IntegrationRecord.status == "failed")
@@ -168,58 +228,51 @@ def build_syncs_index_data(
         .limit(10)
         .all()
     )
-    # KPIs summarise the whole profile set and each drills into its own cohort;
-    # the displayed table is the drill-down, filtered to the active view so a
-    # tile's count always matches the rows its link produces.
-    want_direction = (direction or "").strip().lower() or None
-    displayed_jobs = [
-        job
+    global_total, active_count, pull_count, push_count = db.execute(
+        select(
+            func.count(IntegrationJob.id),
+            func.count(IntegrationJob.id).filter(IntegrationJob.is_active.is_(True)),
+            func.count(IntegrationJob.id).filter(IntegrationJob.direction == "pull"),
+            func.count(IntegrationJob.id).filter(IntegrationJob.direction == "push"),
+        ).where(IntegrationJob.job_type == IntegrationJobType.sync)
+    ).one()
+    sync_rows = tuple(
+        _sync_row(job, [latest_runs[job.id]] if job.id in latest_runs else [])
         for job in sync_jobs
-        if (want_direction is None or job.direction == want_direction)
-        and (active is not True or job.is_active)
-    ]
-    sync_rows = [
-        _sync_row(job, runs_by_job.get(str(job.id), [])) for job in displayed_jobs
-    ]
+    )
     sync_kpis = {
         "total": Kpi(
             label="Profiles",
-            value=StateValue.present(len(sync_jobs)),
+            value=StateValue.present(int(global_total)),
             cohort_url=_syncs_cohort_url(),
         ),
         "active": Kpi(
             label="Active",
-            value=StateValue.present(sum(1 for job in sync_jobs if job.is_active)),
+            value=StateValue.present(int(active_count)),
             cohort_url=_syncs_cohort_url(active=True),
             tone=StatusTone.positive,
         ),
         "pull": Kpi(
             label="Pull",
-            value=StateValue.present(
-                sum(1 for job in sync_jobs if job.direction == "pull")
-            ),
+            value=StateValue.present(int(pull_count)),
             cohort_url=_syncs_cohort_url(direction="pull"),
             tone=StatusTone.info,
         ),
         "push": Kpi(
             label="Push",
-            value=StateValue.present(
-                sum(1 for job in sync_jobs if job.direction == "push")
-            ),
+            value=StateValue.present(int(push_count)),
             cohort_url=_syncs_cohort_url(direction="push"),
             tone=StatusTone.warning,
         ),
     }
-    return {
-        "sync_jobs": displayed_jobs,
-        "sync_rows": sync_rows,
-        "runs_by_job": runs_by_job,
-        "daily_counts": _daily_counts(db),
-        "failed_records": failed_records,
-        "sync_kpis": sync_kpis,
-        "direction_filter": want_direction,
-        "active_only": active is True,
-    }
+    return SyncsListPage(
+        sync_rows=sync_rows,
+        sync_kpis=sync_kpis,
+        daily_counts=_daily_counts(db),
+        failed_records=failed_records,
+        list_query=effective_query,
+        page_meta=page_meta,
+    )
 
 
 def build_sync_detail_data(db: Session, job_id: str) -> dict[str, Any]:

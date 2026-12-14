@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models.comms import SurveyTriggerType
+from app.models.comms import SurveyStatus, SurveyTriggerType
 from app.schemas.comms import SurveyUpdate
 from app.services import surveys as survey_service
 from app.services.auth_dependencies import require_permission
@@ -123,13 +123,44 @@ def _submitted_values(
 
 
 @router.get("", response_class=HTMLResponse)
-def survey_list(request: Request, db: Session = Depends(get_db)):
-    surveys = survey_service.list_surveys(
-        db, None, "created_at", "desc", 200, 0, include_all=True
-    )
+def survey_list(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    status: str | None = None,
+    trigger_type: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    try:
+        list_query = survey_service.SURVEYS_LIST.build_query(
+            search=search,
+            filters={"status": status, "trigger_type": trigger_type},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        result = survey_service.read_surveys_page(db, list_query=list_query)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result.page_meta.page != page:
+        return RedirectResponse(
+            result.list_query.url("/admin/surveys"), status_code=303
+        )
     return templates.TemplateResponse(
         "admin/surveys/index.html",
-        _context(request, db, surveys=surveys),
+        _context(
+            request,
+            db,
+            surveys=result.surveys,
+            list_query=result.list_query,
+            page_meta=result.page_meta,
+            status_options=tuple(item.value for item in SurveyStatus),
+            trigger_options=tuple(item.value for item in SurveyTriggerType),
+        ),
     )
 
 

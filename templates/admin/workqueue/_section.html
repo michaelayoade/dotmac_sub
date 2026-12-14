@@ -1,3 +1,5 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% set workqueue_table_id = "sub-admin-workqueue-section-" ~ section.item_kind.value %}
 <section aria-labelledby="section-{{ section.item_kind.value }}-heading">
     <div class="mb-3 flex items-center justify-between">
         <h2 id="section-{{ section.item_kind.value }}-heading" class="text-lg font-semibold text-slate-900 dark:text-white">{{ section.label }}</h2>
@@ -11,6 +13,7 @@
         {% endfor %}
     </div>
     <div class="workqueue-list hidden overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700" data-workqueue-layout="list">
-        <table class="w-full min-w-[760px] border-collapse text-left"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800"><tr><th class="px-3 py-2">Item</th><th class="px-3 py-2">Why now</th><th class="px-3 py-2">State / timing</th><th class="px-3 py-2 text-right">Actions</th></tr></thead><tbody>{% for row in section.rows %}{% include "admin/workqueue/_row_table.html" %}{% endfor %}</tbody></table>
+        {{ table_column_picker(workqueue_table_id) }}
+        <table class="w-full min-w-[760px] border-collapse text-left" data-dmui-table="{{ workqueue_table_id }}"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800"><tr><th class="px-3 py-2">Item</th><th class="px-3 py-2">Why now</th><th class="px-3 py-2">State / timing</th><th class="px-3 py-2 text-right">Actions</th></tr></thead><tbody>{% for row in section.rows %}{% include "admin/workqueue/_row_table.html" %}{% endfor %}</tbody></table>
     </div>
 </section>

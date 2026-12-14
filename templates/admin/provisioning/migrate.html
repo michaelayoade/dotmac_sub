@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Service Migration - Provisioning{% endblock %}
 
 {% block content %}
@@ -107,7 +107,8 @@
         </div>
 
         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-provisioning-migrate-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700" data-dmui-table="sub-admin-provisioning-migrate-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-2 py-2 text-left font-semibold uppercase text-slate-500"><input type="checkbox" onclick="document.querySelectorAll('.subscriber-check').forEach(cb => cb.checked = this.checked)"></th>
@@ -202,7 +203,8 @@
         <h2 class="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Recent Migration Jobs</h2>
         {% if jobs %}
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-provisioning-migrate-2") }}
+            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700" data-dmui-table="sub-admin-provisioning-migrate-2">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-2 py-1.5 text-left font-semibold uppercase text-slate-500">Job</th>

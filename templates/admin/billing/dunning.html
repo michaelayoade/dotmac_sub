@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     page_header, status_badge
 %}
@@ -123,7 +124,8 @@
         {% endif %}
 
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-billing-dunning-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-dunning-1">
                 <thead>
                     <tr class="border-b border-slate-100 dark:border-slate-700/50">
                         <th scope="col" class="w-12 px-6 py-3">

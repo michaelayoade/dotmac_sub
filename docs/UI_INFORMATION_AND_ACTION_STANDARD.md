@@ -202,9 +202,10 @@ Tables are the primary work surface for repeated operational workflows.
 
 - Every visible column supports identity, comparison, decision, action, or
   evidence.
-- Default to 5-8 business columns plus one action column. Document exceptions
-  for comparison-heavy or audit tables.
-- Put secondary fields on the detail page or in an explicit column chooser.
+- Default to at most five visible columns in total, including Actions when it
+  appears by default. Offer every eligible rendered column in the shared
+  column chooser. More selected columns make the table horizontally scrollable.
+- Put secondary fields on the detail page or in the shared column chooser.
 - Keep common filters visible; place advanced filters behind progressive
   disclosure.
 - Search by domain identifiers used in real operations.
@@ -212,6 +213,8 @@ Tables are the primary work surface for repeated operational workflows.
   datasets. When an exact count would block an operational page, a bounded
   query may show the row range and current page with Previous/Next navigation
   instead; the owning design must name this behavior and its evidence.
+- Hidden detail-page tables fetch their first bounded page when opened. Column
+  choices change presentation and never request the full result set.
 - The System Users table defaults to 25 rows. Its page and page-size requests
   preserve active search, role, status, filters, and sorting. Page links update
   the table without rebuilding the page, keep a usable direct URL and browser

@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge, empty_state, row_action, icon_invoice, icon_view, icon_edit %}
 {% set selection_enabled = invoice_bulk_action_contract is defined and invoice_bulk_action_contract.selection_enabled %}
 <div data-invoice-page
@@ -27,7 +28,8 @@
             </label>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-billing-invoices-table-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-invoices-table-1">
                 <thead>
                     <tr class="border-b border-slate-100 dark:border-slate-700/50">
                         {% if selection_enabled %}

@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Service Teams - Admin{% endblock %}
 
 {% block content %}
@@ -37,7 +37,8 @@
 
     <section class="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-system-service-teams-index-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-system-service-teams-index-1">
                 <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900/40"><tr><th class="px-4 py-3">Team</th><th class="px-4 py-3">Capabilities</th><th class="px-4 py-3">Scope</th><th class="px-4 py-3">Accountable managers</th><th class="px-4 py-3">Members</th><th class="px-4 py-3">Status</th></tr></thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                     {% for team in result.items %}

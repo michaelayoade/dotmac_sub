@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {%- set has_bandwidth = bandwidth is defined and bandwidth -%}
 {%- set bandwidth_map = bandwidth.by_interface_id if has_bandwidth else {} -%}
 {%- set bandwidth_error = bandwidth.error if has_bandwidth else None -%}
@@ -47,7 +48,8 @@
     {% endif %}
     {% if interfaces %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-network-core-devices-interfaces-card-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-core-devices-interfaces-card-1">
             <thead class="bg-slate-50 dark:bg-slate-900/50">
                 <tr>
                     <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider dark:text-slate-400">Name</th>

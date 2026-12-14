@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Import Run - System{% endblock %}
 
 {% block content %}
@@ -69,7 +69,8 @@
     {% endif %}
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-system-import-run-detail-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-system-import-run-detail-1">
             <thead class="bg-slate-50 dark:bg-slate-900/50">
                 <tr>
                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500">#</th>

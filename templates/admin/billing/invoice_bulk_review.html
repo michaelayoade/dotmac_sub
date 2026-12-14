@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/forms/action_form.html" import action_form with context %}
 
 {% block title %}Review Invoice Action - Admin{% endblock %}
@@ -23,7 +24,8 @@
                 <h2 id="invoice-impact-title" class="font-semibold text-slate-900 dark:text-white">Selected impact</h2>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-billing-invoice-bulk-review-1") }}
+                <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-billing-invoice-bulk-review-1">
                     <thead class="bg-slate-50 dark:bg-slate-800/60">
                         <tr>
                             <th class="px-5 py-3 text-left">Invoice ID</th>

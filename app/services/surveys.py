@@ -47,6 +47,12 @@ from app.services.audit_adapter import stage_audit_event
 from app.services.common import apply_ordering, apply_pagination, coerce_uuid
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.owner_commands import (
     CommandContext,
     OwnerCommandDefinition,
@@ -1575,6 +1581,59 @@ def get_survey(db: Session, survey_id: str | UUID) -> Survey:
             "survey_not_found", "Survey not found.", kind="not_found"
         )
     return survey
+
+
+SURVEYS_LIST = ListDefinition(
+    key="surveys",
+    fields=(
+        ListFieldDefinition("name", "Survey", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("trigger_type", "Trigger", filterable=True),
+    ),
+    default_sort="created_at",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SurveyListPage:
+    surveys: tuple[Survey, ...]
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+def read_surveys_page(db: Session, *, list_query: ListQuery) -> SurveyListPage:
+    """Filter the survey registry before exact count and bounded row retrieval."""
+    if list_query.definition != SURVEYS_LIST:
+        raise ValueError("Surveys list definition is required")
+    query = db.query(Survey)
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        query = query.filter(Survey.name.ilike(f"%{escaped}%", escape="\\"))
+    if status := list_query.filter_value("status"):
+        query = query.filter(Survey.status == SurveyStatus(status))
+    if trigger := list_query.filter_value("trigger_type"):
+        query = query.filter(Survey.trigger_type == SurveyTriggerType(trigger))
+
+    page_meta = PageMeta.from_query(list_query, query.count())
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {"name": Survey.name, "created_at": Survey.created_at}[
+        effective_query.sort_by
+    ]
+    direction = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    rows = tuple(
+        query.order_by(direction, Survey.id.desc())
+        .limit(effective_query.per_page)
+        .offset(effective_query.offset)
+        .all()
+    )
+    return SurveyListPage(surveys=rows, list_query=effective_query, page_meta=page_meta)
 
 
 def list_surveys(

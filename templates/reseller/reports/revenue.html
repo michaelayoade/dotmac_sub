@@ -1,5 +1,5 @@
 {% extends "layouts/reseller.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block page_header %}
 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
     <div>
@@ -126,7 +126,8 @@
             </h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200/60 dark:divide-slate-700/60">
+            {{ table_column_picker("sub-reseller-reports-revenue-1") }}
+            <table class="min-w-full divide-y divide-slate-200/60 dark:divide-slate-700/60" data-dmui-table="sub-reseller-reports-revenue-1">
                 <thead>
                     <tr class="bg-slate-50/80 dark:bg-slate-800/50">
                         <th class="px-6 py-4 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Year / Month</th>

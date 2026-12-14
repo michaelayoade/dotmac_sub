@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "admin/support/tickets/_components.html" import ticket_status_badge, ticket_priority_badge %}
 {% set selection_enabled = support_ticket_bulk_action_contract is defined and support_ticket_bulk_action_contract.selection_enabled %}
 
@@ -11,7 +12,8 @@
         Showing tickets {{ page_meta.start_item }} to {{ page_meta.end_item }} of {{ page_meta.total_items }}.
     </p>
     <div class="overflow-x-auto rounded-lg border border-slate-200/70 dark:border-slate-700/70">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-support-tickets-table-1") }}
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-support-tickets-table-1">
             <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900">
                 <tr>
                     {% if selection_enabled %}

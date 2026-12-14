@@ -572,32 +572,28 @@ def build_customer_ledger_view(
     )
     page = min(query.page, total_pages)
     offset = (page - 1) * CUSTOMER_LEDGER_PAGE_SIZE
-    ordered_events = sorted(
-        events,
-        key=lambda event: (event.occurred_at, event.id),
-        reverse=True,
-    )
-    page_events = ordered_events[offset : offset + CUSTOMER_LEDGER_PAGE_SIZE]
-
     # Rows are newest-first. Walk backward from the canonical closing position
     # so every displayed row shows the balance immediately after that event.
+    # The canonical reader already returns ascending (occurred_at, id) order;
+    # stop after the requested page instead of sorting or walking all events.
     balance_by_currency = {
         str(currency): Decimal(str(amount or 0))
         for currency, amount in net_amounts.items()
     }
-    running_balances: dict[str, Decimal] = {}
-    for event in sorted(
-        events,
-        key=lambda item: (item.occurred_at, item.id),
-        reverse=True,
-    ):
+    page_events: list[CustomerFinancialEvent] = []
+    page_balances: list[Decimal] = []
+    for position, event in enumerate(reversed(events)):
+        if position >= offset + CUSTOMER_LEDGER_PAGE_SIZE:
+            break
         currency = display_format.currency_code(event.currency)
         current = balance_by_currency.get(currency, Decimal("0"))
-        running_balances[event.id] = current
+        if position >= offset:
+            page_events.append(event)
+            page_balances.append(current)
         balance_by_currency[currency] = current - event.signed_amount
 
     entries: list[CustomerLedgerEntryView] = []
-    for event in page_events:
+    for event, running_balance in zip(page_events, page_balances, strict=True):
         entries.append(
             CustomerLedgerEntryView(
                 id=_customer_financial_event_display_id(event),
@@ -608,7 +604,7 @@ def build_customer_ledger_view(
                 description=event.memo,
                 occurred_at=event.occurred_at,
                 detail_url=_customer_financial_event_detail_url(event),
-                running_balance=running_balances[event.id],
+                running_balance=running_balance,
             )
         )
 

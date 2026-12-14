@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# Period total is computed by the usage read owner over the complete record
    set (period_total_gb), never summed here over the paginated page. #}
 {% set usage_theme = usage_theme | default('customer') %}
@@ -507,7 +508,8 @@
              {% if usage_enable_records_chart %}
              x-show="recordsView === 'table'"
              {% endif %}>
-            <table class="min-w-full divide-y divide-stone-200/60 dark:divide-stone-700/60">
+            {{ table_column_picker("sub-customer-usage-content-1") }}
+            <table class="min-w-full divide-y divide-stone-200/60 dark:divide-stone-700/60" data-dmui-table="sub-customer-usage-content-1">
                 <thead>
                     <tr class="{{ usage_table_header_bg }}">
                         <th class="px-6 py-4 text-left text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">Date</th>

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_badge, empty_state %}
 {% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% block title %}Sales Orders - Admin{% endblock %}
@@ -101,7 +102,8 @@
         <span class="text-xs font-medium text-slate-500 sm:hidden">{{ agent_performance|length }} agents</span>
       </div>
       <div class="hidden overflow-x-auto sm:block" data-agent-table-wrap>
-        <table class="min-w-full text-sm"><thead class="sticky top-0 z-10 bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900"><tr><th class="px-4 py-2 text-left">Agent</th><th class="px-3 py-2 text-right">Orders</th><th class="px-3 py-2 text-right">Paid</th><th class="px-3 py-2 text-right">Gross Value</th><th class="px-3 py-2 text-right">Collected</th><th class="px-3 py-2 text-right">Outstanding</th></tr></thead>
+        {{ table_column_picker("sub-admin-sales-sales-orders-index-1") }}
+        <table class="min-w-full text-sm" data-dmui-table="sub-admin-sales-sales-orders-index-1"><thead class="sticky top-0 z-10 bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900"><tr><th class="px-4 py-2 text-left">Agent</th><th class="px-3 py-2 text-right">Orders</th><th class="px-3 py-2 text-right">Paid</th><th class="px-3 py-2 text-right">Gross Value</th><th class="px-3 py-2 text-right">Collected</th><th class="px-3 py-2 text-right">Outstanding</th></tr></thead>
         <tbody class="divide-y divide-slate-100 dark:divide-slate-700">{% for row in agent_performance %}<tr data-agent-row data-agent-search-text="{{ row.name|lower }} {{ row.email|lower }}"><td class="px-4 py-2 font-medium text-slate-800 dark:text-slate-100">{{ row.name }}{% if row.email %}<span class="block text-xs font-normal text-slate-500">{{ row.email }}</span>{% endif %}</td><td class="px-3 py-2 text-right">{{ row.orders }}</td><td class="px-3 py-2 text-right">{{ row.paid_orders }}</td><td class="px-3 py-2 text-right">NGN {{ "{:,.0f}".format(row.gross) }}</td><td class="px-3 py-2 text-right text-emerald-600">NGN {{ "{:,.0f}".format(row.collected) }}</td><td class="px-3 py-2 text-right text-amber-600">NGN {{ "{:,.0f}".format(row.outstanding) }}</td></tr>{% else %}<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No agent activity in this period.</td></tr>{% endfor %}<tr class="hidden" data-agent-no-results><td colspan="6" class="px-4 py-8 text-center text-slate-500">No agents match your search.</td></tr></tbody></table>
       </div>
       <div class="hidden border-t border-slate-200 p-3 text-center dark:border-slate-700 sm:block" data-agent-toggle-wrap>
@@ -149,7 +151,8 @@
       </div>
     </div>
     <div data-loading class="absolute inset-0 z-10 hidden place-items-center bg-white/80 dark:bg-slate-900/80"><p class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Loading sales orders…</p></div>
-    <div class="hidden overflow-x-auto sm:block"><table class="w-full min-w-[760px] text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900"><tr>
+    <div class="hidden overflow-x-auto sm:block">{{ table_column_picker("sub-admin-sales-sales-orders-index-2") }}
+<table class="w-full min-w-[760px] text-sm" data-dmui-table="sub-admin-sales-sales-orders-index-2"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900"><tr>
       {{ sort_header(list_query, '/admin/sales/sales-order', 'order_number', 'Order', entity='orders', th_class='w-[16%] px-4 py-2.5 text-left') }}
       <th class="w-[24%] px-3 py-2.5 text-left">Customer & Agent</th><th class="w-[14%] px-3 py-2.5 text-left">Source</th><th class="w-[18%] px-3 py-2.5 text-left">Status</th>
       {{ sort_header(list_query, '/admin/sales/sales-order', 'total', 'Financials', entity='orders', th_class='w-[28%] px-4 py-2.5 text-right') }}

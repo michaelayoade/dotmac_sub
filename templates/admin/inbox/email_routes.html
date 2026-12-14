@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Inbox channel routing - Inbox{% endblock %}
 
 {% block content %}
@@ -730,7 +730,8 @@
             </div>
         </form>
         <div class="overflow-x-auto border-t border-slate-100 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-inbox-email-routes-1") }}
+            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-inbox-email-routes-1">
                 <thead class="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900/40">
                     <tr><th class="px-5 py-2">Channel</th><th class="px-5 py-2">Provider/account</th><th class="px-5 py-2">Default team</th><th class="px-5 py-2">AI</th><th class="px-5 py-2">State</th><th class="px-5 py-2 text-right">Actions</th></tr>
                 </thead>
@@ -800,7 +801,8 @@
             </div>
         </form>
         <div class="overflow-x-auto border-t border-slate-100 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-inbox-email-routes-2") }}
+            <table class="min-w-full divide-y divide-slate-100 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-inbox-email-routes-2">
                 <thead class="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900/40">
                     <tr><th class="px-5 py-2">Intent</th><th class="px-5 py-2">Channel</th><th class="px-5 py-2">Target team</th><th class="px-5 py-2">Threshold</th><th class="px-5 py-2">State</th><th class="px-5 py-2 text-right">Actions</th></tr>
                 </thead>
@@ -879,7 +881,8 @@
         </form>
 
         <div class="overflow-x-auto border-t border-slate-100 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-inbox-email-routes-3") }}
+            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-700" data-dmui-table="sub-admin-inbox-email-routes-3">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr class="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                         <th class="px-5 py-2">Mailbox</th>

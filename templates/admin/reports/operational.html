@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, animation_styles %}
 
 {% block title %}{{ definition.title }} - Admin{% endblock %}
@@ -61,7 +62,8 @@
     {% call card(definition.title, color="violet", padding=False) %}
         {% if report.rows %}
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-reports-operational-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-operational-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40"><tr>{% for column in report.columns %}<th class="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ column }}</th>{% endfor %}</tr></thead>
                 <tbody class="divide-y divide-slate-100 bg-white dark:divide-slate-700 dark:bg-slate-800">
                     {% for row in report.rows %}<tr>{% for value in row %}<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-700 dark:text-slate-200">{% if definition.slug.value == 'online-activity' and loop.index0 == 3 and value != '-' %}<time datetime="{{ value }}">{{ value | app_datetime('%d %b %Y, %I:%M %p') }}</time><span data-online-activity-relative data-timestamp="{{ value }}" aria-hidden="true" class="block text-xs text-slate-500"></span>{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% endfor %}

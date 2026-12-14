@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, detail_header, card, info_grid, info_row,
     status_badge, status_presentation_badge, table_head, table_row, timeline_item,
@@ -162,7 +163,8 @@
         {# ── Appointments Tab ── #}
         <div x-show="tab === 'appointments'" x-cloak class="mt-6 space-y-4">
             {% call card(color="amber", padding=False) %}
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-provisioning-detail-1") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-provisioning-detail-1">
                     {{ table_head([
                         {"label": "Scheduled"},
                         {"label": "Technician"},
@@ -253,7 +255,8 @@
         {# ── Tasks Tab ── #}
         <div x-show="tab === 'tasks'" x-cloak class="mt-6 space-y-4">
             {% call card(color="amber", padding=False) %}
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-provisioning-detail-2") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-provisioning-detail-2">
                     {{ table_head([
                         {"label": "Name"},
                         {"label": "Assigned To"},
@@ -343,7 +346,8 @@
         {# ── Runs Tab ── #}
         <div x-show="tab === 'runs'" x-cloak class="mt-6 space-y-4">
             {% call card(color="amber", padding=False) %}
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-provisioning-detail-3") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-provisioning-detail-3">
                     {{ table_head([
                         {"label": "Workflow"},
                         {"label": "Status"},

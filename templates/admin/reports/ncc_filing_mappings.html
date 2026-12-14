@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header %}
 {% block title %}NCC Filing Mappings{% endblock %}
 {% set input = "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" %}
@@ -49,7 +50,8 @@
       <summary class="cursor-pointer font-medium">Workbook provenance and filing rules</summary>
       <dl class="mt-2 space-y-1"><dt>Dictionary SHA-256</dt><dd class="break-all font-mono">{{ version.profile.dictionary_sha256 }}</dd><dt>Template SHA-256</dt><dd class="break-all font-mono">{{ version.profile.template_sha256 }}</dd></dl>
       <ul class="my-3 list-disc space-y-1 pl-5">{% for difference in version.profile.differences %}<li>{{ difference }}</li>{% endfor %}</ul>
-      <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+      <div class="overflow-x-auto">{{ table_column_picker("sub-admin-reports-ncc-filing-mappings-1") }}
+<table class="w-full text-left text-sm" data-dmui-table="sub-admin-reports-ncc-filing-mappings-1">
         <thead><tr><th scope="col">Field</th><th scope="col">Requirement</th><th scope="col">Dictionary guidance</th></tr></thead>
         <tbody>{% for field in version.profile.fields %}<tr class="border-t border-slate-200 dark:border-slate-700"><td class="py-2 pr-2">{{ field.header }}</td><td class="pr-2">{{ field.requirement }}</td><td class="whitespace-pre-line">{{ field.guidance }}</td></tr>{% endfor %}</tbody>
       </table></div>

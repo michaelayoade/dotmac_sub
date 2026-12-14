@@ -4,8 +4,9 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.logging import get_logger
 from app.models.integration import (
@@ -38,6 +39,12 @@ from app.services.common import (
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
 from app.services.integrations.registry import connector_definition
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.owner_commands import (
     CommandContext,
     OwnerCommandDefinition,
@@ -48,6 +55,63 @@ from app.services.response import ListResponseMixin
 logger = logging.getLogger(__name__)
 
 logger = get_logger(__name__)
+
+INTEGRATION_JOBS_LIST = ListDefinition(
+    key="integration-jobs",
+    fields=(
+        ListFieldDefinition("name", "Job", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("job_type", "Type", filterable=True),
+        ListFieldDefinition("schedule_type", "Schedule", filterable=True),
+        ListFieldDefinition("is_active", "Active", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+INTEGRATION_TARGETS_LIST = ListDefinition(
+    key="integration-targets",
+    fields=(
+        ListFieldDefinition("name", "Target", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("target_type", "Type", filterable=True),
+        ListFieldDefinition("is_active", "Active", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrationTargetStats:
+    total: int
+    active: int
+    by_type: dict[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrationTargetPage:
+    targets: tuple[IntegrationTarget, ...]
+    job_counts: dict[UUID, int]
+    stats: IntegrationTargetStats
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrationJobStats:
+    total: int
+    active: int
+    manual: int
+    scheduled: int
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrationJobPage:
+    jobs: tuple[IntegrationJob, ...]
+    stats: IntegrationJobStats
+    list_query: ListQuery
+    page_meta: PageMeta
 
 
 class IntegrationJobCommandError(DomainError, ValueError):
@@ -338,6 +402,93 @@ def _require_job_binding(
 
 class IntegrationTargets(ListResponseMixin):
     @staticmethod
+    def read_page(db: Session, *, list_query: ListQuery) -> IntegrationTargetPage:
+        """Page targets while calculating summary counts from the whole registry."""
+        if list_query.definition != INTEGRATION_TARGETS_LIST:
+            raise ValueError("Integration targets list definition is required")
+        conditions: list[ColumnElement[bool]] = []
+        if list_query.search:
+            escaped = (
+                list_query.search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            conditions.append(IntegrationTarget.name.ilike(f"%{escaped}%", escape="\\"))
+        if target_type := list_query.filter_value("target_type"):
+            conditions.append(
+                IntegrationTarget.target_type == IntegrationTargetType(target_type)
+            )
+        if active := list_query.filter_value("is_active"):
+            if active not in {"true", "false"}:
+                raise ValueError("is_active must be true or false")
+            conditions.append(IntegrationTarget.is_active.is_(active == "true"))
+
+        total = (
+            db.scalar(
+                select(func.count()).select_from(IntegrationTarget).where(*conditions)
+            )
+            or 0
+        )
+        global_total, active_count = db.execute(
+            select(
+                func.count(IntegrationTarget.id),
+                func.count(IntegrationTarget.id).filter(
+                    IntegrationTarget.is_active.is_(True)
+                ),
+            )
+        ).one()
+        by_type = {
+            (target_type.value if target_type is not None else "custom"): int(count)
+            for target_type, count in db.execute(
+                select(
+                    IntegrationTarget.target_type, func.count(IntegrationTarget.id)
+                ).group_by(IntegrationTarget.target_type)
+            )
+        }
+        page_meta = PageMeta.from_query(list_query, total)
+        effective_query = list_query.with_page(page_meta.page)
+        sort_column = {
+            "name": IntegrationTarget.name,
+            "created_at": IntegrationTarget.created_at,
+        }[effective_query.sort_by]
+        direction = (
+            sort_column.asc()
+            if effective_query.sort_dir == "asc"
+            else sort_column.desc()
+        )
+        targets = tuple(
+            db.scalars(
+                select(IntegrationTarget)
+                .where(*conditions)
+                .order_by(direction, IntegrationTarget.id.desc())
+                .limit(effective_query.per_page)
+                .offset(effective_query.offset)
+            ).all()
+        )
+        target_ids = tuple(target.id for target in targets)
+        job_counts = (
+            {
+                target_id: int(count)
+                for target_id, count in db.execute(
+                    select(IntegrationJob.target_id, func.count(IntegrationJob.id))
+                    .where(IntegrationJob.target_id.in_(target_ids))
+                    .group_by(IntegrationJob.target_id)
+                )
+            }
+            if target_ids
+            else {}
+        )
+        return IntegrationTargetPage(
+            targets=targets,
+            job_counts=job_counts,
+            stats=IntegrationTargetStats(
+                total=int(global_total), active=int(active_count), by_type=by_type
+            ),
+            list_query=effective_query,
+            page_meta=page_meta,
+        )
+
+    @staticmethod
     def create(db: Session, payload: IntegrationTargetCreate):
         target = IntegrationTarget(**payload.model_dump())
         db.add(target)
@@ -431,6 +582,84 @@ class IntegrationTargets(ListResponseMixin):
 
 
 class IntegrationJobs(ListResponseMixin):
+    @staticmethod
+    def read_page(db: Session, *, list_query: ListQuery) -> IntegrationJobPage:
+        """Return exact global stats and one filtered page of jobs."""
+        if list_query.definition != INTEGRATION_JOBS_LIST:
+            raise ValueError("Integration jobs list definition is required")
+        conditions: list[ColumnElement[bool]] = []
+        if list_query.search:
+            escaped = (
+                list_query.search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            conditions.append(IntegrationJob.name.ilike(f"%{escaped}%", escape="\\"))
+        if job_type := list_query.filter_value("job_type"):
+            conditions.append(IntegrationJob.job_type == IntegrationJobType(job_type))
+        if schedule := list_query.filter_value("schedule_type"):
+            conditions.append(
+                IntegrationJob.schedule_type == IntegrationScheduleType(schedule)
+            )
+        if active := list_query.filter_value("is_active"):
+            if active not in {"true", "false"}:
+                raise ValueError("is_active must be true or false")
+            conditions.append(IntegrationJob.is_active.is_(active == "true"))
+
+        total = (
+            db.scalar(
+                select(func.count()).select_from(IntegrationJob).where(*conditions)
+            )
+            or 0
+        )
+        global_total, active_count, manual_count, scheduled_count = db.execute(
+            select(
+                func.count(IntegrationJob.id),
+                func.count(IntegrationJob.id).filter(
+                    IntegrationJob.is_active.is_(True)
+                ),
+                func.count(IntegrationJob.id).filter(
+                    IntegrationJob.schedule_type == IntegrationScheduleType.manual
+                ),
+                func.count(IntegrationJob.id).filter(
+                    IntegrationJob.schedule_type == IntegrationScheduleType.interval
+                ),
+            )
+        ).one()
+        page_meta = PageMeta.from_query(list_query, total)
+        effective_query = list_query.with_page(page_meta.page)
+        sort_columns = {
+            "name": IntegrationJob.name,
+            "created_at": IntegrationJob.created_at,
+        }
+        sort_column = sort_columns[effective_query.sort_by]
+        direction = (
+            sort_column.asc()
+            if effective_query.sort_dir == "asc"
+            else sort_column.desc()
+        )
+        jobs = tuple(
+            db.scalars(
+                select(IntegrationJob)
+                .options(selectinload(IntegrationJob.target))
+                .where(*conditions)
+                .order_by(direction, IntegrationJob.id.desc())
+                .limit(effective_query.per_page)
+                .offset(effective_query.offset)
+            ).all()
+        )
+        return IntegrationJobPage(
+            jobs=jobs,
+            stats=IntegrationJobStats(
+                total=int(global_total),
+                active=int(active_count),
+                manual=int(manual_count),
+                scheduled=int(scheduled_count),
+            ),
+            list_query=effective_query,
+            page_meta=page_meta,
+        )
+
     @staticmethod
     def create(db: Session, payload: IntegrationJobCreate):
         target = db.get(IntegrationTarget, payload.target_id)
@@ -618,6 +847,36 @@ class IntegrationJobs(ListResponseMixin):
 
 
 class IntegrationRuns(ListResponseMixin):
+    @staticmethod
+    def latest_for_jobs(
+        db: Session, *, job_ids: tuple[UUID, ...]
+    ) -> dict[UUID, IntegrationRun]:
+        """Fetch only one latest run per job in a single database query."""
+        if not job_ids:
+            return {}
+        ranked = (
+            select(
+                IntegrationRun.id.label("run_id"),
+                func.row_number()
+                .over(
+                    partition_by=IntegrationRun.job_id,
+                    order_by=(
+                        IntegrationRun.started_at.desc(),
+                        IntegrationRun.id.desc(),
+                    ),
+                )
+                .label("position"),
+            )
+            .where(IntegrationRun.job_id.in_(job_ids))
+            .subquery()
+        )
+        runs = db.scalars(
+            select(IntegrationRun)
+            .join(ranked, IntegrationRun.id == ranked.c.run_id)
+            .where(ranked.c.position == 1)
+        ).all()
+        return {run.job_id: run for run in runs}
+
     @staticmethod
     def list(
         db: Session,

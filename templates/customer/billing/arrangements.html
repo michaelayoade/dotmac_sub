@@ -1,5 +1,5 @@
 {% extends "layouts/customer.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Payment Arrangements - Customer Portal{% endblock %}
 
 {% block content %}
@@ -63,7 +63,8 @@
             <h2 class="text-base font-semibold text-slate-900 dark:text-white">All Arrangements</h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-customer-billing-arrangements-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-customer-billing-arrangements-1">
                 <thead class="bg-slate-50 dark:bg-slate-800/50">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Arrangement</th>

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, action_button, status_badge, row_action, empty_state, card, icon_plus, icon_view, icon_shield, animation_styles %}
 
 {% block title %}VPN - Admin{% endblock %}
@@ -99,7 +100,8 @@
             <span class="rounded-lg bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">{{ openvpn_clients|length }}</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full">
+            {{ table_column_picker("sub-admin-network-vpn-index-1") }}
+            <table class="min-w-full" data-dmui-table="sub-admin-network-vpn-index-1">
                 <thead>
                     <tr class="border-b border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-800/70">
                         <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Client</th>
@@ -287,7 +289,8 @@
             <span class="rounded-lg bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-900/30 dark:text-violet-400">{{ peers | length }}</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full">
+            {{ table_column_picker("sub-admin-network-vpn-index-2") }}
+            <table class="min-w-full" data-dmui-table="sub-admin-network-vpn-index-2">
                 <thead>
                     <tr class="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-slate-100/50 dark:border-slate-700/50 dark:from-slate-800/80 dark:to-slate-800/50">
                         <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Peer</th>

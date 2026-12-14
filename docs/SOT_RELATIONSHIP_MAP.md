@@ -3724,6 +3724,17 @@ will reject.
 
 ## UI List Projections
 
+`ui.customer_billing_tables` owns the customer-detail invoice and payment
+table projection. A typed account-scoped query filters and counts active
+financial rows before loading one bounded page with stable ordering. It uses
+`ui.list_contracts` for declared search/filter/sort capabilities, page
+metadata, and canonical query URLs. The
+authenticated admin route checks the relevant billing read permission and
+loads the table only when its tab opens. The shared column chooser operates on
+rendered columns and never expands the database query. Migration 715 adds the
+account and active payment lookup index used by the bounded payment query;
+the invoice account lookup uses its existing composite index.
+
 1. `ui.list_contracts` owns normalized list query state, list capability
    declarations, page metadata, and canonical URL serialization.
 2. Each resource declares one projection owner for its searchable fields,

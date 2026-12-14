@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, stats_card, action_button, status_badge, status_presentation_badge, row_action, empty_state, filter_bar, filter_select, search_input, icon_plus, icon_view, icon_edit, icon_cpu, icon_check_circle, icon_warning, icon_server, icon_users, animation_styles %}
 
 {% block title %}ONT Fleet - Admin{% endblock %}
@@ -298,7 +299,8 @@
         {% if unconfigured_entries %}
         <div class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-network-onts-index-1") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-index-1">
                     <thead class="bg-slate-50 dark:bg-slate-900/40">
                         <tr>
                             <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">OLT</th>
@@ -485,7 +487,8 @@
                 <div id="bulk-result" class="px-4" aria-live="polite" aria-atomic="true"></div>
 
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-onts-index-2") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-onts-index-2">
                     <thead>
                         <tr class="border-b border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-900/40">
                             <th scope="col" class="w-10 px-3 py-2">
@@ -674,7 +677,8 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-admin-network-onts-index-3") }}
+                <table class="min-w-full" data-dmui-table="sub-admin-network-onts-index-3">
                     <thead>
                         <tr class="border-b border-slate-100 bg-slate-50 dark:border-slate-700/50 dark:bg-slate-900/40">
                             <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Serial</th>

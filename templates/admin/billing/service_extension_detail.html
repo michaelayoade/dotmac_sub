@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, card, status_presentation_badge, timeline_item %}
 
 {% block title %}Service Extension - Admin{% endblock %}
@@ -54,7 +55,8 @@
     {% if detail.selected_customers %}
     {% call card("Selected customers", color="amber") %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-billing-service-extension-detail-1") }}
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-billing-service-extension-detail-1">
             <thead>
                 <tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <th class="px-4 py-3">Customer</th>
@@ -151,7 +153,8 @@
     {% call card("Service grant intervals (sample)", color="amber") %}
     {% if detail.sample_subscriptions %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-billing-service-extension-detail-2") }}
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-billing-service-extension-detail-2">
             <thead>
                 <tr class="text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <th class="px-4 py-3">Subscriber</th>

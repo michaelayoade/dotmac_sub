@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, detail_header, card, info_grid, info_row,
     metric_row, timeline_item, table_head, status_badge, status_presentation_badge,
@@ -317,7 +318,8 @@
                 {% set line_items = invoice.lines if invoice.lines is defined else (invoice.line_items if invoice.line_items is defined else (invoice.items if invoice.items is defined else [])) %}
                 {% if line_items %}
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-billing-invoice-detail-1") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-invoice-detail-1">
                         {{ table_head([
                             {"label": "Description"},
                             {"label": "Qty"},

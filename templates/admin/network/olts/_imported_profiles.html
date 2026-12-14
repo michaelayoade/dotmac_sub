@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# Imported OLT profile source-of-truth panel #}
 {% from "components/ui/macros.html" import empty_state %}
 
@@ -93,7 +94,8 @@
         <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Saved Profile Bundles</h3>
         {% if profile_bundles %}
         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-olts-imported-profiles-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-1">
                 <caption class="sr-only">Saved OLT profile bundles</caption>
                 <thead class="bg-slate-50 dark:bg-slate-800">
                     <tr>
@@ -146,7 +148,8 @@
         <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Imported GEM Mappings</h3>
         {% if gem_mappings %}
         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-olts-imported-profiles-2") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-2">
                 <caption class="sr-only">Imported line profile GEM mappings</caption>
                 <thead class="bg-slate-50 dark:bg-slate-800">
                     <tr>
@@ -193,7 +196,8 @@
         </div>
         {% if service_ports %}
         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-olts-imported-profiles-3") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-3">
                 <caption class="sr-only">Imported OLT service ports</caption>
                 <thead class="bg-slate-50 dark:bg-slate-800">
                     <tr>
@@ -299,7 +303,8 @@
 
         {% if profile_mappings %}
         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-olts-imported-profiles-4") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-4">
                 <caption class="sr-only">Imported OLT equipment mappings</caption>
                 <thead class="bg-slate-50 dark:bg-slate-800">
                     <tr>
@@ -344,7 +349,8 @@
             <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Imported Line Profiles</h3>
             {% if line_profiles %}
             <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-network-olts-imported-profiles-5") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-5">
                     <caption class="sr-only">Imported line profiles</caption>
                     <thead class="bg-slate-50 dark:bg-slate-800">
                         <tr>
@@ -373,7 +379,8 @@
             <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-white">Imported Service Profiles</h3>
             {% if service_profiles %}
             <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-network-olts-imported-profiles-6") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-olts-imported-profiles-6">
                     <caption class="sr-only">Imported service profiles</caption>
                     <thead class="bg-slate-50 dark:bg-slate-800">
                         <tr>

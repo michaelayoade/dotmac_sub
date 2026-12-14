@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% set filter_base = '/admin/reports/ncc-complaints' %}
 {% set active_cohort = list_query.filter_value('cohort') %}
 {% set change = overview.opened_change_percent %}
@@ -78,7 +79,8 @@
         <span><span aria-hidden="true" class="mr-1 inline-block w-3 border-t-2 border-dashed border-slate-500 align-middle"></span>Prior week</span>
         <details class="ml-auto">
           <summary class="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-amber-600">Daily counts</summary>
-          <table class="mt-1 text-left tabular-nums" data-ncc-opening-counts>
+          {{ table_column_picker("sub-admin-reports-ncc-complaints-overview-1") }}
+          <table class="mt-1 text-left tabular-nums" data-ncc-opening-counts data-dmui-table="sub-admin-reports-ncc-complaints-overview-1">
             <thead><tr><th scope="col" class="pr-2">Day</th><th scope="col" class="pr-2">Selected</th><th scope="col">Prior</th></tr></thead>
             <tbody>
             {% for day in overview.days %}

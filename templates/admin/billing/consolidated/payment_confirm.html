@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, ambient_background %}
 
 {% block title %}Confirm consolidated payment{% endblock %}
@@ -39,7 +40,8 @@
 
   <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
     <h2 class="border-b border-slate-200 px-5 py-3 font-semibold dark:border-slate-700">Exact invoice ledger transactions</h2>
-    <table class="w-full text-sm">
+    {{ table_column_picker("sub-admin-billing-consolidated-payment-confirm-1") }}
+    <table class="w-full text-sm" data-dmui-table="sub-admin-billing-consolidated-payment-confirm-1">
       <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500 dark:bg-slate-900/40">
         <tr><th class="px-5 py-3">Invoice</th><th class="px-5 py-3">Subscriber</th><th class="px-5 py-3 text-right">Before</th><th class="px-5 py-3 text-right">Credit</th><th class="px-5 py-3 text-right">After</th></tr>
       </thead>

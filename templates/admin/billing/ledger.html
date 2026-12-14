@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, empty_state, animation_styles
@@ -130,7 +131,8 @@
     {# ── Ledger Table ── #}
     {% call card(color="emerald", padding=False) %}
         <div class="overflow-x-auto">
-            <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-billing-ledger-1") }}
+            <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-ledger-1">
                 <colgroup>
                     <col class="w-[17%]">
                     <col class="w-[13%]">

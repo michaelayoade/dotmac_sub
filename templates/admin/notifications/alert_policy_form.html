@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, table_head, table_row, status_badge,
     info_row, info_grid, card, animation_styles
@@ -131,7 +132,8 @@
             </a>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-notifications-alert-policy-form-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-notifications-alert-policy-form-1">
                 {{ table_head([
                     {"label": "Step"},
                     {"label": "Delay"},

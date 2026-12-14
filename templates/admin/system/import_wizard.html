@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Import Wizard - System{% endblock %}
 
 {% block content %}
@@ -149,7 +149,8 @@
         </div>
         {% if import_jobs %}
         <div class="mt-4 overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-system-import-wizard-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-700" data-dmui-table="sub-admin-system-import-wizard-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-2 py-1.5 text-left font-semibold uppercase text-slate-500">Job ID</th>
@@ -183,7 +184,8 @@
             <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Rollback window: {{ rollback_window_hours }} hour(s).</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-system-import-wizard-2") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-system-import-wizard-2">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-slate-500">Timestamp</th>

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, card, status_badge, icon_warning %}
 {% from "admin/network/routers/_health.html" import finding_card %}
 
@@ -91,7 +92,8 @@
     </div>
     {% if findings %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-drift-index-1") }}
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-drift-index-1">
             <thead>
                 <tr class="text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
                     <th class="px-3 py-2">Severity</th>

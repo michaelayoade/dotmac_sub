@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import
     ambient_background, detail_header, card, info_grid, info_row,
     metric_row, status_presentation_badge, table_head, table_row,
@@ -103,7 +104,8 @@
             {% call card("Invoice Allocations", icon='<svg class="h-4 w-4 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>', color="blue", padding=False) %}
                 {% if payment.allocations %}
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-billing-payment-detail-1") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-detail-1">
                         {{ table_head([
                             {"label": "Invoice"},
                             {"label": "Amount", "align": "right"},
@@ -140,7 +142,8 @@
             {% call card("Ledger Entries", icon='<svg class="h-4 w-4 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>', color="teal", padding=False) %}
                 {% if payment.ledger_entries %}
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-billing-payment-detail-2") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-payment-detail-2">
                         {{ table_head([
                             {"label": "Entry"},
                             {"label": "Type"},

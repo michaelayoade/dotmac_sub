@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, empty_state, status_presentation_badge, table_head, animation_styles, icon_archive %}
 
 {% block title %}Tax Source Register - Admin{% endblock %}
@@ -34,7 +35,8 @@
 
     {% if wht_records %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-billing-tax-accounting-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-tax-accounting-1">
             {{ table_head(["Recognized", "Customer / account", "Status", "Receivable", "Certificate", "Action"]) }}
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
             {% for record in wht_records %}

@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}{{ 'Edit' if subscription.id else 'New' }} Subscription - Admin{% endblock %}
 
 {% block content %}
@@ -248,7 +248,8 @@
                     </div>
                     <div class="overflow-y-auto p-6">
                         <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                            {{ table_column_picker("sub-admin-catalog-subscription-form-1") }}
+                            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-catalog-subscription-form-1">
                                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                                     <tr>
                                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Setting</th>

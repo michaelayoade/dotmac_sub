@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Service Availability - Admin{% endblock %}
 {% block content %}
 <div class="space-y-6">
@@ -54,7 +55,8 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Shared elements this customer sits behind. Overlapping outages count once, not once per element.</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-customers-availability-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-customers-availability-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40"><tr>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Element</th>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Role</th>
@@ -83,7 +85,8 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Last-mile faults raised as tickets, which count against this customer's availability on top of shared infrastructure.</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-customers-availability-2") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-customers-availability-2">
                 <thead class="bg-slate-50 dark:bg-slate-900/40"><tr>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Ticket</th>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Opened</th>

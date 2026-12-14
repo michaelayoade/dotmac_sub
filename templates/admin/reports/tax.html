@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, empty_state, status_presentation_badge, animation_styles, icon_chart_bar %}
 {% block title %}Tax Accounting Report - Admin{% endblock %}
 {% block content %}
@@ -48,7 +49,8 @@
     {% call card("Output tax by invoice", color="brand") %}
     {% if invoice_rows %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-tax-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-tax-1">
             <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Invoice</th><th class="px-4 py-3">Tax point</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Tax</th><th class="px-4 py-3 text-right">Gross total</th></tr></thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                 {% for row in invoice_rows %}
@@ -72,7 +74,8 @@
     {% call card("Output-tax adjustments by credit note", color="brand") %}
     {% if credit_note_rows %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-tax-2") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-tax-2">
             <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Credit note</th><th class="px-4 py-3">Recognized</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Tax adjustment</th><th class="px-4 py-3 text-right">Gross credit</th></tr></thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                 {% for row in credit_note_rows %}
@@ -96,7 +99,8 @@
     {% call card("Withholding-tax receivables", color="brand") %}
     {% if wht_rows %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-reports-tax-3") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-reports-tax-3">
             <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Recognized</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Gross settlement</th><th class="px-4 py-3 text-right">Net cash</th><th class="px-4 py-3 text-right">WHT receivable</th></tr></thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                 {% for row in wht_rows %}

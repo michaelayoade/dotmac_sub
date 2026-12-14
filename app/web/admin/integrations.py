@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import SecretStr
@@ -126,14 +126,46 @@ def _base_context(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("system:settings:read"))],
 )
-def integrations_overview(request: Request, db: Session = Depends(get_db)):
+def integrations_overview(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    connector_type: str | None = None,
+    auth_type: str | None = None,
+    is_active: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     """Main integrations page with connector inventory and integration actions."""
-    state = web_integrations_service.build_connectors_list_data(db)
+    try:
+        list_query = web_integrations_service.CONNECTOR_CONFIGS_LIST.build_query(
+            search=search,
+            filters={
+                "connector_type": connector_type,
+                "auth_type": auth_type,
+                "is_active": is_active,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_integrations_service.build_connectors_list_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    list_url = "/admin/integrations/"
+    if state["page_meta"].page != page:
+        return RedirectResponse(state["list_query"].url(list_url), status_code=303)
 
     context = _base_context(request, db, active_page="integrations")
     context.update(
         {
             **state,
+            "list_url": list_url,
             "page_title": "Integrations",
             "page_subtitle": "Manage integrations, connectors, syncs, and external system access",
             "table_title": "Connectors",
@@ -240,20 +272,41 @@ def integrations_runtime_posture(request: Request, db: Session = Depends(get_db)
 )
 def syncs_list(
     request: Request,
+    search: str | None = Query(default=None, max_length=160),
     direction: str | None = None,
     active: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
     """Generic sync profiles across external systems."""
-    state = web_integration_syncs_service.build_syncs_index_data(
-        db,
-        direction=direction,
-        active=active in ("1", "true", "on", "yes"),
-    )
+    try:
+        list_query = web_integration_syncs_service.SYNC_PROFILES_LIST.build_query(
+            search=search,
+            filters={
+                "direction": direction,
+                "active": "true" if active in ("1", "on", "yes") else active,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_integration_syncs_service.build_syncs_index_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if state.page_meta.page != page:
+        return RedirectResponse(
+            state.list_query.url("/admin/integrations/syncs"), status_code=303
+        )
     context = _base_context(request, db, active_page="syncs")
     context.update(
         {
-            **state,
+            **state.to_context(),
             "recent_activities": recent_activity_for_paths(
                 db, ["/admin/integrations/syncs"]
             ),
@@ -356,14 +409,46 @@ def sync_configure(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("system:settings:read"))],
 )
-def connectors_list(request: Request, db: Session = Depends(get_db)):
+def connectors_list(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    connector_type: str | None = None,
+    auth_type: str | None = None,
+    is_active: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
     """List all connector configurations."""
-    state = web_integrations_service.build_connectors_list_data(db)
+    try:
+        list_query = web_integrations_service.CONNECTOR_CONFIGS_LIST.build_query(
+            search=search,
+            filters={
+                "connector_type": connector_type,
+                "auth_type": auth_type,
+                "is_active": is_active,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_integrations_service.build_connectors_list_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    list_url = "/admin/integrations/connectors"
+    if state["page_meta"].page != page:
+        return RedirectResponse(state["list_query"].url(list_url), status_code=303)
 
     context = _base_context(request, db, active_page="connectors")
     context.update(
         {
             **state,
+            "list_url": list_url,
             "recent_activities": recent_activity_for_paths(db, ["/admin/integrations"]),
         }
     )
@@ -626,14 +711,41 @@ def connector_embed(request: Request, connector_id: str, db: Session = Depends(g
 
 
 @router.get("/targets", response_class=HTMLResponse)
-def targets_list(request: Request, db: Session = Depends(get_db)):
-    """List all integration targets."""
-    state = web_integrations_service.build_targets_list_data(db)
+def targets_list(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    target_type: str | None = None,
+    is_active: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """List a bounded target page with whole-registry statistics."""
+    try:
+        list_query = integration_service.INTEGRATION_TARGETS_LIST.build_query(
+            search=search,
+            filters={"target_type": target_type, "is_active": is_active},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_integrations_service.build_targets_list_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if state.page.page_meta.page != page:
+        return RedirectResponse(
+            state.page.list_query.url("/admin/integrations/targets"), status_code=303
+        )
 
     context = _base_context(request, db, active_page="targets")
     context.update(
         {
-            **state,
+            **state.to_context(),
             "recent_activities": recent_activity_for_paths(db, ["/admin/integrations"]),
         }
     )
@@ -716,14 +828,44 @@ def target_detail(request: Request, target_id: str, db: Session = Depends(get_db
 
 
 @router.get("/jobs", response_class=HTMLResponse)
-def jobs_list(request: Request, db: Session = Depends(get_db)):
-    """List all integration jobs."""
-    state = web_integrations_service.build_jobs_list_data(db)
+def jobs_list(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    job_type: str | None = None,
+    schedule_type: str | None = None,
+    is_active: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """List a bounded job page with whole-registry summary statistics."""
+    try:
+        list_query = integration_service.INTEGRATION_JOBS_LIST.build_query(
+            search=search,
+            filters={
+                "job_type": job_type,
+                "schedule_type": schedule_type,
+                "is_active": is_active,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_integrations_service.build_jobs_list_data(db, list_query=list_query)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if state.page.page_meta.page != page:
+        return RedirectResponse(
+            state.page.list_query.url("/admin/integrations/jobs"), status_code=303
+        )
 
     context = _base_context(request, db, active_page="jobs")
     context.update(
         {
-            **state,
+            **state.to_context(),
             "recent_activities": recent_activity_for_paths(db, ["/admin/integrations"]),
         }
     )
@@ -869,14 +1011,40 @@ def job_run(job_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/webhooks", response_class=HTMLResponse)
-def webhooks_list(request: Request, db: Session = Depends(get_db)):
-    """List all webhook endpoints."""
-    state = webhooks_service.build_webhooks_list_data(db)
+def webhooks_list(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    state: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """List a bounded webhook endpoint page."""
+    try:
+        list_query = webhooks_service.WEBHOOK_ENDPOINTS_LIST.build_query(
+            search=search,
+            filters={"state": state},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        list_state = webhooks_service.build_webhooks_list_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if list_state.page_meta.page != page:
+        return RedirectResponse(
+            list_state.list_query.url("/admin/integrations/webhooks"), status_code=303
+        )
 
     context = _base_context(request, db, active_page="webhooks")
     context.update(
         {
-            **state,
+            **list_state.to_context(),
             "recent_activities": recent_activity_for_paths(db, ["/admin/integrations"]),
         }
     )

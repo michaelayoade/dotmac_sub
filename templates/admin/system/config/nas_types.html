@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import icon_cog, ambient_background, page_header, card, status_badge, empty_state, animation_styles %}
 {% block title %}NAS Types - Admin{% endblock %}
 {% block content %}
@@ -8,7 +9,8 @@
     {% call card("Configured NAS Types", color="blue") %}
     {% if nas_types %}
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-system-config-nas-types-1") }}
+        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-system-config-nas-types-1">
             <thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"><th class="px-4 py-3">Name</th><th class="px-4 py-3">MikroTik API</th></tr></thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                 {% for t in nas_types %}

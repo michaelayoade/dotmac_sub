@@ -1,10 +1,12 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# Ethernet port status table — loaded via HTMX into Network tab #}
 {% from "components/ui/macros.html" import card, empty_state %}
 
 {% call card("Ethernet Ports", color="blue") %}
 {% if ethernet_ports %}
 <div class="overflow-x-auto">
-    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+    {{ table_column_picker("sub-admin-network-onts-ethernet-ports-partial-1") }}
+    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-ethernet-ports-partial-1">
         <thead class="bg-slate-50 dark:bg-slate-800">
             <tr>
                 <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Port</th>

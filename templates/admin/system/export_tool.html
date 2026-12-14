@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Export Tool - System{% endblock %}
 
 {% block content %}
@@ -241,7 +241,8 @@
         <h2 class="mb-3 text-lg font-semibold text-slate-900 dark:text-white">Existing Schedules</h2>
         {% if export_schedules %}
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-system-export-tool-1") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-system-export-tool-1">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-3 py-2 text-left font-medium text-slate-600 dark:text-slate-300">Name</th>
@@ -300,7 +301,8 @@
         <h2 class="mb-3 text-lg font-semibold text-slate-900 dark:text-white">Background Export Jobs</h2>
         {% if export_jobs %}
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-system-export-tool-2") }}
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-system-export-tool-2">
                 <thead class="bg-slate-50 dark:bg-slate-900/40">
                     <tr>
                         <th class="px-3 py-2 text-left font-medium text-slate-600 dark:text-slate-300">ID</th>

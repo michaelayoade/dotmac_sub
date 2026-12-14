@@ -524,7 +524,7 @@ def _build_common_financials(db: Session, accounts: Sequence[Subscriber]):
             .filter(Invoice.account_id.in_(account_ids))
             .filter(Invoice.is_active.is_(True))
             .order_by(func.coalesce(Invoice.issued_at, Invoice.created_at).desc())
-            .limit(10)
+            .limit(5)
             .all()
         )
         payments = (
@@ -532,7 +532,7 @@ def _build_common_financials(db: Session, accounts: Sequence[Subscriber]):
             .filter(Payment.account_id.in_(account_ids))
             .filter(Payment.is_active.is_(True))
             .order_by(func.coalesce(Payment.paid_at, Payment.created_at).desc())
-            .limit(10)
+            .limit(5)
             .all()
         )
 

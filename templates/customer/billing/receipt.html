@@ -1,5 +1,5 @@
 {% extends "layouts/customer.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Payment Receipt - My Account{% endblock %}
 
 {% block content %}
@@ -55,7 +55,8 @@
             </div>
 
             <div class="mt-7 overflow-hidden rounded-lg border border-stone-200 dark:border-stone-700">
-                <table class="min-w-full">
+                {{ table_column_picker("sub-customer-billing-receipt-1") }}
+                <table class="min-w-full" data-dmui-table="sub-customer-billing-receipt-1">
                     <thead class="bg-[#176f37] text-white">
                         <tr>
                             <th class="px-4 py-3 text-left text-xs font-black">INVOICE</th>

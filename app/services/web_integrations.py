@@ -6,14 +6,16 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
+from typing import TypedDict, cast
 from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
-from sqlalchemy import case, func
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
+from app.models.connector import ConnectorAuthType, ConnectorConfig, ConnectorType
 from app.models.integration import (
     IntegrationJob,
     IntegrationRun,
@@ -37,9 +39,36 @@ from app.services.integrations.runtime_execution import (
     build_execution_context,
     validate_connection,
 )
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.validators.forms import parse_uuid
 
 logger = logging.getLogger(__name__)
+
+CONNECTOR_CONFIGS_LIST = ListDefinition(
+    key="connector-configurations",
+    fields=(
+        ListFieldDefinition("name", "Connector", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("connector_type", "Type", filterable=True),
+        ListFieldDefinition("auth_type", "Authentication", filterable=True),
+        ListFieldDefinition("is_active", "State", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
+
+class ConnectorListData(TypedDict):
+    connectors: tuple[ConnectorConfig, ...]
+    managed_connectors: list[dict[str, object]]
+    stats: dict[str, object]
+    list_query: ListQuery
+    page_meta: PageMeta
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,15 +298,55 @@ def connector_stats(connectors: list) -> dict[str, object]:
     return stats
 
 
-def build_connectors_list_data(db) -> dict[str, object]:
-    connectors = connector_service.connector_configs.list_all(
-        db=db,
-        connector_type=None,
-        auth_type=None,
-        order_by="name",
-        order_dir="asc",
-        limit=100,
-        offset=0,
+def build_connectors_list_data(
+    db: Session, *, list_query: ListQuery | None = None
+) -> ConnectorListData:
+    """Page connector configurations and calculate whole-registry statistics."""
+    list_query = list_query or CONNECTOR_CONFIGS_LIST.build_query(
+        search=None, filters={}
+    )
+    if list_query.definition != CONNECTOR_CONFIGS_LIST:
+        raise ValueError("Connector configurations list definition is required")
+    conditions: list[ColumnElement[bool]] = []
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        conditions.append(ConnectorConfig.name.ilike(f"%{escaped}%", escape="\\"))
+    if connector_type := list_query.filter_value("connector_type"):
+        conditions.append(
+            ConnectorConfig.connector_type == ConnectorType(connector_type)
+        )
+    if auth_type := list_query.filter_value("auth_type"):
+        conditions.append(ConnectorConfig.auth_type == ConnectorAuthType(auth_type))
+    if is_active := list_query.filter_value("is_active"):
+        if is_active not in {"true", "false"}:
+            raise ValueError("is_active must be true or false")
+        conditions.append(ConnectorConfig.is_active.is_(is_active == "true"))
+
+    total = (
+        db.scalar(select(func.count()).select_from(ConnectorConfig).where(*conditions))
+        or 0
+    )
+    page_meta = PageMeta.from_query(list_query, total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "name": ConnectorConfig.name,
+        "created_at": ConnectorConfig.created_at,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    connectors = tuple(
+        db.scalars(
+            select(ConnectorConfig)
+            .where(*conditions)
+            .order_by(order, ConnectorConfig.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
     )
     installations_rows = [
         row
@@ -294,16 +363,42 @@ def build_connectors_list_data(db) -> dict[str, object]:
         }
         for installation in installations_rows
     ]
-    stats = connector_stats(connectors)
-    stats["total"] += len(managed_connectors)
-    stats["active"] += sum(
-        row.state == IntegrationInstallationState.enabled.value
-        for row in installations_rows
-    )
+    config_total, config_active = db.execute(
+        select(
+            func.count(ConnectorConfig.id),
+            func.count(ConnectorConfig.id).filter(ConnectorConfig.is_active.is_(True)),
+        )
+    ).one()
+    managed_total, managed_active = db.execute(
+        select(
+            func.count(IntegrationInstallation.id),
+            func.count(IntegrationInstallation.id).filter(
+                IntegrationInstallation.state
+                == IntegrationInstallationState.enabled.value
+            ),
+        ).where(
+            IntegrationInstallation.state != IntegrationInstallationState.retired.value
+        )
+    ).one()
+    by_type = {
+        (connector_type.value if connector_type else "custom"): int(count)
+        for connector_type, count in db.execute(
+            select(
+                ConnectorConfig.connector_type, func.count(ConnectorConfig.id)
+            ).group_by(ConnectorConfig.connector_type)
+        )
+    }
+    stats = {
+        "total": int(config_total) + int(managed_total),
+        "active": int(config_active) + int(managed_active),
+        "by_type": by_type,
+    }
     return {
         "connectors": connectors,
         "managed_connectors": managed_connectors,
         "stats": stats,
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 
@@ -889,36 +984,31 @@ def _probe_embedded_url_health(url: str) -> tuple[str, int | None, str]:
     )
 
 
-def target_stats(targets: list) -> dict[str, object]:
-    by_type: dict[str, int] = {}
-    stats = {
-        "total": len(targets),
-        "active": sum(1 for t in targets if t.is_active),
-        "by_type": by_type,
-    }
-    for target in targets:
-        ttype = (
-            target.target_type.value
-            if hasattr(target.target_type, "value")
-            else str(target.target_type or "custom")
+@dataclass(frozen=True, slots=True)
+class IntegrationTargetsListData:
+    page: integration_service.IntegrationTargetPage
+
+    def to_context(self) -> dict[str, object]:
+        return {
+            "targets": self.page.targets,
+            "job_counts": {
+                str(target_id): count
+                for target_id, count in self.page.job_counts.items()
+            },
+            "stats": self.page.stats,
+            "list_query": self.page.list_query,
+            "page_meta": self.page.page_meta,
+        }
+
+
+def build_targets_list_data(
+    db: Session, *, list_query: ListQuery
+) -> IntegrationTargetsListData:
+    return IntegrationTargetsListData(
+        page=integration_service.integration_targets.read_page(
+            db, list_query=list_query
         )
-        by_type[ttype] = by_type.get(ttype, 0) + 1
-    return stats
-
-
-def build_targets_list_data(db) -> dict[str, object]:
-    targets = integration_service.integration_targets.list_all(
-        db=db,
-        target_type=None,
-        order_by="name",
-        order_dir="asc",
-        limit=100,
-        offset=0,
     )
-    return {
-        "targets": targets,
-        "stats": target_stats(targets),
-    }
 
 
 def create_target(
@@ -940,49 +1030,32 @@ def create_target(
     return integration_service.integration_targets.create(db, payload)
 
 
-def job_stats(jobs: list) -> dict[str, int]:
-    def _schedule_value(item):
-        schedule = getattr(item, "schedule_type", None)
-        if hasattr(schedule, "value"):
-            return schedule.value
-        return str(schedule) if schedule else None
+@dataclass(frozen=True, slots=True)
+class IntegrationJobsListData:
+    page: integration_service.IntegrationJobPage
+    last_runs: dict[str, IntegrationRun]
 
-    return {
-        "total": len(jobs),
-        "active": sum(1 for j in jobs if j.is_active),
-        "manual": sum(1 for j in jobs if _schedule_value(j) == "manual"),
-        "scheduled": sum(1 for j in jobs if _schedule_value(j) == "interval"),
-    }
+    def to_context(self) -> dict[str, object]:
+        return {
+            "jobs": self.page.jobs,
+            "last_runs": self.last_runs,
+            "stats": self.page.stats,
+            "list_query": self.page.list_query,
+            "page_meta": self.page.page_meta,
+        }
 
 
-def build_jobs_list_data(db) -> dict[str, object]:
-    jobs = integration_service.integration_jobs.list_all(
-        db=db,
-        target_id=None,
-        job_type=None,
-        schedule_type=None,
-        order_by="name",
-        order_dir="asc",
-        limit=100,
-        offset=0,
+def build_jobs_list_data(
+    db: Session, *, list_query: ListQuery
+) -> IntegrationJobsListData:
+    page = integration_service.integration_jobs.read_page(db, list_query=list_query)
+    latest = integration_service.integration_runs.latest_for_jobs(
+        db, job_ids=tuple(job.id for job in page.jobs)
     )
-    job_runs = {}
-    for job in jobs:
-        recent_runs = integration_service.integration_runs.list(
-            db=db,
-            job_id=str(job.id),
-            status=None,
-            order_by="started_at",
-            order_dir="desc",
-            limit=5,
-            offset=0,
-        )
-        job_runs[str(job.id)] = recent_runs
-    return {
-        "jobs": jobs,
-        "job_runs": job_runs,
-        "stats": job_stats(jobs),
-    }
+    return IntegrationJobsListData(
+        page=page,
+        last_runs={str(job_id): run for job_id, run in latest.items()},
+    )
 
 
 def create_job(

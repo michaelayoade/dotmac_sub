@@ -1,7 +1,9 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "admin/projects/_components.html" import project_status_badge, project_priority_badge, staff_name %}
 
 <div class="overflow-x-auto rounded-lg border border-slate-200/70 dark:border-slate-700/70">
-    <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+    {{ table_column_picker("sub-admin-projects-table-1") }}
+    <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-projects-table-1">
         <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900">
             <tr>
                 <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Project</th>

@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 <section aria-labelledby="right-now-heading">
     <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
@@ -17,6 +18,7 @@
         {% endfor %}
     </div>
     <div class="workqueue-list hidden overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700" data-workqueue-layout="list">
-        <table class="w-full min-w-[760px] border-collapse text-left"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800"><tr><th class="px-3 py-2">Item</th><th class="px-3 py-2">Why now</th><th class="px-3 py-2">State / timing</th><th class="px-3 py-2 text-right">Actions</th></tr></thead><tbody>{% for row in projection.right_now %}{% include "admin/workqueue/_row_table.html" %}{% endfor %}</tbody></table>
+        {{ table_column_picker("sub-admin-workqueue-right-now-1") }}
+        <table class="w-full min-w-[760px] border-collapse text-left" data-dmui-table="sub-admin-workqueue-right-now-1"><thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800"><tr><th class="px-3 py-2">Item</th><th class="px-3 py-2">Why now</th><th class="px-3 py-2">State / timing</th><th class="px-3 py-2 text-right">Actions</th></tr></thead><tbody>{% for row in projection.right_now %}{% include "admin/workqueue/_row_table.html" %}{% endfor %}</tbody></table>
     </div>
 </section>

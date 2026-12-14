@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 <section id="fiber-plant-content" class="space-y-5" aria-label="Fiber plant inventory">
     <nav class="-mb-px flex gap-6 overflow-x-auto border-b border-slate-200 dark:border-slate-800" aria-label="Asset types">
@@ -28,7 +29,8 @@
             <h2 class="font-display text-sm font-semibold text-slate-900 dark:text-white">{{ asset_label }} <span class="ml-1 font-normal text-slate-400 dark:text-slate-500">· {{ row_count }}</span></h2>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-800">
+            {{ table_column_picker("sub-admin-network-fiber-plant-ledger-1") }}
+            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-800" data-dmui-table="sub-admin-network-fiber-plant-ledger-1">
                 <thead><tr class="bg-slate-50 dark:bg-slate-800/40">
                     {% for col in columns %}<th scope="col" class="px-5 py-2.5 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500">{{ col[0] }}</th>{% endfor %}
                 </tr></thead>

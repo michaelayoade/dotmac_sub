@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, stats_card, status_badge, icon_shield, icon_warning, icon_check_circle, icon_credit_card, icon_clock, icon_refresh %}
 
 {% block title %}Billing Health - Admin{% endblock %}
@@ -143,7 +144,8 @@
         </div>
         {% if autopay.recent_failures %}
         <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            {{ table_column_picker("sub-admin-billing-health-1") }}
+            <table class="w-full text-left text-sm" data-dmui-table="sub-admin-billing-health-1">
                 <thead class="bg-slate-50 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:bg-slate-900/40 dark:text-slate-400">
                     <tr>
                         <th class="px-5 py-3">Account</th>

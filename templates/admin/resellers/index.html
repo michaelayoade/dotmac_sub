@@ -33,7 +33,7 @@
             {% endfor %}
         </div>
         {% if resellers %}
-        {% call data_table() %}
+        {% call data_table(table_id="sub-admin-resellers-index-macro-1") %}
             {{ table_head(["Reseller", "Subscribers", "Status", ""]) }}
             <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
                 {% for reseller in resellers %}

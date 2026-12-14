@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {# HTMX partial: TR-069 device details for ONT detail page #}
 {% from "components/ui/macros.html" import card, empty_state, data_table, table_head %}
 
@@ -171,7 +172,8 @@
             <svg :class="ethOpen ? 'rotate-180' : ''" class="h-4 w-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
         </button>
         <div x-show="ethOpen" x-transition x-cloak class="border-t border-slate-200 dark:border-slate-700">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {{ table_column_picker("sub-admin-network-onts-tr069-partial-1") }}
+            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-tr069-partial-1">
                 <thead class="bg-slate-50 dark:bg-slate-800/60">
                     <tr>
                         <th class="px-4 py-2 text-left text-xs font-medium text-slate-500 uppercase">Port</th>
@@ -246,7 +248,8 @@
         </summary>
         <div class="border-t border-slate-200 dark:border-slate-700">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                {{ table_column_picker("sub-admin-network-onts-tr069-partial-2") }}
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-tr069-partial-2">
                     <thead class="bg-slate-50 dark:bg-slate-800/60">
                         <tr>
                             <th class="px-4 py-2 text-left text-xs font-medium uppercase text-slate-500">Time</th>
@@ -296,7 +299,8 @@
             <div>
                 <h4 class="mb-2 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">{{ group }}</h4>
                 <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                    {{ table_column_picker("sub-admin-network-onts-tr069-partial-3") }}
+                    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-onts-tr069-partial-3">
                         <thead class="bg-slate-50 dark:bg-slate-800/60">
                             <tr>
                                 <th class="px-4 py-2 text-left text-xs font-medium uppercase text-slate-500">Parameter</th>

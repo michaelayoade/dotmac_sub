@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import page_header, ambient_background %}
 
 {% block title %}{{ billing_account.name }} — Consolidated Billing{% endblock %}
@@ -75,7 +76,8 @@
 
   <div class="rounded-2xl border border-slate-200/60 bg-white/80 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/80">
     <h3 class="border-b border-slate-200 px-5 py-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:text-slate-100">Subscribers with open invoices</h3>
-    <table class="w-full text-sm">
+    {{ table_column_picker("sub-admin-billing-consolidated-detail-1") }}
+    <table class="w-full text-sm" data-dmui-table="sub-admin-billing-consolidated-detail-1">
       <thead class="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
         <tr>
           <th class="px-5 py-3">Subscriber</th>
@@ -114,7 +116,8 @@
 
   <div class="rounded-2xl border border-slate-200/60 bg-white/80 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/80">
     <h3 class="border-b border-slate-200 px-5 py-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:text-slate-100">Recent consolidated payments</h3>
-    <table class="w-full text-sm">
+    {{ table_column_picker("sub-admin-billing-consolidated-detail-2") }}
+    <table class="w-full text-sm" data-dmui-table="sub-admin-billing-consolidated-detail-2">
       <thead class="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
         <tr>
           <th class="px-5 py-3">Paid at</th>

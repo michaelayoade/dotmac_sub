@@ -1,3 +1,4 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 {% from "admin/customers/_connectivity_indicator.html" import customer_connectivity_indicator %}
 {% set bulk_selection_enabled = customer_bulk_action_contract.selection_enabled if customer_bulk_action_contract is defined else false %}
@@ -95,7 +96,8 @@
         {% endif %}
     </p>
     <div class="overflow-x-auto overflow-y-visible">
-        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700">
+        {{ table_column_picker("sub-admin-customers-table-1") }}
+        <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-customers-table-1">
             <caption class="sr-only">Customers matching the current search and filters</caption>
             <thead class="bg-slate-50/80 dark:bg-slate-800/80">
                 <tr>

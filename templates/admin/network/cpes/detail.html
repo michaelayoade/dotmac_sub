@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/macros.html" import status_badge %}
 
 {% block title %}CPE {{ cpe.serial_number or cpe.id | string | truncate(8, True, '') }} - Admin{% endblock %}
@@ -197,7 +198,8 @@
                         <h2 class="font-semibold text-slate-900 dark:text-white">Ports</h2>
                     </div>
                     <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                        {{ table_column_picker("sub-admin-network-cpes-detail-1") }}
+                        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-cpes-detail-1">
                             <thead class="bg-slate-50 dark:bg-slate-900/50">
                                 <tr>
                                     <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Name</th>

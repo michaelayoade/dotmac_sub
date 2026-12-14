@@ -1291,6 +1291,13 @@ class Payment(Base):
     __tablename__ = "payments"
     __table_args__ = (
         Index(
+            "ix_payments_account_active_paid_created",
+            "account_id",
+            "is_active",
+            "paid_at",
+            "created_at",
+        ),
+        Index(
             "uq_payments_active_external_id",
             "provider_id",
             "external_id",

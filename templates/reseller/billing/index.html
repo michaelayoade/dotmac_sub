@@ -1,5 +1,5 @@
 {% extends "layouts/reseller.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block page_header %}
 <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
   <div>
@@ -194,7 +194,8 @@
         {% endif %}
       </form>
     </div>
-    <table class="w-full text-sm">
+    {{ table_column_picker("sub-reseller-billing-index-1") }}
+    <table class="w-full text-sm" data-dmui-table="sub-reseller-billing-index-1">
       <thead class="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
         <tr>
           <th class="px-6 py-3">Subscriber</th>
@@ -248,7 +249,8 @@
 
   <div class="overflow-hidden rounded-2xl border border-slate-200/60 bg-white/80 shadow-premium dark:border-slate-700/60 dark:bg-slate-800/80">
     <h3 class="border-b border-slate-200 px-6 py-4 text-base font-semibold text-slate-900 dark:border-slate-700 dark:text-white">Recent consolidated payments</h3>
-    <table class="w-full text-sm">
+    {{ table_column_picker("sub-reseller-billing-index-2") }}
+    <table class="w-full text-sm" data-dmui-table="sub-reseller-billing-index-2">
       <thead class="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
         <tr>
           <th class="px-6 py-3">Paid at</th>

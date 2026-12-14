@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% block title %}Fiber Point Identity Coverage - Admin{% endblock %}
 
 {% block content %}
@@ -58,7 +58,8 @@
         {% include "admin/network/fiber/_source_inventory_controls.html" %}
         {% if coverage %}
         <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <table class="min-w-full text-sm">
+            {{ table_column_picker("sub-admin-network-fiber-identity-coverage-1") }}
+            <table class="min-w-full text-sm" data-dmui-table="sub-admin-network-fiber-identity-coverage-1">
                 <thead class="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-700 dark:bg-slate-900/50"><tr><th class="px-4 py-3">Source asset</th><th class="px-4 py-3">Model</th><th class="px-4 py-3">Coverage</th><th class="px-4 py-3">Lifecycle</th><th class="px-4 py-3">Canonical evidence</th></tr></thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                     {% for row in audit_rows %}
@@ -78,7 +79,8 @@
         </div>
         {% else %}
         <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <div class="overflow-x-auto"><table class="min-w-full text-sm">
+            <div class="overflow-x-auto">{{ table_column_picker("sub-admin-network-fiber-identity-coverage-2") }}
+<table class="min-w-full text-sm" data-dmui-table="sub-admin-network-fiber-identity-coverage-2">
                 <thead class="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-700 dark:bg-slate-900/50"><tr><th class="px-4 py-3">Source asset</th><th class="px-4 py-3">Source match</th><th class="px-4 py-3">Evidence</th></tr></thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
                     {% for feature in inventory.features %}<tr class="align-top">
