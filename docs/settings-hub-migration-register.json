@@ -8564,8 +8564,8 @@
         "app/schemas/fiber_inquiry.py:113",
         "app/schemas/subscriber.py:601",
         "app/services/ai_intake_conversation_engine.py:2343",
-        "app/services/audit.py:719",
-        "app/services/audit.py:724",
+        "app/services/audit.py:745",
+        "app/services/audit.py:750",
         "app/services/audit_helpers.py:354",
         "app/services/audit_helpers.py:369",
         "app/services/audit_helpers.py:385",
@@ -8744,8 +8744,8 @@
         "app/services/team_inbox_projection.py:1165",
         "app/services/team_inbox_projection.py:960",
         "app/services/team_inbox_support_identity.py:22",
-        "app/services/ticket_mentions.py:129",
-        "app/services/ticket_mentions.py:155",
+        "app/services/ticket_mentions.py:211",
+        "app/services/ticket_mentions.py:237",
         "app/services/topology/affected.py:627",
         "app/services/topology/outage_communications.py:564",
         "app/services/topology/outage_notifications.py:143",
@@ -9540,12 +9540,12 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/audit.py:282",
-        "app/services/audit.py:284",
-        "app/services/audit.py:301",
-        "app/services/audit.py:302",
-        "app/services/audit.py:377",
-        "app/services/audit.py:379",
+        "app/services/audit.py:291",
+        "app/services/audit.py:293",
+        "app/services/audit.py:310",
+        "app/services/audit.py:311",
+        "app/services/audit.py:403",
+        "app/services/audit.py:405",
         "app/services/geocoding.py:135",
         "app/services/geocoding.py:170",
         "app/services/web_network_speedtests.py:258"
@@ -12500,7 +12500,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:553"
+        "app/services/web_admin_dashboard.py:614"
       ]
     },
     {
@@ -12525,7 +12525,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:366"
+        "app/services/web_admin_dashboard.py:414"
       ]
     },
     {
@@ -12993,7 +12993,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:123",
+        "app/services/web_admin_dashboard.py:171",
         "app/services/web_system_config.py:759",
         "app/services/web_system_config.py:787",
         "app/services/web_system_config.py:834",
@@ -13024,7 +13024,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:122",
+        "app/services/web_admin_dashboard.py:170",
         "app/services/web_system_config.py:758",
         "app/services/web_system_config.py:786",
         "app/services/web_system_config.py:833",
@@ -13307,8 +13307,8 @@
       "source_references": [
         "app/services/network/olt_polling.py:127",
         "app/services/network/signal_thresholds.py:110",
-        "app/services/web_admin_dashboard.py:109",
-        "app/services/web_admin_dashboard.py:124",
+        "app/services/web_admin_dashboard.py:157",
+        "app/services/web_admin_dashboard.py:172",
         "app/services/web_system_config.py:762",
         "app/services/web_system_config.py:790",
         "app/services/web_system_config.py:837",
@@ -14891,7 +14891,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:117",
+        "app/services/web_admin_dashboard.py:165",
         "app/services/web_system_config.py:753",
         "app/services/web_system_config.py:781",
         "app/services/web_system_config.py:828",
@@ -14923,7 +14923,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:116",
+        "app/services/web_admin_dashboard.py:164",
         "app/services/web_system_config.py:752",
         "app/services/web_system_config.py:780",
         "app/services/web_system_config.py:827",
@@ -14953,7 +14953,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:121",
+        "app/services/web_admin_dashboard.py:169",
         "app/services/web_system_config.py:757",
         "app/services/web_system_config.py:785",
         "app/services/web_system_config.py:832",
@@ -14983,7 +14983,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:120",
+        "app/services/web_admin_dashboard.py:168",
         "app/services/web_system_config.py:756",
         "app/services/web_system_config.py:784",
         "app/services/web_system_config.py:831",
@@ -15015,7 +15015,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:119",
+        "app/services/web_admin_dashboard.py:167",
         "app/services/web_system_config.py:755",
         "app/services/web_system_config.py:783",
         "app/services/web_system_config.py:830",
@@ -15047,7 +15047,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/web_admin_dashboard.py:118",
+        "app/services/web_admin_dashboard.py:166",
         "app/services/web_system_config.py:754",
         "app/services/web_system_config.py:782",
         "app/services/web_system_config.py:829",

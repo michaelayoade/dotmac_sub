@@ -9,7 +9,6 @@ from time import monotonic
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -36,6 +35,7 @@ from app.services import (
     web_admin as web_admin_service,
 )
 from app.services import web_system_health as web_system_health_service
+from app.services.audit import AuditEvents, SuccessfulLoginCountQuery
 from app.services.audit_adapter import audit_adapter
 from app.services.audit_helpers import (
     build_recent_activity_feed,
@@ -81,26 +81,18 @@ def _dashboard_greeting(
 ) -> DashboardGreeting:
     """Resolve the time-aware greeting from canonical display time and audit."""
 
-    from app.models.audit import AuditEvent
-
     local_now = observed_at.astimezone(display_format.display_timezone(db))
     local_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
     local_end = local_start + timedelta(days=1)
-    start_at = local_start.astimezone(UTC)
-    end_at = local_end.astimezone(UTC)
     login_count = 0
     if principal_id:
-        login_count = int(
-            db.query(func.count(AuditEvent.id))
-            .filter(
-                AuditEvent.actor_id == principal_id,
-                AuditEvent.action == "auth.login_succeeded",
-                AuditEvent.is_success.is_(True),
-                AuditEvent.occurred_at >= start_at,
-                AuditEvent.occurred_at < end_at,
-            )
-            .scalar()
-            or 0
+        login_count = AuditEvents.count_successful_logins(
+            db,
+            query=SuccessfulLoginCountQuery(
+                principal_id=principal_id,
+                occurred_from=local_start.astimezone(UTC),
+                occurred_before=local_end.astimezone(UTC),
+            ),
         )
     if login_count > 1:
         label = "Welcome"

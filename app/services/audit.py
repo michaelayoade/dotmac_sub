@@ -225,6 +225,15 @@ class AuditEventPageQuery:
 
 
 @dataclass(frozen=True, slots=True)
+class SuccessfulLoginCountQuery:
+    """Exact principal and half-open time window for successful login events."""
+
+    principal_id: str
+    occurred_from: datetime
+    occurred_before: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class RecentAuditPathQuery:
     """Bounded recent successful events for exact report or module paths."""
 
@@ -338,6 +347,23 @@ _AUDIT_R1_PARITY_QUERY = text(
 
 
 class AuditEvents(ListResponseMixin):
+    @staticmethod
+    def count_successful_logins(
+        db: Session, *, query: SuccessfulLoginCountQuery
+    ) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.actor_id == query.principal_id,
+                AuditEvent.action == "auth.login_succeeded",
+                AuditEvent.is_success.is_(True),
+                AuditEvent.occurred_at >= query.occurred_from,
+                AuditEvent.occurred_at < query.occurred_before,
+            )
+        )
+        return int(db.scalar(stmt) or 0)
+
     @staticmethod
     def list_recent_for_paths(
         db: Session, *, query: RecentAuditPathQuery
