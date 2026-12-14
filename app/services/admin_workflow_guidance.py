@@ -2441,25 +2441,27 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             4,
             permission="support:ticket:update",
         ),
-        _action("identify-participant", "Identify the customer or participant", 5, 6),
-        _action("manage-presence", "Maintain routing presence", 7),
-        _action("open-related-work", "Open related work", 8),
+        _action(
+            "identify-participant", "Identify the customer or participant", 5, 6, 7
+        ),
+        _action("manage-presence", "Maintain routing presence", 8),
+        _action("open-related-work", "Open related work", 9),
         _action(
             "configure-channel-routing",
             "Configure channel routing",
-            9,
+            10,
             permission="system:settings:write",
         ),
         _action(
             "edit-mailbox-route",
             "Edit a mailbox route",
-            10,
+            11,
             permission="support:ticket:update",
         ),
         _action(
             "configure-queue-messaging",
             "Configure queue messaging",
-            11,
+            12,
             permission="system:settings:write",
         ),
     ),

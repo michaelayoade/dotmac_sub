@@ -1319,13 +1319,10 @@ def normalize_inquiry_plans(raw: object, *, strict: bool) -> list[dict[str, obje
         plan["key"] = (
             str(raw_plan.get("key") or "").strip() or f"{intent}_{category or 'any'}"
         )[:80]
+        raw_tools = raw_plan.get("allowed_tools")
         plan["allowed_tools"] = [
             str(tool).strip()
-            for tool in (
-                raw_plan.get("allowed_tools")
-                if isinstance(raw_plan.get("allowed_tools"), list)
-                else []
-            )
+            for tool in (raw_tools if isinstance(raw_tools, list) else [])
             if str(tool).strip()
         ]
         tone = _clean_text(raw_plan.get("tone_requirements"))

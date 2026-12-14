@@ -1092,7 +1092,7 @@ def test_follow_up_classification_is_not_handed_off_by_engine(db_session):
 
 
 def test_turn_limit_escalates_but_session_expiry_does_not_handoff(db_session):
-    conversation = _conversation(db_session)
+    conversation = _conversation(db_session, subscriber_id=_subscriber(db_session).id)
     version = _version(db_session, metadata={"conversation_policy": {"max_turns": 1}})
     session = _session(db_session, conversation, version)
     state = engine.ConversationalState.load(conversation=conversation, session=session)
@@ -1257,7 +1257,18 @@ def test_nontechnical_intents_use_default_inquiry_policy(
 ):
     subscriber = _subscriber(db_session)
     conversation = _conversation(db_session, subscriber_id=subscriber.id)
-    version = _version(db_session)
+    # Portal guidance answers portal needs first; this test is about the
+    # question plan that follows, so the guide is switched off.
+    version = _version(
+        db_session,
+        metadata={
+            "conversation_policy": {
+                "max_turns": 6,
+                "require_identity_before_tools": True,
+                "portal_guide": {"enabled": False},
+            }
+        },
+    )
     session = _session(db_session, conversation, version)
 
     decision = engine.run_conversational_turn(
@@ -1577,10 +1588,13 @@ def test_disabled_and_unauthorized_tools_do_not_execute(db_session):
         policy={"tools": {"subscriber_monitoring": {"enabled": False}}},
     )
 
-    assert any(
-        item["tool"] == "customer_lookup" and item["status"] == "unauthorized"
+    # With lookup disabled the typed email is never looked up, and no
+    # account is identified from it.
+    assert not any(
+        item["tool"] == "customer_lookup" and item["status"] != "unauthorized"
         for item in decision.state.tool_executions
     )
+    assert decision.state.subscriber_id is None
     assert direct["status"] == "unauthorized"
 
 

@@ -4558,7 +4558,7 @@ def team_inbox_ai_intake_policy_draft_update(
             },
         }
         troubleshooting_rules = (
-            json.loads(troubleshooting_rules_json)
+            json.loads(str(troubleshooting_rules_json))
             if str(troubleshooting_rules_json or "").strip()
             else None
         )
@@ -4582,7 +4582,6 @@ def team_inbox_ai_intake_policy_draft_update(
         if channel_overrides and not isinstance(channel_overrides, dict):
             raise ValueError("Channel overrides must be a JSON object.")
         conversation_policy = {
-            "require_identity_before_tools": True,
             "handoff_after_classification": bool(handoff_after_classification),
             "max_turns": max(1, min(int(max_conversation_turns), 10)),
             "handoff": {

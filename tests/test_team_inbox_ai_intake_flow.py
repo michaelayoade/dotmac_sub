@@ -3912,9 +3912,13 @@ def test_activation_rejects_invalid_composable_rule_action(db_session):
         reason="test invalid composable rule",
     )
     db_session.commit()
-    draft = ai_conversation_intake.create_draft_policy(
-        db_session,
-        ai_conversation_intake.AiDraftPolicyCommand(
+    invalid_rule = {
+        "condition": {"type": "intent", "intent": "technical_support"},
+        "action": "run_python",
+    }
+
+    def command(rules):
+        return ai_conversation_intake.AiDraftPolicyCommand(
             context=context,
             channel_type=InboxChannelType.whatsapp.value,
             provider=WHATSAPP_PROVIDER_META,
@@ -3931,17 +3935,25 @@ def test_activation_rejects_invalid_composable_rule_action(db_session):
             conversational_engine_enabled=True,
             permitted_identifiers=("portal_id",),
             tool_config={"customer_lookup": {"enabled": True}},
-            conversation_policy={
-                "max_turns": 6,
-                "troubleshooting_rules": [
-                    {
-                        "condition": {"type": "intent", "intent": "technical_support"},
-                        "action": "run_python",
-                    }
-                ],
-            },
-        ),
-    )
+            conversation_policy={"max_turns": 6, "troubleshooting_rules": rules},
+            replace_existing_draft=True,
+        )
+
+    # The owner refuses the rule when the draft is saved.
+    with pytest.raises(ValueError, match="run_python"):
+        ai_conversation_intake.create_draft_policy(db_session, command([invalid_rule]))
+    db_session.rollback()
+
+    # A draft stored before that check is still rejected at activation.
+    draft = ai_conversation_intake.create_draft_policy(db_session, command([]))
+    version = db_session.get(AiIntakePolicyVersion, draft.version_id)
+    metadata = dict(version.metadata_ or {})
+    metadata["conversation_policy"] = {
+        **dict(metadata.get("conversation_policy") or {}),
+        "troubleshooting_rules": [invalid_rule],
+    }
+    version.metadata_ = metadata
+    db_session.commit()
 
     outcome = ai_conversation_intake.validate_policy_version(
         db_session,

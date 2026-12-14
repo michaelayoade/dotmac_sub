@@ -7891,8 +7891,8 @@
         "app/services/team_inbox_widget.py:217",
         "app/services/team_inbox_widget.py:218",
         "app/services/team_inbox_widget.py:84",
-        "app/web/admin/inbox.py:4002",
-        "templates/admin/inbox/email_routes.html:254"
+        "app/web/admin/inbox.py:4008",
+        "templates/admin/inbox/email_routes.html:280"
       ]
     },
     {
@@ -7920,8 +7920,8 @@
         "app/services/team_inbox_widget.py:175",
         "app/services/team_inbox_widget.py:177",
         "app/services/team_inbox_widget.py:77",
-        "app/web/admin/inbox.py:3995",
-        "templates/admin/inbox/email_routes.html:247"
+        "app/web/admin/inbox.py:4001",
+        "templates/admin/inbox/email_routes.html:273"
       ]
     },
     {
@@ -7948,8 +7948,8 @@
       "source_references": [
         "app/services/team_inbox_widget.py:191",
         "app/services/team_inbox_widget.py:76",
-        "app/web/admin/inbox.py:3994",
-        "templates/admin/inbox/email_routes.html:246"
+        "app/web/admin/inbox.py:4000",
+        "templates/admin/inbox/email_routes.html:272"
       ]
     },
     {
@@ -7977,8 +7977,8 @@
         "app/services/team_inbox_widget.py:212",
         "app/services/team_inbox_widget.py:213",
         "app/services/team_inbox_widget.py:83",
-        "app/web/admin/inbox.py:4001",
-        "templates/admin/inbox/email_routes.html:253"
+        "app/web/admin/inbox.py:4007",
+        "templates/admin/inbox/email_routes.html:279"
       ]
     },
     {
@@ -8007,8 +8007,8 @@
       "source_references": [
         "app/services/team_inbox_widget.py:196",
         "app/services/team_inbox_widget.py:79",
-        "app/web/admin/inbox.py:3997",
-        "templates/admin/inbox/email_routes.html:249"
+        "app/web/admin/inbox.py:4003",
+        "templates/admin/inbox/email_routes.html:275"
       ]
     },
     {
@@ -8037,8 +8037,8 @@
       "source_references": [
         "app/services/team_inbox_widget.py:199",
         "app/services/team_inbox_widget.py:80",
-        "app/web/admin/inbox.py:3998",
-        "templates/admin/inbox/email_routes.html:250"
+        "app/web/admin/inbox.py:4004",
+        "templates/admin/inbox/email_routes.html:276"
       ]
     },
     {
@@ -8067,8 +8067,8 @@
         "app/services/team_inbox_widget.py:178",
         "app/services/team_inbox_widget.py:180",
         "app/services/team_inbox_widget.py:78",
-        "app/web/admin/inbox.py:3996",
-        "templates/admin/inbox/email_routes.html:248"
+        "app/web/admin/inbox.py:4002",
+        "templates/admin/inbox/email_routes.html:274"
       ]
     },
     {
@@ -8096,8 +8096,8 @@
         "app/services/team_inbox_widget.py:207",
         "app/services/team_inbox_widget.py:208",
         "app/services/team_inbox_widget.py:82",
-        "app/web/admin/inbox.py:4000",
-        "templates/admin/inbox/email_routes.html:252"
+        "app/web/admin/inbox.py:4006",
+        "templates/admin/inbox/email_routes.html:278"
       ]
     },
     {
@@ -8125,8 +8125,8 @@
         "app/services/team_inbox_widget.py:202",
         "app/services/team_inbox_widget.py:203",
         "app/services/team_inbox_widget.py:81",
-        "app/web/admin/inbox.py:3999",
-        "templates/admin/inbox/email_routes.html:251"
+        "app/web/admin/inbox.py:4005",
+        "templates/admin/inbox/email_routes.html:277"
       ]
     },
     {
@@ -8154,8 +8154,8 @@
         "app/services/team_inbox_widget.py:186",
         "app/services/team_inbox_widget.py:187",
         "app/services/team_inbox_widget.py:75",
-        "app/web/admin/inbox.py:3993",
-        "templates/admin/inbox/email_routes.html:245"
+        "app/web/admin/inbox.py:3999",
+        "templates/admin/inbox/email_routes.html:271"
       ]
     },
     {
@@ -8182,8 +8182,8 @@
       "source_references": [
         "app/services/team_inbox_widget.py:183",
         "app/services/team_inbox_widget.py:74",
-        "app/web/admin/inbox.py:3992",
-        "templates/admin/inbox/email_routes.html:244"
+        "app/web/admin/inbox.py:3998",
+        "templates/admin/inbox/email_routes.html:270"
       ]
     },
     {
@@ -8563,7 +8563,7 @@
         "app/schemas/campaigns.py:16",
         "app/schemas/fiber_inquiry.py:113",
         "app/schemas/subscriber.py:601",
-        "app/services/ai_intake_conversation_engine.py:2899",
+        "app/services/ai_intake_conversation_engine.py:3164",
         "app/services/audit.py:719",
         "app/services/audit.py:724",
         "app/services/audit_helpers.py:354",
@@ -8844,8 +8844,8 @@
         "app/web/admin/customers.py:1135",
         "app/web/admin/customers.py:1213",
         "app/web/admin/customers.py:3444",
-        "app/web/admin/inbox.py:1781",
-        "app/web/admin/inbox.py:3921",
+        "app/web/admin/inbox.py:1787",
+        "app/web/admin/inbox.py:3927",
         "app/web/admin/network.py:101",
         "app/web/admin/network_monitoring.py:315",
         "app/web/admin/network_monitoring.py:329",
@@ -8904,8 +8904,8 @@
         "templates/admin/inbox/_queue_macros.html:7",
         "templates/admin/inbox/detail.html:120",
         "templates/admin/inbox/detail.html:273",
-        "templates/admin/inbox/email_routes.html:866",
-        "templates/admin/inbox/email_routes.html:927",
+        "templates/admin/inbox/email_routes.html:1051",
+        "templates/admin/inbox/email_routes.html:1112",
         "templates/admin/network/pop-sites/detail.html:480",
         "templates/admin/notifications/_template_preview.html:8",
         "templates/admin/notifications/alert_policies.html:115",
@@ -9014,17 +9014,31 @@
         "app/services/access_rate_switch.py:560",
         "app/services/ai/security.py:40",
         "app/services/ai/voice_transcription.py:102",
-        "app/services/ai_conversation_intake.py:1185",
-        "app/services/ai_conversation_intake.py:1431",
-        "app/services/ai_conversation_intake.py:1506",
-        "app/services/ai_conversation_intake.py:2252",
-        "app/services/ai_conversation_intake.py:595",
-        "app/services/ai_intake.py:549",
-        "app/services/ai_intake.py:611",
+        "app/services/ai_conversation_intake.py:1152",
+        "app/services/ai_conversation_intake.py:1516",
+        "app/services/ai_conversation_intake.py:1522",
+        "app/services/ai_conversation_intake.py:1524",
+        "app/services/ai_conversation_intake.py:1681",
+        "app/services/ai_conversation_intake.py:2075",
+        "app/services/ai_conversation_intake.py:2329",
+        "app/services/ai_conversation_intake.py:2442",
+        "app/services/ai_conversation_intake.py:2534",
+        "app/services/ai_conversation_intake.py:3120",
+        "app/services/ai_conversation_intake.py:3148",
+        "app/services/ai_conversation_intake.py:3149",
+        "app/services/ai_conversation_intake.py:646",
+        "app/services/ai_intake.py:243",
+        "app/services/ai_intake.py:633",
+        "app/services/ai_intake.py:695",
         "app/services/ai_intake_canary_runner.py:1045",
-        "app/services/ai_intake_conversation_engine.py:1162",
-        "app/services/ai_intake_conversation_engine.py:3214",
-        "app/services/ai_intake_conversation_engine.py:3697",
+        "app/services/ai_intake_conversation_engine.py:1252",
+        "app/services/ai_intake_conversation_engine.py:3242",
+        "app/services/ai_intake_conversation_engine.py:3485",
+        "app/services/ai_intake_conversation_engine.py:3771",
+        "app/services/ai_intake_conversation_engine.py:4041",
+        "app/services/ai_intake_conversation_engine.py:4161",
+        "app/services/ai_intake_portal_guide.py:362",
+        "app/services/ai_intake_portal_guide.py:365",
         "app/services/ai_intake_rollout_readiness.py:1357",
         "app/services/autopay.py:97",
         "app/services/billing/collection_accounts.py:39",
@@ -9196,12 +9210,13 @@
         "app/services/web_walled_garden_settings.py:98",
         "app/tasks/ont_bulk.py:109",
         "app/tasks/ont_bulk.py:89",
-        "app/web/admin/inbox.py:4325",
-        "app/web/admin/inbox.py:4329",
-        "app/web/admin/inbox.py:4340",
-        "app/web/admin/inbox.py:4418",
-        "app/web/admin/inbox.py:4420",
-        "app/web/admin/inbox.py:4482",
+        "app/web/admin/inbox.py:4284",
+        "app/web/admin/inbox.py:4296",
+        "app/web/admin/inbox.py:4460",
+        "app/web/admin/inbox.py:4463",
+        "app/web/admin/inbox.py:4474",
+        "app/web/admin/inbox.py:4555",
+        "app/web/admin/inbox.py:4557",
         "app/web/admin/network_onts_actions.py:1003",
         "app/web/admin/network_onts_actions.py:1008",
         "app/web/admin/network_onts_actions.py:1903",
@@ -9218,10 +9233,10 @@
         "app/web/admin/system.py:1570",
         "app/web/public/referrals.py:24",
         "templates/admin/customers/detail.html:1378",
-        "templates/admin/inbox/email_routes.html:442",
-        "templates/admin/inbox/email_routes.html:443",
+        "templates/admin/inbox/email_routes.html:494",
         "templates/admin/inbox/email_routes.html:495",
-        "templates/admin/inbox/email_routes.html:504",
+        "templates/admin/inbox/email_routes.html:547",
+        "templates/admin/inbox/email_routes.html:556",
         "templates/admin/inbox/partials/ai_testing.html:48",
         "templates/admin/inbox/partials/ai_testing.html:49",
         "templates/admin/integrations/connectors/index.html:131",
@@ -9370,17 +9385,17 @@
         "app/models/team_inbox.py:191",
         "app/models/team_inbox.py:869",
         "app/services/ai/gateway.py:356",
-        "app/services/ai_conversation_intake.py:1908",
-        "app/services/ai_conversation_intake.py:2025",
-        "app/services/ai_conversation_intake.py:2341",
-        "app/services/ai_conversation_intake.py:2460",
-        "app/services/ai_conversation_intake.py:3912",
-        "app/services/ai_conversation_intake.py:3954",
-        "app/services/ai_conversation_intake.py:4420",
-        "app/services/ai_conversation_intake.py:710",
-        "app/services/ai_intake.py:1857",
-        "app/services/ai_intake.py:2116",
-        "app/services/ai_intake.py:2348",
+        "app/services/ai_conversation_intake.py:2919",
+        "app/services/ai_conversation_intake.py:3208",
+        "app/services/ai_conversation_intake.py:3563",
+        "app/services/ai_conversation_intake.py:3683",
+        "app/services/ai_conversation_intake.py:5149",
+        "app/services/ai_conversation_intake.py:5191",
+        "app/services/ai_conversation_intake.py:5658",
+        "app/services/ai_conversation_intake.py:761",
+        "app/services/ai_intake.py:2144",
+        "app/services/ai_intake.py:2405",
+        "app/services/ai_intake.py:2637",
         "app/services/ai_intake_rollout_readiness.py:532",
         "app/services/api_billing_webhooks.py:132",
         "app/services/api_billing_webhooks.py:220",
@@ -9451,17 +9466,17 @@
         "app/tasks/notifications.py:858",
         "app/tasks/notifications.py:901",
         "app/tasks/notifications.py:955",
-        "app/web/admin/inbox.py:2455",
-        "app/web/admin/inbox.py:2516",
-        "app/web/admin/inbox.py:3950",
-        "app/web/admin/inbox.py:5545",
-        "app/web/admin/inbox.py:5558",
+        "app/web/admin/inbox.py:2461",
+        "app/web/admin/inbox.py:2522",
+        "app/web/admin/inbox.py:3956",
+        "app/web/admin/inbox.py:5643",
+        "app/web/admin/inbox.py:5656",
         "app/web/admin/integrations.py:1404",
         "app/web/customer/routes.py:212",
         "app/web/customer/routes.py:2707",
         "app/web/customer/routes.py:2875",
-        "templates/admin/inbox/email_routes.html:356",
-        "templates/admin/inbox/email_routes.html:698",
+        "templates/admin/inbox/email_routes.html:384",
+        "templates/admin/inbox/email_routes.html:883",
         "templates/admin/integrations/whatsapp/config.html:38",
         "templates/admin/network/speedtests/form.html:56",
         "templates/admin/sales/quotes/detail.html:106",
@@ -10208,9 +10223,9 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/team_inbox_ai_polish.py:235",
-        "app/web/admin/inbox.py:3875",
-        "app/web/admin/inbox.py:5002",
-        "templates/admin/inbox/email_routes.html:985"
+        "app/web/admin/inbox.py:3881",
+        "app/web/admin/inbox.py:5100",
+        "templates/admin/inbox/email_routes.html:1170"
       ]
     },
     {
@@ -10235,9 +10250,9 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/team_inbox_ai_polish.py:240",
-        "app/web/admin/inbox.py:3881",
-        "app/web/admin/inbox.py:5003",
-        "templates/admin/inbox/email_routes.html:988"
+        "app/web/admin/inbox.py:3887",
+        "app/web/admin/inbox.py:5101",
+        "templates/admin/inbox/email_routes.html:1173"
       ]
     },
     {
@@ -25473,7 +25488,7 @@
       "method": "GET",
       "path": "/admin/crm/inbox/settings",
       "tab": "integrations",
-      "source": "app/web/admin/inbox.py:4135",
+      "source": "app/web/admin/inbox.py:4141",
       "handler": "team_inbox_settings_entrypoint",
       "permissions": [
         "support:ticket:read"
@@ -25485,7 +25500,7 @@
       "method": "GET",
       "path": "/admin/crm/inbox/settings/partials/ai-testing",
       "tab": "integrations",
-      "source": "app/web/admin/inbox.py:4154",
+      "source": "app/web/admin/inbox.py:4160",
       "handler": "team_inbox_ai_testing_partial",
       "permissions": [
         "support:ticket:read"
@@ -27100,7 +27115,7 @@
       "method": "GET",
       "path": "/admin/inbox/settings/email-routes",
       "tab": "notifications",
-      "source": "app/web/admin/inbox.py:3852",
+      "source": "app/web/admin/inbox.py:3858",
       "handler": "team_inbox_email_routes",
       "permissions": [
         "support:ticket:read"
@@ -27112,7 +27127,7 @@
       "method": "POST",
       "path": "/admin/inbox/settings/email-routes",
       "tab": "notifications",
-      "source": "app/web/admin/inbox.py:5021",
+      "source": "app/web/admin/inbox.py:5119",
       "handler": "team_inbox_email_route_create",
       "permissions": [
         "support:ticket:update"
@@ -27124,7 +27139,7 @@
       "method": "POST",
       "path": "/admin/inbox/settings/email-routes/{route_id}",
       "tab": "notifications",
-      "source": "app/web/admin/inbox.py:5050",
+      "source": "app/web/admin/inbox.py:5148",
       "handler": "team_inbox_email_route_update",
       "permissions": [
         "support:ticket:update"
@@ -27136,7 +27151,7 @@
       "method": "POST",
       "path": "/admin/inbox/settings/email-routes/{route_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/inbox.py:5130",
+      "source": "app/web/admin/inbox.py:5228",
       "handler": "team_inbox_email_route_delete",
       "permissions": [
         "support:ticket:update"
@@ -31376,6 +31391,12 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "additional_handoff_phrases",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "ai_service_team_id",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
@@ -31383,6 +31404,12 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "allow_ai_routing",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "allow_category_menu_clarification",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31430,6 +31457,12 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "behaviour_settings_present",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "business_tone",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
@@ -31449,6 +31482,12 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "channel_type",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "classifier_history_messages",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31562,6 +31601,12 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "data_cleanup_max_attempts",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "data_cleanup_prompt",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
@@ -31622,7 +31667,37 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "expected_draft_revision",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "expected_draft_version_id",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "expected_updated_at",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "fact_question_key",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "fact_question_purpose",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "fact_question_text",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31659,6 +31734,18 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "handoff_summary_template",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "identifier_order",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "identity_lookup_limit",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31742,6 +31829,18 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "inquiry_plans_enabled",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "inquiry_plans_json",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "instructions",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
@@ -31749,12 +31848,6 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "intent_allowed_tools",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "intent_category",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31791,12 +31884,6 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "intent_key",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "intent_priority",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31845,6 +31932,48 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "outbound_email_sender_key",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "playbooks_json",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_enabled",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_entry_enabled",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_intro",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_key",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_steps",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "portal_guide_title",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -31934,61 +32063,19 @@
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
+      "name": "require_identity_before_tools",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
       "name": "required_fields",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
     {
       "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_action",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_condition_field",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_condition_operator",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_condition_type",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_condition_value",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_destination_team_id",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_enabled",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_guidance",
-      "tab": "notifications",
-      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
-    },
-    {
-      "source": "templates/admin/inbox/email_routes.html",
-      "name": "rule_tool",
+      "name": "resolved_message",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -32007,6 +32094,12 @@
     {
       "source": "templates/admin/inbox/email_routes.html",
       "name": "template",
+      "tab": "notifications",
+      "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
+    },
+    {
+      "source": "templates/admin/inbox/email_routes.html",
+      "name": "tool_failure_handoff",
       "tab": "notifications",
       "disposition": "Dynamic fields expand from registered specs; static fields stay with their specialised action"
     },
@@ -35448,7 +35541,7 @@
     "app/web/admin/custom_fields.py": "dfa41084e38514ccb5ffcb1b067301de6127740980b1abcc8e4927aa3472122e",
     "app/web/admin/customer_connection_types.py": "f551b8b7cb3d8fe040ebd67c02b293e9574e7a9abb575ed0508d40cb302cab38",
     "app/web/admin/customer_regions.py": "eaa7c3d769b5cbcd55baf7ac4b80b6901530692eeb91317c9c7f0a2ec75f9370",
-    "app/web/admin/inbox.py": "2475c038d6e1723c03e9bcbda2414077e376c7521f3758ee1507a94bf4fa8faa",
+    "app/web/admin/inbox.py": "41c6094b68c018e02814ccdea29b41b818af89ed8ff7773a79322cbc48a73e17",
     "app/web/admin/integrations.py": "25d48216689cc3b1d953d00dcf3659c9998f47505a77eb8eeeda7a099974e4b1",
     "app/web/admin/notifications.py": "4cef64da29d92b150e6600a95a5fe4939589ee61a3aa6c69ed5874119ddf91bd",
     "app/web/admin/payment_configuration_actions.py": "4f29a8e62f6d5bd5060476793af4a54e1132450e429064877ff1c4bcd74e916d",

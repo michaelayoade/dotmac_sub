@@ -489,6 +489,7 @@ def test_staff_contact_link_supersedes_the_chat_only_decision(db_session):
         provenance=ConversationOnlyLinkProvenance.customer_confirmed_in_chat,
     )
     conversation_id = conversation.id
+    subscriber_id = subscriber.id
     db_session.commit()
 
     team_inbox_contact_links.link_conversation_contact_by_id_committed(
@@ -502,7 +503,7 @@ def test_staff_contact_link_supersedes_the_chat_only_decision(db_session):
             conversation_id=conversation_id,
             target=team_inbox_contact_links.ContactLinkTarget(
                 team_inbox_contact_links.ContactLinkTargetType.subscriber,
-                subscriber.id,
+                subscriber_id,
             ),
             actor_person_id=None,
             source=team_inbox_contact_links.ContactLinkSource.manual_inbox_conversation,
@@ -515,7 +516,7 @@ def test_staff_contact_link_supersedes_the_chat_only_decision(db_session):
     assert conversation_only_link_provenance(conversation) is None
     assert (
         db_session.query(InboxContactLink)
-        .filter(InboxContactLink.subscriber_id == subscriber.id)
+        .filter(InboxContactLink.subscriber_id == subscriber_id)
         .count()
         == 1
     )
