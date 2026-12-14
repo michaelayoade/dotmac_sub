@@ -126,6 +126,120 @@ from attributes into the corresponding API schemas. It preserves the selected
 policy values and never drops those fields to work around validation failures.
 Both list and upsert responses use this same boundary.
 
+### Canonical policy and its runtime projection
+
+When a scope is managed from the Team Inbox policy editor, the versioned
+`AiIntakePolicy` / `AiIntakePolicyVersion` pair is authoritative and the
+scope's `AiIntakeConfig` row is its projection, marked
+`compatibility_source = CANONICAL_POLICY_COMPATIBILITY_SOURCE`.
+
+- **One writer.** Only policy activation and disable write a projected row.
+  `ai_intake.upsert_config` (the `/intake-configs` API) refuses it with
+  `ai.intake.config_owned_by_policy`; it still writes scopes no policy
+  manages. Inbound resolution reads the projection and never writes back to
+  the policy.
+- **Fallback team is versioned.** A draft records its fallback team under
+  `VERSION_FALLBACK_TEAM_KEY` in the version metadata. Saving a draft changes
+  live routing only for a policy that has never been activated; activation
+  validates the version's team and applies it to the policy and projection.
+  Versions drafted before this rule carry no key and inherit the policy's
+  team. The editor and preview show the edited version's team.
+- **Removals are explicit.** The form submits the complete set of channel
+  overrides, which replaces the stored set. An empty identifier selection is
+  refused rather than read as "keep the previous identifiers". Troubleshooting
+  rules removed in the editor are submitted as an empty list and stored as
+  such.
+- **The owner enforces the bounds.** `ai.conversation_intake_sessions`
+  refuses a draft whose escalation rules fall outside
+  `ESCALATION_RULE_BOUNDS` (the same ranges the form offers) or whose channel
+  overrides name an unsupported channel or a setting outside
+  `CHANNEL_OVERRIDE_KEYS`. Activation repeats both checks for drafts saved
+  earlier and requires every troubleshooting rule's destination team to be
+  active.
+- **Stale edits are refused.** Each draft save increments
+  `metadata.draft_revision`. The editor submits the draft id and revision it
+  loaded; a save against a draft that has since been saved again, or
+  replaced, is refused instead of overwriting the newer save.
+- **Saved settings take effect.** A disabled intent definition neither
+  dictates questions nor narrows tools. A troubleshooting rule's own handoff
+  wording takes precedence over the global handoff message, and its
+  destination team becomes the routing department team. Handoff and
+  direct-question templates are sent up to the 1200 characters the form
+  accepts. When a short customer message asks whether it is talking to an AI
+  or a person, the engine sends the configured `direct_ai_question` or
+  `direct_human_question` template, which is not treated as a request
+  for staff; an explicit request to talk to someone still hands off.
+- **Approved information and the prospect guide are bounded separately**
+  (4000 characters each), so a long approved text cannot push the prospect
+  guide out of the composition context.
+- **Preview classifies like live traffic.** `ai_intake.classify_preview_message`
+  runs the live classifier prompt, parser and confidence threshold under the
+  draft's own instructions, clarification questions and mappings, writing
+  nothing. If the classifier is unavailable the preview falls back to keyword
+  rules and reports `classification_source = "offline_rules"`.
+- **Session turn budget.** A new session's `max_turns` is the activated
+  version's `max_clarification_turns + 1`, the meaning the legacy projection
+  already gave it; it bounds classifier retries. The conversation turn limit
+  remains `conversation_policy.max_turns`.
+- **Troubleshooting rules have one shape.** The editor submits the rules as
+  one JSON list. `ai.conversation_intake_sessions` normalizes every save to
+  the shape the engine evaluates and refuses any rule the engine can't run:
+  older fact, intent and category conditions and action objects are converted;
+  unknown conditions, actions, tools or fact keys are refused. The editor
+  offers only the conditions and actions the engine supports. It loads the
+  saved rules, or `DEFAULT_TROUBLESHOOTING_RULES` when none are saved, so a
+  form save no longer drops them.
+- **Intent definitions reach the runtime.** An enabled intent's description
+  and examples are sent to the classifier as redacted operator guidance
+  (description up to 300 characters; up to five examples of 160 characters;
+  activation refuses more). An intent with `handoff.enabled` hands off once
+  classified. Priority and category were never read and are no longer saved;
+  the data-cleanup `eligible_channels` list was removed for the same reason.
+- **Profile-completion team is projected.** The data-cleanup support team is
+  written to the projection's `data_cleaning_support_team_id`, and activation
+  requires it to be active. The workflow itself stays off.
+- **Engine-only settings are labelled.** When the conversational engine is
+  off, the editor names, on each tab, the settings that have no effect.
+- **Former code defaults are versioned settings.** These live in
+  `conversation_policy` (or `conversation_templates`) and are edited in the
+  policy editor. `ai.conversation_intake_sessions` normalizes and bounds every
+  value a save supplies (`normalize_behaviour_settings`), and activation checks
+  them again for drafts saved earlier. The code values are only the defaults.
+  - *Question wording* (`fact_questions`). Each fact's question and purpose;
+    wording equal to the default is not stored.
+  - *Question plans* (`inquiry_plans`). This switch is opt-in:
+    - Off: the key is absent and the built-in plans apply.
+    - On: an empty list is refused.
+  - *Playbooks* (`playbooks`). Steps share the rule shape with an optional
+    condition. A step can be switched off, and a handoff step routes to its
+    team. Saving from the editor retires `first_line_playbooks`.
+  - *Tool failures that hand off* (`tool_failure_handoff_statuses`).
+  - *Numbered category menu* (`allow_category_menu_clarification`).
+  - *Identify the account first* (`require_identity_before_tools`).
+  - *Identifier order* (`permitted_identifiers` order).
+  - *Account lookups per conversation* (`identity_lookup_limit`): 1 to
+    `IDENTITY_LOOKUP_LIMIT_MAX`, which is 3. The cap bounds account
+    enumeration.
+  - *Earlier messages the classifier reads* (`classifier_history_messages`):
+    1 to 12. Projected to the runtime config, it applies with the engine on or
+    off. Composition still sees six messages.
+  - *Extra handoff phrases* (`additional_handoff_phrases`). These extend the
+    built-in triggers and never replace them.
+  - *Resolved message* (`conversation_templates.resolved_message`).
+  - *Portal guide* (`portal_guide`): on/off, the opening sentence, and each
+    entry's title, steps and on/off. Paths stay in `ai_intake_portal_guide`,
+    where the route test checks them.
+  - *Data-cleanup attempts*: 1 or 2.
+
+  A `None` value in a draft command removes a setting. Checkbox-backed
+  settings are applied only when the editor sends `behaviour_settings_present`,
+  so a client that does not know them leaves the saved values alone. Safety
+  and correctness rules stay in code: protected prompt instructions,
+  redaction, identity stages, the intent list, and the price, link and
+  diagnosis checks.
+
+Enforced by `tests/test_ai_intake_policy_configuration.py`.
+
 `app.services.ai_intake` owns typed message understanding and customer-response
 composition. Eligibility remains provider-free. The session processor sends the
 persisted selected inbound to the existing gateway once for classification and

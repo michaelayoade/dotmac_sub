@@ -1734,7 +1734,7 @@ def test_langgraph_runtime_fallback_is_observable():
     assert "ai_intake_langgraph_unavailable_falling_back" in source
     assert '"ai_intake_engine_requested"' in source
     assert '"requested_engine"' in source
-    
+
 
 def _run_engine_turn(
     db_session, *, engine_mode, conversation, session, version, body, linker

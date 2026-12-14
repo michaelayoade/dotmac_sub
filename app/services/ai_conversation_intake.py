@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import cast
@@ -39,7 +39,10 @@ from app.models.team_inbox import (
     InboxMessageDirection,
 )
 from app.schemas.ai_intake import (
+    APPROVED_ISP_INFORMATION_MAX_CHARS,
     DEFAULT_CLARIFICATION_QUESTIONS,
+    PROSPECT_GUIDE_HEADING,
+    PROSPECT_GUIDE_MAX_CHARS,
     AiClassifierAttemptStatus,
     AiCustomerResponseCompositionRequest,
     AiIntakeAffectAssessment,
@@ -80,6 +83,7 @@ from app.services import (
     ai_intake,
     ai_intake_conversation_engine,
     ai_intake_graph,
+    ai_intake_portal_guide,
     team_inbox_customer_completion,
     team_inbox_operations,
     team_inbox_routing,
@@ -125,7 +129,6 @@ ACCOUNT_NAME_CONTEXT_PLACEHOLDER = (
     "[The assistant asked the customer to confirm the account it found.]"
 )
 AI_INTAKE_LINK_ACTOR = "ai:dotmac-virtual-assistant"
-PROSPECT_GUIDE_MAX_CHARS = 4000
 logger = logging.getLogger(__name__)
 SUPPORTED_CONVERSATION_ENGINE_MODES = frozenset(
     {
@@ -369,7 +372,9 @@ def resolve_media_first_handoff_policy(
         policy_id=policy.id,
         policy_version_id=version.id,
         display_name=version.display_name or DEFAULT_DISPLAY_NAME,
-        customer_message=message[:800],
+        customer_message=message[
+            : ai_intake_conversation_engine.HANDOFF_MESSAGE_MAX_CHARS
+        ],
         fallback_team_id=policy.fallback_team_id,
     )
 
@@ -405,6 +410,14 @@ class CustomerWaitHandoffPolicy:
 
 
 @dataclass(frozen=True, slots=True)
+class AiPolicyDraftRevision:
+    """Which draft, at which save count, an editor was showing."""
+
+    version_id: UUID
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
 class AiPolicyVersionDraftCommand:
     context: CommandContext
     policy_id: UUID
@@ -423,12 +436,13 @@ class AiPolicyVersionDraftCommand:
     data_cleanup_policy: Mapping[str, object] | None = None
     conversational_engine_enabled: bool | None = None
     conversation_engine_mode: str | None = None
-    permitted_identifiers: tuple[str, ...] = ()
+    permitted_identifiers: tuple[str, ...] | None = None
     tool_config: Mapping[str, object] | None = None
     conversation_policy: Mapping[str, object] | None = None
     conversation_templates: Mapping[str, object] | None = None
     channel_overrides: Mapping[str, object] | None = None
     replace_existing_draft: bool = True
+    expected_draft: AiPolicyDraftRevision | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,12 +467,13 @@ class AiDraftPolicyCommand:
     data_cleanup_policy: Mapping[str, object] | None = None
     conversational_engine_enabled: bool | None = None
     conversation_engine_mode: str | None = None
-    permitted_identifiers: tuple[str, ...] = ()
+    permitted_identifiers: tuple[str, ...] | None = None
     tool_config: Mapping[str, object] | None = None
     conversation_policy: Mapping[str, object] | None = None
     conversation_templates: Mapping[str, object] | None = None
     channel_overrides: Mapping[str, object] | None = None
     replace_existing_draft: bool = False
+    expected_draft: AiPolicyDraftRevision | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,6 +509,10 @@ class AiPolicyPreviewCommand:
     preview_mode: str = "simulation"
 
 
+PREVIEW_CLASSIFICATION_SOURCE_CLASSIFIER = "classifier"
+PREVIEW_CLASSIFICATION_SOURCE_OFFLINE_RULES = "offline_rules"
+
+
 @dataclass(frozen=True, slots=True)
 class AiPolicyPreviewResult:
     version_id: UUID
@@ -508,6 +527,7 @@ class AiPolicyPreviewResult:
     destination_team_name: str | None
     tool_executions: tuple[dict[str, object], ...]
     preview_mode: str
+    classification_source: str = PREVIEW_CLASSIFICATION_SOURCE_CLASSIFIER
 
 
 @dataclass(frozen=True, slots=True)
@@ -586,6 +606,37 @@ def _active_service_team_id(
     if team is None or not team.is_active:
         raise ValueError(f"AI intake {field} must reference an active team")
     return team.id
+
+
+#: ``AiIntakePolicyVersion.metadata`` key holding the fallback team the version
+#: was drafted with. Activation copies it onto the live policy.
+VERSION_FALLBACK_TEAM_KEY = "fallback_team_id"
+
+
+def version_fallback_team_id(
+    policy: AiIntakePolicy, version: AiIntakePolicyVersion | None
+) -> UUID | None:
+    """Return the fallback team carried by a policy version.
+
+    Versions drafted before the team was versioned have no key and inherit the
+    policy's live team. A malformed stored value resolves to no team, so
+    activation fails closed instead of guessing.
+    """
+
+    metadata = (
+        dict(version.metadata_ or {})
+        if version is not None and isinstance(version.metadata_, Mapping)
+        else {}
+    )
+    if VERSION_FALLBACK_TEAM_KEY not in metadata:
+        return policy.fallback_team_id
+    raw = metadata.get(VERSION_FALLBACK_TEAM_KEY)
+    if raw in (None, ""):
+        return None
+    try:
+        return UUID(str(raw))
+    except (TypeError, ValueError):
+        return None
 
 
 def _validate_mapping_team_references(
@@ -776,7 +827,8 @@ def create_draft_policy(
             )
             if not policy.is_enabled and policy.active_version_id is None:
                 policy.display_name = draft_display_name
-            policy.fallback_team_id = fallback_team_id
+            if policy.active_version_id is None:
+                policy.fallback_team_id = fallback_team_id
             policy.metadata_ = {
                 **dict(policy.metadata_ or {}),
                 "last_draft_reason": command.context.reason,
@@ -807,8 +859,17 @@ def create_draft_policy(
                 conversation_templates=command.conversation_templates,
                 channel_overrides=command.channel_overrides,
                 replace_existing_draft=command.replace_existing_draft,
+                expected_draft=command.expected_draft,
             ),
         )
+        draft_version = db.get(AiIntakePolicyVersion, outcome.version_id)
+        if draft_version is not None:
+            draft_version.metadata_ = {
+                **dict(draft_version.metadata_ or {}),
+                VERSION_FALLBACK_TEAM_KEY: (
+                    str(fallback_team_id) if fallback_team_id is not None else None
+                ),
+            }
         if policy.active_version_id is None:
             policy.is_enabled = False
         db.flush()
@@ -833,6 +894,42 @@ def create_draft_policy(
     )
 
 
+DRAFT_REVISION_KEY = "draft_revision"
+
+
+def _refuse_stale_draft_edit(
+    db: Session,
+    *,
+    policy: AiIntakePolicy,
+    existing_draft: AiIntakePolicyVersion | None,
+    expected: AiPolicyDraftRevision | None,
+) -> None:
+    if expected is None or existing_draft is None:
+        return
+    expected_version = db.get(AiIntakePolicyVersion, expected.version_id)
+    if expected_version is None or expected_version.policy_id != policy.id:
+        return
+    if (
+        existing_draft.id != expected.version_id
+        or draft_revision(existing_draft) != expected.revision
+    ):
+        raise ValueError(
+            "This draft was saved by someone else after you opened it. "
+            "Reload the page to see their changes, then apply yours again."
+        )
+
+
+def draft_revision(version: AiIntakePolicyVersion | None) -> int:
+    """How many times a draft has been saved; 0 for drafts saved before counting."""
+
+    if version is None:
+        return 0
+    raw = _mapping_dict(version.metadata_).get(DRAFT_REVISION_KEY)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return max(0, raw)
+
+
 def _next_policy_version_number(db: Session, policy_id: UUID) -> int:
     latest = (
         db.query(func.max(AiIntakePolicyVersion.version_number))
@@ -847,6 +944,764 @@ def _mapping_dict(value: object) -> dict[str, object]:
     if isinstance(value, Mapping):
         return dict(value)
     return {}
+
+
+#: (minimum, maximum) for each numeric escalation rule the runtime reads. The
+#: same bounds the admin form offers; the owner refuses anything outside them
+#: rather than letting the runtime projection clamp it silently.
+ESCALATION_RULE_BOUNDS: dict[str, tuple[float, float]] = {
+    "confidence_threshold": (0.0, 1.0),
+    "max_clarification_turns": (0, 5),
+    "escalate_after_minutes": (1, 1440),
+    "customer_response_timeout_minutes": (1, 1440),
+    "customer_wait_handoff_minutes": (
+        MIN_CUSTOMER_WAIT_HANDOFF_MINUTES,
+        MAX_CUSTOMER_WAIT_HANDOFF_MINUTES,
+    ),
+}
+_ESCALATION_RULE_LABELS = {
+    "confidence_threshold": "Confidence threshold",
+    "max_clarification_turns": "Clarification turns",
+    "escalate_after_minutes": "Escalate after minutes",
+    "customer_response_timeout_minutes": "Customer response timeout",
+    "customer_wait_handoff_minutes": "Customer wait before handoff",
+}
+
+
+def _validate_escalation_rules(rules: Mapping[str, object] | None) -> None:
+    for key, (low, high) in ESCALATION_RULE_BOUNDS.items():
+        if rules is None or rules.get(key) is None:
+            continue
+        raw = rules.get(key)
+        label = _ESCALATION_RULE_LABELS[key]
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise ValueError(f"{label} must be a number")
+        try:
+            value = float(raw)
+        except ValueError as exc:
+            raise ValueError(f"{label} must be a number") from exc
+        if key != "confidence_threshold" and not value.is_integer():
+            raise ValueError(f"{label} must be a whole number")
+        if not low <= value <= high:
+            raise ValueError(
+                f"{label} must be between {_format_bound(low)} and {_format_bound(high)}"
+            )
+
+
+def _format_bound(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _validate_channel_overrides(overrides: object) -> None:
+    if overrides is None:
+        return
+    if not isinstance(overrides, Mapping):
+        raise ValueError("Channel overrides must be an object keyed by channel")
+    allowed_keys = set(ai_intake_conversation_engine.CHANNEL_OVERRIDE_KEYS)
+    for channel, override in overrides.items():
+        if str(channel) not in SUPPORTED_CONVERSATIONAL_CHANNELS:
+            raise ValueError(
+                f"Channel override '{channel}' is not a supported AI intake channel"
+            )
+        if not isinstance(override, Mapping):
+            raise ValueError(f"Channel override '{channel}' must be an object")
+        unknown = sorted(str(key) for key in override if str(key) not in allowed_keys)
+        if unknown:
+            raise ValueError(
+                f"Channel override '{channel}' has unsupported settings: "
+                + ", ".join(unknown)
+                + ". Supported: "
+                + ", ".join(ai_intake_conversation_engine.CHANNEL_OVERRIDE_KEYS)
+            )
+
+
+#: Rule actions the editor offers, in display order. ``respond`` and
+#: ``invoke_tool`` are stored aliases of ``provide_guidance`` and
+#: ``execute_tool``.
+RULE_ACTION_ALIASES = {"respond": "provide_guidance", "invoke_tool": "execute_tool"}
+RULE_EDITOR_ACTIONS: tuple[str, ...] = (
+    "handoff",
+    "provide_guidance",
+    "request_field",
+    "execute_tool",
+    "mark_resolved",
+)
+RULE_EDITOR_CONDITIONS: tuple[str, ...] = (
+    "intent",
+    "category",
+    "customer_identified",
+    "human_requested",
+    "turn_count",
+    "field_present",
+    "field_value",
+    "monitoring_status",
+    "radius_status",
+    "ont_status",
+    "tool_result",
+)
+_BOOLEAN_RULE_CONDITIONS = frozenset({"customer_identified", "human_requested"})
+_FIELD_RULE_CONDITIONS = frozenset({"field_present", "field_value"})
+_TRUE_TEXT = frozenset({"true", "1", "yes", "on"})
+
+
+def rule_field_options() -> tuple[str, ...]:
+    """Facts a rule condition can name.
+
+    Only the portal ID is readable as an identifier; email and phone are
+    satisfied by a confirmed account, not by a stored value, so a condition
+    on them could never match.
+    """
+
+    return tuple(
+        dict.fromkeys(
+            (
+                "portal_id",
+                *ai_intake_conversation_engine.SAFE_FALLBACK_QUESTION_COPY.keys(),
+                *ai_intake_conversation_engine.EXTRACTED_CONDITION_FACT_KEYS,
+            )
+        )
+    )
+
+
+def request_field_options() -> tuple[str, ...]:
+    """Fields a ``request_field`` rule can ask the customer for."""
+
+    return (
+        *ai_intake_conversation_engine.DEFAULT_IDENTIFIER_REQUEST_ORDER,
+        *ai_intake_conversation_engine.SAFE_FALLBACK_QUESTION_COPY.keys(),
+    )
+
+
+def _rule_flag(value: object, *, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in _TRUE_TEXT
+
+
+def normalize_troubleshooting_rule(
+    raw: Mapping[str, object], *, strict: bool
+) -> dict[str, object]:
+    """Return a rule in the one shape the editor shows and the engine reads.
+
+    Older shapes are converted: legacy ``fact`` / ``intent`` / ``category``
+    conditions without a type, and the earlier editor's ``action`` object.
+    Keys the editor does not show (``reason``, ``priority``,
+    ``question_purpose`` ...) are kept. ``strict`` refuses a condition or
+    action the engine does not support instead of passing it through.
+    """
+
+    rule: dict[str, object] = {
+        str(key): value for key, value in raw.items() if key != "condition"
+    }
+    raw_action = raw.get("action")
+    if isinstance(raw_action, Mapping):
+        for key in ("tool", "destination_team_id", "field"):
+            if raw_action.get(key) and not rule.get(key):
+                rule[key] = raw_action.get(key)
+        raw_action = raw_action.get("type")
+    action = str(raw_action or "").strip()
+    action = RULE_ACTION_ALIASES.get(action, action)
+    raw_condition = raw.get("condition")
+    source = dict(raw_condition) if isinstance(raw_condition, Mapping) else {}
+    condition_type = str(source.get("type") or "").strip()
+    if not condition_type:
+        if "fact" in source:
+            source["field"] = source.get("fact")
+            if "equals" in source:
+                condition_type = "field_value"
+                source["value"] = source.get("equals")
+            else:
+                condition_type = "field_present"
+        elif "intent" in source:
+            condition_type = "intent"
+        elif "category" in source:
+            condition_type = "category"
+    value = source.get("value")
+    if value is None:
+        for key in (condition_type, "status", "equals"):
+            if key and key in source:
+                value = source.get(key)
+                break
+    operator = str(source.get("operator") or "").strip() or (
+        ">=" if condition_type == "turn_count" else "equals"
+    )
+    condition: dict[str, object] = {"type": condition_type, "operator": operator}
+    if condition_type in _BOOLEAN_RULE_CONDITIONS:
+        flag = _rule_flag(value, default=True)
+        condition[condition_type] = flag
+        condition["value"] = "true" if flag else "false"
+    elif condition_type == "turn_count":
+        try:
+            condition["value"] = int(str(value if value is not None else 0))
+        except ValueError as exc:
+            if strict:
+                raise ValueError(
+                    "A troubleshooting rule turn count must be a whole number"
+                ) from exc
+            condition["value"] = 0
+    else:
+        condition["value"] = "" if value is None else value
+    if condition_type in _FIELD_RULE_CONDITIONS:
+        condition["field"] = str(source.get("field") or "").strip()
+    if condition_type == "tool_result":
+        condition["tool"] = str(source.get("tool") or "").strip()
+    rule["condition"] = condition
+    rule["action"] = action
+    rule["enabled"] = _rule_flag(raw.get("enabled"), default=True)
+    rule["response"] = str(raw.get("response") or "").strip()
+    for key in ("tool", "field", "destination_team_id"):
+        rule[key] = str(rule.get(key) or "").strip()
+    if strict:
+        _refuse_unsupported_rule(rule)
+    return rule
+
+
+def _refuse_unsupported_rule(
+    rule: Mapping[str, object],
+    *,
+    label: str = "Troubleshooting rule",
+    condition_required: bool = True,
+) -> None:
+    lower = label[0].lower() + label[1:]
+    condition = _mapping_dict(rule.get("condition"))
+    condition_type = str(condition.get("type") or "")
+    action = str(rule.get("action") or "")
+    if (condition_required or "condition" in rule) and (
+        condition_type not in ai_intake_conversation_engine.SUPPORTED_RULE_CONDITIONS
+    ):
+        raise ValueError(
+            f"{label} condition '{condition_type or 'none'}' is not "
+            "supported. Choose one of: " + ", ".join(RULE_EDITOR_CONDITIONS)
+        )
+    if action not in ai_intake_conversation_engine.SUPPORTED_RULE_ACTIONS:
+        raise ValueError(
+            f"{label} action '{action or 'none'}' is not supported. "
+            "Choose one of: " + ", ".join(RULE_EDITOR_ACTIONS)
+        )
+    if condition_type in _FIELD_RULE_CONDITIONS and (
+        str(condition.get("field") or "") not in rule_field_options()
+    ):
+        raise ValueError(f"A {lower} field condition needs a valid field")
+    if condition_type == "tool_result" and (
+        str(condition.get("tool") or "")
+        not in ai_intake_conversation_engine.TOOL_CATALOG
+    ):
+        raise ValueError(f"A {lower} tool-result condition needs a tool")
+    if action == "execute_tool" and (
+        str(rule.get("tool") or "") not in ai_intake_conversation_engine.TOOL_CATALOG
+    ):
+        raise ValueError(f"A {lower} tool action needs a tool")
+    if action == "request_field" and (
+        str(rule.get("field") or "") not in request_field_options()
+    ):
+        raise ValueError(f"A {lower} field request needs a field")
+    if action == "provide_guidance" and not str(rule.get("response") or ""):
+        raise ValueError(f"A {lower} that gives guidance needs the guidance text")
+
+
+def normalize_troubleshooting_rules(
+    raw: object, *, strict: bool
+) -> list[dict[str, object]]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        if strict:
+            raise ValueError("Troubleshooting rules must be a list")
+        return []
+    rules: list[dict[str, object]] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            rules.append(normalize_troubleshooting_rule(item, strict=strict))
+        elif strict:
+            raise ValueError("Each troubleshooting rule must be an object")
+    return rules
+
+
+# --- Behaviour settings ----------------------------------------------------
+# Defaults that used to be fixed in code. Each is read from the version's
+# conversation_policy, normalized and bounded here on every save, and
+# re-checked at activation for versions saved earlier.
+
+TOOL_FAILURE_HANDOFF_STATUSES: tuple[str, ...] = ("unavailable", "unauthorized")
+BEHAVIOUR_SETTING_KEYS: tuple[str, ...] = (
+    "fact_questions",
+    "inquiry_plans",
+    "playbooks",
+    "tool_failure_handoff_statuses",
+    "allow_category_menu_clarification",
+    "require_identity_before_tools",
+    "identity_lookup_limit",
+    "classifier_history_messages",
+    "additional_handoff_phrases",
+    "portal_guide",
+)
+
+
+def _clean_text(value: object) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _bounded_setting(value: object, *, low: int, high: int, message: str) -> int:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError(message) from exc
+    if not low <= parsed <= high:
+        raise ValueError(message)
+    return parsed
+
+
+def normalize_fact_questions(raw: object, *, strict: bool) -> dict[str, object]:
+    """Keep only wording that differs from the built-in default."""
+
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        if strict:
+            raise ValueError("Question wording must be an object keyed by fact")
+        return {}
+    engine = ai_intake_conversation_engine
+    result: dict[str, object] = {}
+    for raw_key, raw_value in raw.items():
+        key = str(raw_key or "").strip()
+        if key not in engine.SAFE_FALLBACK_QUESTION_COPY:
+            if strict:
+                raise ValueError(f"Question wording names an unknown fact '{key}'")
+            continue
+        value = raw_value if isinstance(raw_value, Mapping) else {}
+        question = _clean_text(value.get("question"))
+        purpose = _clean_text(value.get("purpose"))
+        if strict and len(question) > engine.FACT_QUESTION_MAX_CHARS:
+            raise ValueError(
+                f"The question for '{key}' is longer than "
+                f"{engine.FACT_QUESTION_MAX_CHARS} characters"
+            )
+        if strict and len(purpose) > engine.FACT_PURPOSE_MAX_CHARS:
+            raise ValueError(
+                f"The purpose for '{key}' is longer than "
+                f"{engine.FACT_PURPOSE_MAX_CHARS} characters"
+            )
+        if question == engine.SAFE_FALLBACK_QUESTION_COPY[key]:
+            question = ""
+        if purpose == engine.DEFAULT_FACT_PURPOSES.get(key, ""):
+            purpose = ""
+        if question or purpose:
+            result[key] = {"question": question, "purpose": purpose}
+    return result
+
+
+def normalize_inquiry_plans(raw: object, *, strict: bool) -> list[dict[str, object]]:
+    """Coerce editor values into the plan shape the engine reads."""
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        if strict:
+            raise ValueError("AI intake inquiry plans must be a list")
+        return []
+    engine = ai_intake_conversation_engine
+    plans: list[dict[str, object]] = []
+    for raw_plan in raw:
+        if not isinstance(raw_plan, Mapping):
+            if strict:
+                raise ValueError("AI intake inquiry plan entries must be objects")
+            continue
+        plan: dict[str, object] = {str(key): value for key, value in raw_plan.items()}
+        intent = str(raw_plan.get("intent") or "").strip()
+        category = str(raw_plan.get("category") or "").strip()
+        plan["intent"] = intent
+        if category:
+            plan["category"] = category
+        else:
+            plan.pop("category", None)
+        plan["key"] = (
+            str(raw_plan.get("key") or "").strip() or f"{intent}_{category or 'any'}"
+        )[:80]
+        plan["allowed_tools"] = [
+            str(tool).strip()
+            for tool in (
+                raw_plan.get("allowed_tools")
+                if isinstance(raw_plan.get("allowed_tools"), list)
+                else []
+            )
+            if str(tool).strip()
+        ]
+        tone = _clean_text(raw_plan.get("tone_requirements"))
+        if tone:
+            plan["tone_requirements"] = tone
+        else:
+            plan.pop("tone_requirements", None)
+        facts: list[dict[str, object]] = []
+        raw_facts = raw_plan.get("facts")
+        for index, raw_fact in enumerate(
+            raw_facts if isinstance(raw_facts, list) else []
+        ):
+            if not isinstance(raw_fact, Mapping):
+                if strict:
+                    raise ValueError("AI intake inquiry plan facts must be objects")
+                continue
+            fact: dict[str, object] = {
+                str(key): value for key, value in raw_fact.items()
+            }
+            fact["key"] = str(
+                raw_fact.get("key") or raw_fact.get("field") or ""
+            ).strip()
+            fact.pop("field", None)
+            try:
+                fact["priority"] = int(str(raw_fact.get("priority")).strip())
+            except (TypeError, ValueError) as exc:
+                if strict:
+                    raise ValueError(
+                        "AI intake inquiry plan fact priority must be an integer"
+                    ) from exc
+                fact["priority"] = max(0, 100 - index * 10)
+            fact["required"] = _rule_flag(raw_fact.get("required"), default=True)
+            for text_key, limit in (
+                ("purpose", engine.FACT_PURPOSE_MAX_CHARS),
+                ("fallback_prompt", engine.FACT_QUESTION_MAX_CHARS),
+            ):
+                text = _clean_text(raw_fact.get(text_key))
+                if strict and len(text) > limit:
+                    raise ValueError(
+                        f"AI intake inquiry plan fact {text_key.replace('_', ' ')} "
+                        f"is longer than {limit} characters"
+                    )
+                # Wording equal to the default is not stored, so later edits
+                # to the fact's wording still reach this plan.
+                default_text = (
+                    engine.DEFAULT_FACT_PURPOSES.get(str(fact["key"]), "")
+                    if text_key == "purpose"
+                    else engine.SAFE_FALLBACK_QUESTION_COPY.get(str(fact["key"]), "")
+                )
+                if text == default_text:
+                    text = ""
+                if text:
+                    fact[text_key] = text
+                else:
+                    fact.pop(text_key, None)
+            facts.append(fact)
+        plan["facts"] = facts
+        plans.append(plan)
+    if strict:
+        if not plans:
+            raise ValueError(
+                "Add at least one question plan, or switch custom question plans "
+                "off to use the built-in plans"
+            )
+        _validate_inquiry_plans({"inquiry_plans": plans})
+    return plans
+
+
+def normalize_playbooks(raw: object, *, strict: bool) -> list[dict[str, object]]:
+    """Playbooks in the editor's shape; steps share the rule shape."""
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        if strict:
+            raise ValueError("AI intake playbooks must be a list")
+        return []
+    playbooks: list[dict[str, object]] = []
+    for raw_playbook in raw:
+        if not isinstance(raw_playbook, Mapping):
+            if strict:
+                raise ValueError("AI intake playbook entries must be objects")
+            continue
+        playbook: dict[str, object] = {
+            str(key): value for key, value in raw_playbook.items()
+        }
+        intent = str(raw_playbook.get("intent") or "").strip()
+        category = str(raw_playbook.get("category") or "").strip()
+        if strict and intent and intent not in SUPPORTED_AI_INTENT_KEYS:
+            raise ValueError(f"Playbook intent '{intent}' is not supported")
+        if strict and category and category not in SUPPORTED_AI_CATEGORY_KEYS:
+            raise ValueError(f"Playbook category '{category}' is not supported")
+        playbook["intent"] = intent
+        playbook["category"] = category
+        playbook["key"] = (
+            str(raw_playbook.get("key") or "").strip()
+            or f"{intent or 'any'}_{category or 'any'}"
+        )[:80]
+        acknowledgement = _clean_text(
+            raw_playbook.get("acknowledgement") or raw_playbook.get("empathy_prefix")
+        )
+        playbook.pop("empathy_prefix", None)
+        if strict and len(acknowledgement) > 300:
+            raise ValueError("A playbook acknowledgement is longer than 300 characters")
+        playbook["acknowledgement"] = acknowledgement
+        steps: list[dict[str, object]] = []
+        raw_steps = raw_playbook.get("steps")
+        for raw_step in raw_steps if isinstance(raw_steps, list) else []:
+            if not isinstance(raw_step, Mapping):
+                if strict:
+                    raise ValueError("AI intake playbook steps must be objects")
+                continue
+            steps.append(normalize_playbook_step(raw_step, strict=strict))
+        if strict and not steps:
+            raise ValueError(f"Playbook '{playbook['key']}' needs at least one step")
+        playbook["steps"] = steps
+        playbooks.append(playbook)
+    return playbooks
+
+
+def normalize_playbook_step(
+    raw: Mapping[str, object], *, strict: bool
+) -> dict[str, object]:
+    """A playbook step is a rule whose condition is optional."""
+
+    raw_condition = raw.get("condition")
+    has_condition = isinstance(raw_condition, Mapping) and bool(
+        str(raw_condition.get("type") or "").strip()
+        or any(key in raw_condition for key in ("fact", "intent", "category"))
+    )
+    step = normalize_troubleshooting_rule(raw, strict=False)
+    if not has_condition:
+        step.pop("condition", None)
+    if strict:
+        _refuse_unsupported_rule(step, label="Playbook step", condition_required=False)
+    return step
+
+
+def normalize_portal_guide(raw: object, *, strict: bool) -> dict[str, object]:
+    """Keep only portal-guide wording that differs from the reviewed copy."""
+
+    guide = ai_intake_portal_guide
+    source = raw if isinstance(raw, Mapping) else {}
+    if raw is not None and not isinstance(raw, Mapping) and strict:
+        raise ValueError("Portal guide settings must be an object")
+    intro = _clean_text(source.get("intro"))
+    if strict and len(intro) > guide.PORTAL_GUIDE_INTRO_MAX_CHARS:
+        raise ValueError(
+            "The portal guide introduction is longer than "
+            f"{guide.PORTAL_GUIDE_INTRO_MAX_CHARS} characters"
+        )
+    defaults = {guide.entry_key(entry): entry for entry in guide.PORTAL_GUIDE}
+    entries: dict[str, object] = {}
+    raw_entries = source.get("entries")
+    if raw_entries is not None and not isinstance(raw_entries, Mapping) and strict:
+        raise ValueError("Portal guide entries must be an object")
+    entry_items: list[tuple[object, object]] = (
+        list(raw_entries.items()) if isinstance(raw_entries, Mapping) else []
+    )
+    for raw_key, raw_value in entry_items:
+        key = str(raw_key)
+        default = defaults.get(key)
+        if default is None:
+            if strict:
+                raise ValueError(f"Portal guide entry '{key}' does not exist")
+            continue
+        value = raw_value if isinstance(raw_value, Mapping) else {}
+        title = _clean_text(value.get("title"))
+        raw_steps = value.get("steps")
+        if isinstance(raw_steps, str):
+            raw_steps = raw_steps.splitlines()
+        steps = [
+            text
+            for text in (
+                _clean_text(item)
+                for item in (raw_steps if isinstance(raw_steps, list) else [])
+            )
+            if text
+        ]
+        if strict and len(title) > guide.PORTAL_GUIDE_TITLE_MAX_CHARS:
+            raise ValueError(f"The portal guide title for '{key}' is too long")
+        if strict and len(steps) > guide.PORTAL_GUIDE_MAX_STEPS:
+            raise ValueError(
+                f"The portal guide entry '{key}' has more than "
+                f"{guide.PORTAL_GUIDE_MAX_STEPS} steps"
+            )
+        if strict and any(
+            len(step) > guide.PORTAL_GUIDE_STEP_MAX_CHARS for step in steps
+        ):
+            raise ValueError(f"A portal guide step for '{key}' is too long")
+        enabled = _rule_flag(value.get("enabled"), default=True)
+        if title == default.title:
+            title = ""
+        if tuple(steps) == default.steps:
+            steps = []
+        if title or steps or not enabled:
+            entries[key] = {"title": title, "steps": steps, "enabled": enabled}
+    return {
+        "enabled": _rule_flag(source.get("enabled"), default=True),
+        "intro": "" if intro == guide.DEFAULT_PORTAL_GUIDE_INTRO else intro,
+        "entries": entries,
+    }
+
+
+def _normalize_tool_failure_handoffs(raw: object) -> dict[str, list[str]]:
+    if not isinstance(raw, Mapping):
+        raise ValueError("Tool failure handoff settings must be an object")
+    result: dict[str, list[str]] = {}
+    for raw_tool, raw_statuses in raw.items():
+        tool = str(raw_tool)
+        if tool not in ai_intake_conversation_engine.TOOL_CATALOG:
+            raise ValueError(f"Tool failure handoff names an unknown tool '{tool}'")
+        if not isinstance(raw_statuses, list | tuple):
+            raise ValueError("Tool failure handoff statuses must be a list")
+        statuses = [str(item).strip() for item in raw_statuses if str(item).strip()]
+        if any(item not in TOOL_FAILURE_HANDOFF_STATUSES for item in statuses):
+            raise ValueError(
+                "Tool failure handoff statuses must be unavailable or unauthorized"
+            )
+        if statuses:
+            result[tool] = list(dict.fromkeys(statuses))
+    return result
+
+
+def _normalize_handoff_phrases(raw: object) -> list[str]:
+    engine = ai_intake_conversation_engine
+    if not isinstance(raw, list | tuple):
+        raise ValueError("Additional handoff phrases must be a list")
+    phrases: list[str] = []
+    for item in raw:
+        phrase = _clean_text(item).lower()
+        if not phrase:
+            continue
+        if not (
+            engine.HANDOFF_PHRASE_MIN_CHARS
+            <= len(phrase)
+            <= engine.HANDOFF_PHRASE_MAX_CHARS
+        ):
+            raise ValueError(
+                "Each additional handoff phrase must be between "
+                f"{engine.HANDOFF_PHRASE_MIN_CHARS} and "
+                f"{engine.HANDOFF_PHRASE_MAX_CHARS} characters"
+            )
+        if phrase not in phrases:
+            phrases.append(phrase)
+    if len(phrases) > engine.HANDOFF_PHRASES_MAX_COUNT:
+        raise ValueError(
+            f"Add at most {engine.HANDOFF_PHRASES_MAX_COUNT} handoff phrases"
+        )
+    return phrases
+
+
+def normalize_behaviour_settings(
+    policy: Mapping[str, object], *, keys: Collection[str]
+) -> dict[str, object]:
+    """Return the named behaviour settings normalized, refusing bad values."""
+
+    engine = ai_intake_conversation_engine
+    result: dict[str, object] = {}
+    for key in keys:
+        if key not in policy:
+            continue
+        value = policy[key]
+        if key == "fact_questions":
+            result[key] = normalize_fact_questions(value, strict=True)
+        elif key == "inquiry_plans":
+            result[key] = normalize_inquiry_plans(value, strict=True)
+        elif key == "playbooks":
+            result[key] = normalize_playbooks(value, strict=True)
+        elif key == "tool_failure_handoff_statuses":
+            result[key] = _normalize_tool_failure_handoffs(value)
+        elif key in {
+            "allow_category_menu_clarification",
+            "require_identity_before_tools",
+        }:
+            if not isinstance(value, bool):
+                raise ValueError(f"{key.replace('_', ' ')} must be true or false")
+            result[key] = value
+        elif key == "identity_lookup_limit":
+            result[key] = _bounded_setting(
+                value,
+                low=1,
+                high=engine.IDENTITY_LOOKUP_LIMIT_MAX,
+                message=(
+                    "Account lookups per conversation must be between 1 and "
+                    f"{engine.IDENTITY_LOOKUP_LIMIT_MAX}"
+                ),
+            )
+        elif key == "classifier_history_messages":
+            result[key] = _bounded_setting(
+                value,
+                low=1,
+                high=ai_intake.CLASSIFIER_HISTORY_MAX_MESSAGES,
+                message=(
+                    "Earlier messages sent to the classifier must be between 1 and "
+                    f"{ai_intake.CLASSIFIER_HISTORY_MAX_MESSAGES}"
+                ),
+            )
+        elif key == "additional_handoff_phrases":
+            result[key] = _normalize_handoff_phrases(value)
+        elif key == "portal_guide":
+            result[key] = normalize_portal_guide(value, strict=True)
+    return result
+
+
+def _validate_resolved_message(templates: Mapping[str, object]) -> None:
+    message = _clean_text(templates.get("resolved_message"))
+    if len(message) > ai_intake_conversation_engine.RESOLVED_MESSAGE_MAX_CHARS:
+        raise ValueError(
+            "The resolved message is longer than "
+            f"{ai_intake_conversation_engine.RESOLVED_MESSAGE_MAX_CHARS} characters"
+        )
+
+
+def _normalize_supplied_rules(
+    metadata: dict[str, object], *, rules_supplied: bool, overrides_supplied: bool
+) -> None:
+    """Normalize and validate the rules this save supplied, in place."""
+
+    if rules_supplied:
+        policy = _mapping_dict(metadata.get("conversation_policy"))
+        if "troubleshooting_rules" in policy:
+            policy["troubleshooting_rules"] = normalize_troubleshooting_rules(
+                policy["troubleshooting_rules"], strict=True
+            )
+            metadata["conversation_policy"] = policy
+    if overrides_supplied:
+        overrides = _mapping_dict(metadata.get("channel_overrides"))
+        for channel, override in list(overrides.items()):
+            if isinstance(override, Mapping) and "troubleshooting_rules" in override:
+                overrides[channel] = {
+                    **dict(override),
+                    "troubleshooting_rules": normalize_troubleshooting_rules(
+                        override.get("troubleshooting_rules"), strict=True
+                    ),
+                }
+        metadata["channel_overrides"] = overrides
+
+
+def _troubleshooting_rule_team_ids(metadata: Mapping[str, object]) -> set[str]:
+    policy = _mapping_dict(metadata.get("conversation_policy"))
+    rule_sets: list[object] = [policy.get("troubleshooting_rules")]
+    for override in _mapping_dict(metadata.get("channel_overrides")).values():
+        if isinstance(override, Mapping):
+            rule_sets.append(override.get("troubleshooting_rules"))
+    for playbook_key in ai_intake_conversation_engine.PLAYBOOK_POLICY_KEYS:
+        playbooks = policy.get(playbook_key)
+        for playbook in playbooks if isinstance(playbooks, list) else []:
+            if isinstance(playbook, Mapping):
+                rule_sets.append(playbook.get("steps"))
+    team_ids: set[str] = set()
+    for rules in rule_sets:
+        if not isinstance(rules, list):
+            continue
+        for rule in rules:
+            if not isinstance(rule, Mapping) or rule.get("enabled") is False:
+                continue
+            raw = str(rule.get("destination_team_id") or "").strip()
+            if raw:
+                team_ids.add(raw)
+    return team_ids
+
+
+def _validate_troubleshooting_destinations(
+    db: Session, metadata: Mapping[str, object]
+) -> None:
+    for raw_team_id in sorted(_troubleshooting_rule_team_ids(metadata)):
+        try:
+            team_id = UUID(raw_team_id)
+        except ValueError as exc:
+            raise ValueError(
+                "Troubleshooting rule destination team id is invalid"
+            ) from exc
+        team = db.get(ServiceTeam, team_id)
+        if team is None or not team.is_active:
+            raise ValueError("Troubleshooting rule destination team must be active")
 
 
 def _canonical_escalation_rules(
@@ -875,6 +1730,9 @@ def _copy_version_payload(
         if base is not None and isinstance(base.escalation_rules, Mapping)
         else None
     )
+    if command.escalation_rules is not None:
+        _validate_escalation_rules(command.escalation_rules)
+    _validate_channel_overrides(command.channel_overrides)
     customer_wait_handoff_policy = command.customer_wait_handoff_policy
     if customer_wait_handoff_policy is None and command.escalation_rules is None:
         customer_wait_handoff_policy = CustomerWaitHandoffPolicy(
@@ -926,25 +1784,52 @@ def _copy_version_payload(
         metadata["conversation_engine_mode"] = _normalize_conversation_engine_mode(
             command.conversation_engine_mode
         )
-    if command.permitted_identifiers:
+    if command.permitted_identifiers is not None:
+        if not command.permitted_identifiers:
+            raise ValueError(
+                "Select at least one identifier the assistant may ask customers for"
+            )
         metadata["permitted_identifiers"] = list(command.permitted_identifiers)
     if command.tool_config is not None:
         metadata["tools"] = dict(command.tool_config)
     if command.conversation_policy is not None:
-        metadata["conversation_policy"] = {
+        merged_policy = {
             **_mapping_dict(metadata.get("conversation_policy")),
             **dict(command.conversation_policy),
         }
+        merged_policy = {
+            key: value for key, value in merged_policy.items() if value is not None
+        }
+        merged_policy.update(
+            normalize_behaviour_settings(
+                merged_policy,
+                keys=[
+                    key
+                    for key in BEHAVIOUR_SETTING_KEYS
+                    if command.conversation_policy.get(key) is not None
+                ],
+            )
+        )
+        metadata["conversation_policy"] = merged_policy
+        if "inquiry_plans" in command.conversation_policy:
+            metadata.pop("inquiry_plans", None)
+        if "playbooks" in command.conversation_policy:
+            for playbook_key in ai_intake_conversation_engine.PLAYBOOK_POLICY_KEYS:
+                metadata.pop(playbook_key, None)
     if command.conversation_templates is not None:
+        _validate_resolved_message(command.conversation_templates)
         metadata["conversation_templates"] = {
             **_mapping_dict(metadata.get("conversation_templates")),
             **dict(command.conversation_templates),
         }
     if command.channel_overrides is not None:
-        metadata["channel_overrides"] = {
-            **_mapping_dict(metadata.get("channel_overrides")),
-            **dict(command.channel_overrides),
-        }
+        metadata["channel_overrides"] = dict(command.channel_overrides)
+    _normalize_supplied_rules(
+        metadata,
+        rules_supplied=command.conversation_policy is not None
+        and "troubleshooting_rules" in command.conversation_policy,
+        overrides_supplied=command.channel_overrides is not None,
+    )
     return {
         "display_name": command.display_name
         or (base.display_name if base is not None else DEFAULT_DISPLAY_NAME),
@@ -1011,6 +1896,12 @@ def _create_or_update_draft_policy_version_locked(
     )
     if existing_draft is not None and not command.replace_existing_draft:
         raise ValueError("AI intake policy already has an editable draft")
+    _refuse_stale_draft_edit(
+        db,
+        policy=policy,
+        existing_draft=existing_draft,
+        expected=command.expected_draft,
+    )
     effective_base = base or existing_draft
     if effective_base is None and policy.active_version_id is not None:
         effective_base = db.get(AiIntakePolicyVersion, policy.active_version_id)
@@ -1026,6 +1917,7 @@ def _create_or_update_draft_policy_version_locked(
             created_by_person_id=None,
             metadata_={
                 **payload_metadata,
+                DRAFT_REVISION_KEY: 1,
                 "created_reason": command.context.reason,
                 "base_version_id": (
                     str(effective_base.id) if effective_base is not None else None
@@ -1039,6 +1931,7 @@ def _create_or_update_draft_policy_version_locked(
             if field == "metadata_":
                 version.metadata_ = {
                     **_mapping_dict(value),
+                    DRAFT_REVISION_KEY: draft_revision(version) + 1,
                     "updated_reason": command.context.reason,
                 }
             else:
@@ -1257,8 +2150,11 @@ def _validate_inquiry_plans(policy: Mapping[str, object]) -> None:
             if fact_key in seen_facts:
                 raise ValueError("AI intake inquiry plan fact keys must be unique")
             seen_facts.add(fact_key)
-            if not str(raw_fact.get("purpose") or "").strip():
-                raise ValueError("AI intake inquiry plan fact purpose is required")
+            if (
+                len(str(raw_fact.get("purpose") or ""))
+                > ai_intake_conversation_engine.FACT_PURPOSE_MAX_CHARS
+            ):
+                raise ValueError("AI intake inquiry plan fact purpose is too long")
             try:
                 priority = int(str(raw_fact.get("priority")))
             except (TypeError, ValueError) as exc:
@@ -1366,6 +2262,11 @@ def _validate_engine_policy(version: AiIntakePolicyVersion) -> None:
                 )
     _validate_engine_playbooks(policy, tools)
     _validate_inquiry_plans(policy)
+    normalize_behaviour_settings(
+        policy,
+        keys=[key for key in BEHAVIOUR_SETTING_KEYS if key != "inquiry_plans"],
+    )
+    _validate_resolved_message(_mapping_dict(metadata.get("conversation_templates")))
     rules = policy.get("troubleshooting_rules")
     if rules is not None:
         if not isinstance(rules, list):
@@ -1473,6 +2374,33 @@ def _validate_intent_definitions(version: AiIntakePolicyVersion) -> None:
         for tool_key in raw.get("allowed_tools") or []:
             if tool_key not in ai_intake_conversation_engine.TOOL_CATALOG:
                 raise ValueError("AI intake intent references an unknown tool")
+        _validate_intent_guidance_text(key, raw)
+
+
+def _validate_intent_guidance_text(key: str, raw: Mapping[str, object]) -> None:
+    """Refuse guidance the classifier would otherwise have to cut short."""
+
+    description = " ".join(str(raw.get("description") or "").split())
+    if len(description) > ai_intake.INTENT_GUIDANCE_DESCRIPTION_MAX_CHARS:
+        raise ValueError(
+            f"The {key} intent description is longer than "
+            f"{ai_intake.INTENT_GUIDANCE_DESCRIPTION_MAX_CHARS} characters"
+        )
+    examples = raw.get("examples") or []
+    if not isinstance(examples, list):
+        raise ValueError(f"The {key} intent examples must be a list")
+    filled = [str(item) for item in examples if str(item).strip()]
+    if len(filled) > ai_intake.INTENT_GUIDANCE_MAX_EXAMPLES:
+        raise ValueError(
+            f"The {key} intent has more than "
+            f"{ai_intake.INTENT_GUIDANCE_MAX_EXAMPLES} examples"
+        )
+    for example in filled:
+        if len(" ".join(example.split())) > ai_intake.INTENT_GUIDANCE_EXAMPLE_MAX_CHARS:
+            raise ValueError(
+                f"A {key} intent example is longer than "
+                f"{ai_intake.INTENT_GUIDANCE_EXAMPLE_MAX_CHARS} characters"
+            )
 
 
 def _validate_activation(
@@ -1486,9 +2414,10 @@ def _validate_activation(
         provider=policy.provider,
         account_scope=policy.account_scope,
     )
-    if policy.fallback_team_id is None:
+    fallback_team_id = version_fallback_team_id(policy, version)
+    if fallback_team_id is None:
         raise ValueError("AI intake activation requires a fallback team")
-    fallback = db.get(ServiceTeam, policy.fallback_team_id)
+    fallback = db.get(ServiceTeam, fallback_team_id)
     if fallback is None or not fallback.is_active:
         raise ValueError("AI intake fallback team must be active")
     if not (version.welcome_message or "").strip():
@@ -1496,6 +2425,16 @@ def _validate_activation(
     _validate_queue_templates(version.queue_templates)
     _validate_intent_definitions(version)
     _validate_engine_policy(version)
+    _validate_escalation_rules(_mapping_dict(version.escalation_rules))
+    version_metadata = _mapping_dict(version.metadata_)
+    _validate_channel_overrides(version_metadata.get("channel_overrides"))
+    _validate_troubleshooting_destinations(db, version_metadata)
+    cleanup_policy = _mapping_dict(version.data_cleanup_policy)
+    if cleanup_policy.get("support_team_id"):
+        support_team_id = _uuid_or_none(cleanup_policy.get("support_team_id"))
+        support_team = db.get(ServiceTeam, support_team_id) if support_team_id else None
+        if support_team is None or not support_team.is_active:
+            raise ValueError("The profile-completion support team must be active")
     mappings = version.intent_team_mappings or []
     if not isinstance(mappings, list):
         raise ValueError("AI intake intent mappings must be a list")
@@ -1590,6 +2529,83 @@ def _preview_classification(message: str) -> AiIntakeClassification:
     )
 
 
+def _version_department_mappings(
+    version: AiIntakePolicyVersion,
+) -> tuple[AiIntakeDepartmentMapping, ...]:
+    mappings: list[AiIntakeDepartmentMapping] = []
+    for raw in version.intent_team_mappings or []:
+        if not isinstance(raw, Mapping) or raw.get("enabled") is False:
+            continue
+        team_id = raw.get("service_team_id") or raw.get("team_id")
+        intent = raw.get("intent") or raw.get("keyword")
+        department = raw.get("department") or raw.get("team") or intent
+        mappings.append(
+            AiIntakeDepartmentMapping.model_validate(
+                {
+                    "intent": str(intent or "").strip(),
+                    "department": str(department or "").strip(),
+                    "service_team_id": str(team_id) if team_id else None,
+                }
+            )
+        )
+    return tuple(mappings)
+
+
+def _classify_preview(
+    db: Session,
+    *,
+    policy: AiIntakePolicy,
+    version: AiIntakePolicyVersion,
+    channel: str,
+    body: str,
+) -> tuple[AiIntakeClassification, str]:
+    """Classify a preview message the way live traffic would be classified."""
+
+    escalation_rules = _mapping_dict(version.escalation_rules)
+    conversation_policy = _mapping_dict(
+        dict(version.metadata_ or {}).get("conversation_policy")
+    )
+    outcome = ai_intake.classify_preview_message(
+        db,
+        ai_intake.AiIntakePreviewClassificationQuery(
+            policy_id=policy.id,
+            scope_key=policy.scope_key,
+            channel_type=channel,
+            provider=policy.provider,
+            account_scope=policy.account_scope,
+            body=body,
+            instructions=version.business_instructions,
+            confidence_threshold=_version_confidence_threshold(version),
+            allow_follow_up_questions=bool(
+                escalation_rules.get("allow_followup_questions", True)
+            ),
+            clarification_questions=normalize_clarification_questions(
+                version.clarification_questions
+            ),
+            allow_category_menu_clarification=bool(
+                conversation_policy.get("allow_category_menu_clarification")
+            ),
+            department_mappings=tuple(
+                ai_intake.DepartmentMapping(
+                    intent=mapping.intent,
+                    department=mapping.department,
+                    service_team_id=mapping.service_team_id,
+                )
+                for mapping in _version_department_mappings(version)
+            ),
+            intent_guidance=ai_intake.intent_guidance_from_definitions(
+                version.intent_definitions
+            ),
+        ),
+    )
+    if outcome.classification is not None:
+        return outcome.classification, PREVIEW_CLASSIFICATION_SOURCE_CLASSIFIER
+    return (
+        _preview_classification(body),
+        PREVIEW_CLASSIFICATION_SOURCE_OFFLINE_RULES,
+    )
+
+
 def preview_policy_version(
     db: Session, command: AiPolicyPreviewCommand
 ) -> AiPolicyPreviewResult:
@@ -1640,17 +2656,14 @@ def preview_policy_version(
         account_scope=policy.account_scope,
         display_name=version.display_name,
         turn_count=0,
-        max_turns=_bounded_int(
-            conversation_policy.get("max_turns"),
-            default=6,
-            minimum=1,
-            maximum=10,
-        ),
-        confidence_threshold=0.75,
-        fallback_team_id=policy.fallback_team_id,
+        max_turns=session_max_turns(policy, version),
+        confidence_threshold=_version_confidence_threshold(version),
+        fallback_team_id=version_fallback_team_id(policy, version),
         metadata_={},
     )
-    classification = _preview_classification(body)
+    classification, classification_source = _classify_preview(
+        db, policy=policy, version=version, channel=channel, body=body
+    )
     if ai_intake_graph.langgraph_engine_enabled(version):
         decision = ai_intake_graph.run_ai_intake_graph(
             db,
@@ -1684,7 +2697,7 @@ def preview_policy_version(
         channel_type=channel,
         provider=policy.provider,
         account_scope=policy.account_scope,
-        fallback_service_team_id=policy.fallback_team_id,
+        fallback_service_team_id=version_fallback_team_id(policy, version),
         metadata=routing_metadata,
     )
     destination_name = None
@@ -1704,6 +2717,7 @@ def preview_policy_version(
         destination_team_name=destination_name,
         tool_executions=tuple(decision.state.tool_executions),
         preview_mode=preview_mode,
+        classification_source=classification_source,
     )
 
 
@@ -1928,6 +2942,15 @@ def admin_policy_context(
         "ai_intake_draft_version": selected_draft,
         "ai_intake_active_version": selected_active,
         "ai_intake_edit_version": editable_version,
+        "ai_intake_default_display_name": DEFAULT_DISPLAY_NAME,
+        "ai_intake_draft_revision": (
+            draft_revision(selected_draft) if selected_draft is not None else None
+        ),
+        "ai_intake_fallback_team_id": (
+            version_fallback_team_id(selected_policy, editable_version)
+            if selected_policy is not None
+            else None
+        ),
         "ai_intake_policy_status": (
             _policy_status(selected_policy, selected_draft)
             if selected_policy
@@ -1960,10 +2983,39 @@ def admin_policy_context(
             sort_keys=True,
         ),
         "ai_intake_tool_config": tool_config,
+        "ai_intake_troubleshooting_rules": normalize_troubleshooting_rules(
+            conversation_policy["troubleshooting_rules"]
+            if "troubleshooting_rules" in conversation_policy
+            else [
+                dict(rule)
+                for rule in ai_intake_conversation_engine.DEFAULT_TROUBLESHOOTING_RULES
+            ],
+            strict=False,
+        ),
+        "ai_intake_rule_conditions": RULE_EDITOR_CONDITIONS,
+        "ai_intake_rule_actions": RULE_EDITOR_ACTIONS,
+        "ai_intake_rule_field_options": rule_field_options(),
+        "ai_intake_request_field_options": request_field_options(),
+        "ai_intake_required_field_options": tuple(
+            ai_intake_conversation_engine.SAFE_FALLBACK_QUESTION_COPY.keys()
+        ),
+        "ai_intake_intent_route_team_ids": {
+            str(mapping.get("intent") or ""): str(
+                mapping.get("service_team_id") or mapping.get("team_id") or ""
+            )
+            for mapping in (
+                editable_version.intent_team_mappings
+                if editable_version is not None
+                and isinstance(editable_version.intent_team_mappings, list)
+                else []
+            )
+            if isinstance(mapping, Mapping)
+        },
         "ai_intake_permitted_identifiers": permitted_identifiers,
         "ai_intake_tool_catalogue": (
             ai_intake_conversation_engine.tool_catalogue_snapshot()
         ),
+        **_behaviour_editor_context(version_metadata, conversation_policy),
     }
     if include_testing_data:
         context.update(
@@ -1974,6 +3026,140 @@ def admin_policy_context(
             )
         )
     return context
+
+
+def _behaviour_editor_context(
+    version_metadata: Mapping[str, object], conversation_policy: Mapping[str, object]
+) -> dict[str, object]:
+    """Editor values for the settings that used to be fixed in code."""
+
+    engine = ai_intake_conversation_engine
+    guide = ai_intake_portal_guide
+    fact_questions = normalize_fact_questions(
+        conversation_policy.get("fact_questions"), strict=False
+    )
+    saved_plans = conversation_policy.get("inquiry_plans")
+    if saved_plans is None and isinstance(version_metadata.get("inquiry_plans"), list):
+        saved_plans = version_metadata.get("inquiry_plans")
+    plans_enabled = saved_plans is not None
+    playbook_source = next(
+        (
+            key
+            for key in engine.PLAYBOOK_POLICY_KEYS
+            if isinstance(conversation_policy.get(key), list)
+        ),
+        None,
+    )
+    guide_settings = normalize_portal_guide(
+        conversation_policy.get("portal_guide"), strict=False
+    )
+    guide_entries = _mapping_dict(guide_settings.get("entries"))
+    permitted = [
+        str(item)
+        for item in _list_value(version_metadata.get("permitted_identifiers"))
+        if str(item) in engine.SUPPORTED_IDENTIFIER_TYPES
+    ] or list(engine.DEFAULT_IDENTIFIER_REQUEST_ORDER)
+    try:
+        failure_handoffs = _normalize_tool_failure_handoffs(
+            conversation_policy.get("tool_failure_handoff_statuses") or {}
+        )
+    except ValueError:
+        failure_handoffs = {}
+    return {
+        "ai_intake_fact_keys": tuple(engine.SAFE_FALLBACK_QUESTION_COPY),
+        "ai_intake_fact_question_rows": [
+            {
+                "key": key,
+                "default_question": default_question,
+                "default_purpose": engine.DEFAULT_FACT_PURPOSES.get(key, ""),
+                "question": str(
+                    _mapping_dict(fact_questions.get(key)).get("question") or ""
+                )
+                or default_question,
+                "purpose": str(
+                    _mapping_dict(fact_questions.get(key)).get("purpose") or ""
+                )
+                or engine.DEFAULT_FACT_PURPOSES.get(key, ""),
+            }
+            for key, default_question in engine.SAFE_FALLBACK_QUESTION_COPY.items()
+        ],
+        "ai_intake_inquiry_plans_enabled": plans_enabled,
+        "ai_intake_inquiry_plans": normalize_inquiry_plans(
+            saved_plans if plans_enabled else list(engine.DEFAULT_INQUIRY_PLANS),
+            strict=False,
+        ),
+        "ai_intake_playbooks": normalize_playbooks(
+            conversation_policy.get(playbook_source) if playbook_source else [],
+            strict=False,
+        ),
+        "ai_intake_tool_failure_handoffs": failure_handoffs,
+        "ai_intake_tool_failure_statuses": TOOL_FAILURE_HANDOFF_STATUSES,
+        "ai_intake_identifier_order": [
+            *permitted,
+            *(
+                item
+                for item in engine.DEFAULT_IDENTIFIER_REQUEST_ORDER
+                if item not in permitted
+            ),
+        ],
+        "ai_intake_identity_lookup_limit": _bounded_int(
+            conversation_policy.get("identity_lookup_limit"),
+            default=engine.IDENTITY_LOOKUP_LIMIT,
+            minimum=1,
+            maximum=engine.IDENTITY_LOOKUP_LIMIT_MAX,
+        ),
+        "ai_intake_identity_lookup_limit_max": engine.IDENTITY_LOOKUP_LIMIT_MAX,
+        "ai_intake_classifier_history_messages": ai_intake.classifier_history_messages(
+            conversation_policy.get("classifier_history_messages")
+        ),
+        "ai_intake_classifier_history_max": ai_intake.CLASSIFIER_HISTORY_MAX_MESSAGES,
+        "ai_intake_additional_handoff_phrases": list(
+            engine.normalized_handoff_phrases(
+                conversation_policy.get("additional_handoff_phrases")
+            )
+        ),
+        "ai_intake_handoff_phrases_max": engine.HANDOFF_PHRASES_MAX_COUNT,
+        "ai_intake_default_resolved_message": engine.DEFAULT_RESOLVED_MESSAGE,
+        "ai_intake_portal_guide_enabled": bool(guide_settings.get("enabled")),
+        "ai_intake_portal_guide_intro": str(guide_settings.get("intro") or "")
+        or guide.DEFAULT_PORTAL_GUIDE_INTRO,
+        "ai_intake_portal_guide_rows": [
+            {
+                "key": guide.entry_key(entry),
+                "audience": entry.audience.value,
+                "path": entry.path,
+                "default_title": entry.title,
+                "default_steps": "\n".join(entry.steps),
+                "title": str(
+                    _mapping_dict(guide_entries.get(guide.entry_key(entry))).get(
+                        "title"
+                    )
+                    or ""
+                )
+                or entry.title,
+                "steps": "\n".join(
+                    str(step)
+                    for step in (
+                        _list_value(
+                            _mapping_dict(
+                                guide_entries.get(guide.entry_key(entry))
+                            ).get("steps")
+                        )
+                        or entry.steps
+                    )
+                ),
+                "enabled": _mapping_dict(guide_entries.get(guide.entry_key(entry))).get(
+                    "enabled", True
+                )
+                is not False,
+            }
+            for entry in guide.PORTAL_GUIDE
+        ],
+    }
+
+
+def _list_value(value: object) -> list[object]:
+    return list(value) if isinstance(value, list | tuple) else []
 
 
 def _bounded_int(value: object, *, default: int, minimum: int, maximum: int) -> int:
@@ -2204,6 +3390,45 @@ def mark_inbound_processed(
     )
 
 
+SESSION_MAX_TURNS_LIMIT = 10
+
+
+def session_max_turns(policy: AiIntakePolicy, version: AiIntakePolicyVersion) -> int:
+    """The session turn budget: the version's clarification turns plus one.
+
+    It bounds classifier retries and is the fallback conversation limit; the
+    engines read the conversation policy's own ``max_turns`` first. This is
+    the meaning the legacy config projection already gives it, now taken from
+    the activated version so the admin's "clarification turns" setting
+    applies to canonical policies too.
+    """
+
+    rules = _mapping_dict(version.escalation_rules)
+    if rules.get("max_clarification_turns") is not None:
+        return (
+            _bounded_int(
+                rules.get("max_clarification_turns"),
+                default=1,
+                minimum=0,
+                maximum=5,
+            )
+            + 1
+        )
+    return _bounded_int(
+        dict(policy.metadata_ or {}).get("max_turns"),
+        default=2,
+        minimum=1,
+        maximum=SESSION_MAX_TURNS_LIMIT,
+    )
+
+
+def _version_confidence_threshold(version: AiIntakePolicyVersion) -> float:
+    rules = _mapping_dict(version.escalation_rules)
+    return _bounded_float(
+        rules.get("confidence_threshold"), default=0.75, minimum=0.0, maximum=1.0
+    )
+
+
 def _bounded_float(
     value: object, *, default: float, minimum: float, maximum: float
 ) -> float:
@@ -2215,6 +3440,15 @@ def _bounded_float(
         except ValueError:
             parsed = default
     return max(minimum, min(parsed, maximum))
+
+
+def _uuid_or_none(value: object) -> UUID | None:
+    if value in (None, ""):
+        return None
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
 
 
 def _sync_active_policy_to_legacy_config(
@@ -2247,22 +3481,7 @@ def _sync_active_policy_to_legacy_config(
         if isinstance(raw_conversation_policy, Mapping)
         else {}
     )
-    mappings: list[AiIntakeDepartmentMapping] = []
-    for raw in version.intent_team_mappings or []:
-        if not isinstance(raw, Mapping) or raw.get("enabled") is False:
-            continue
-        team_id = raw.get("service_team_id") or raw.get("team_id")
-        intent = raw.get("intent") or raw.get("keyword")
-        department = raw.get("department") or raw.get("team") or intent
-        mappings.append(
-            AiIntakeDepartmentMapping.model_validate(
-                {
-                    "intent": str(intent or "").strip(),
-                    "department": str(department or "").strip(),
-                    "service_team_id": str(team_id) if team_id else None,
-                }
-            )
-        )
+    mappings = _version_department_mappings(version)
     outcome = ai_intake.project_config_from_canonical_policy(
         db,
         ai_intake.UpsertAiIntakeConfigCommand(
@@ -2306,6 +3525,9 @@ def _sync_active_policy_to_legacy_config(
                 instructions=version.business_instructions,
                 department_mappings=tuple(mappings),
                 metadata=AiIntakeConfigMetadata(
+                    data_cleaning_support_team_id=_uuid_or_none(
+                        data_cleanup_policy.get("support_team_id")
+                    ),
                     display_name=version.display_name,
                     welcome_message=version.welcome_message,
                     business_tone=version.business_tone,
@@ -2314,6 +3536,9 @@ def _sync_active_policy_to_legacy_config(
                     clarification_questions=version.clarification_questions or [],
                     allow_category_menu_clarification=bool(
                         conversation_policy.get("allow_category_menu_clarification")
+                    ),
+                    classifier_history_messages=ai_intake.classifier_history_messages(
+                        conversation_policy.get("classifier_history_messages")
                     ),
                     queue_templates=queue_templates,
                     conversation_templates=version_metadata.get(
@@ -2335,7 +3560,7 @@ def _sync_active_policy_to_legacy_config(
         raise ValueError("Projected AI intake runtime config was not found")
     config.metadata_ = {
         **dict(config.metadata_ or {}),
-        "compatibility_source": "canonical_ai_intake_policy",
+        "compatibility_source": ai_intake.CANONICAL_POLICY_COMPATIBILITY_SOURCE,
         "policy_id": str(policy.id),
         "policy_version_id": str(version.id),
         "provider": policy.provider,
@@ -2398,6 +3623,7 @@ def activate_policy_version(
         if version.status != "draft":
             raise ValueError("Only draft AI intake policy versions can be activated")
         _validate_activation(db, policy=policy, version=version)
+        policy.fallback_team_id = version_fallback_team_id(policy, version)
         previous = (
             db.get(AiIntakePolicyVersion, policy.active_version_id)
             if policy.active_version_id is not None
@@ -2573,7 +3799,10 @@ def ensure_policy_version_from_legacy_config(
     if config is None:
         raise ValueError("AI intake config was not found")
     metadata = dict(config.metadata_ or {})
-    if metadata.get("compatibility_source") == "canonical_ai_intake_policy":
+    if (
+        metadata.get("compatibility_source")
+        == ai_intake.CANONICAL_POLICY_COMPATIBILITY_SOURCE
+    ):
         try:
             policy_id = UUID(str(metadata.get("policy_id")))
             version_id = UUID(str(metadata.get("policy_version_id")))
@@ -2591,8 +3820,6 @@ def ensure_policy_version_from_legacy_config(
             or policy.active_version_id != version.id
         ):
             raise ValueError("AI intake compatibility policy projection is stale")
-        policy.is_enabled = config.is_enabled
-        policy.fallback_team_id = config.fallback_team_id
         return policy, version
     display_name = str(metadata.get("display_name") or DEFAULT_DISPLAY_NAME).strip()
     if not display_name:
@@ -2824,7 +4051,7 @@ def ensure_session_for_outcome(
             account_scope=account_scope,
             display_name=version.display_name,
             turn_count=outcome.follow_up_count,
-            max_turns=max(1, int(policy_metadata.get("max_turns") or 2)),
+            max_turns=session_max_turns(policy, version),
             confidence_threshold=outcome.classification.confidence
             if outcome.classification
             else float(policy_metadata.get("confidence_threshold") or 0),
@@ -3165,11 +4392,13 @@ def _approved_information(
     customers yet; it is offered only for new-connection and coverage needs.
     """
 
-    approved = str(policy.get("approved_isp_information") or "").strip()
-    guide = str(policy.get("prospect_guide") or "").strip()
+    approved = str(policy.get("approved_isp_information") or "").strip()[
+        :APPROVED_ISP_INFORMATION_MAX_CHARS
+    ]
+    guide = str(policy.get("prospect_guide") or "").strip()[:PROSPECT_GUIDE_MAX_CHARS]
     if guide and (state.current_intent or "") in LEAD_IDENTITY_REQUIRED_INTENTS:
-        approved = f"{approved}\n\nProspect guide:\n{guide}".strip()
-    return approved[:4000] or None
+        approved = f"{approved}{PROSPECT_GUIDE_HEADING}{guide}".strip()
+    return approved or None
 
 
 def _composition_request(
@@ -3192,19 +4421,17 @@ def _composition_request(
         str(decision.metadata.get("expected_fact") or question_key or "").strip()
         or None
     )
+    policy = ai_intake_conversation_engine._policy(
+        version, channel=str(inbound.channel_type)
+    )
     question_purpose = (
         str(decision.metadata.get("question_purpose") or "").strip()
-        or ai_intake_conversation_engine.DEFAULT_FACT_PURPOSES.get(
-            str(expected_fact or "")
-        )
+        or ai_intake_conversation_engine.fact_purpose(policy, str(expected_fact or ""))
         or (
             "clarify the customer's current support need"
             if next_action is AiIntakeNextAction.ask_question
             else ""
         )
-    )
-    policy = ai_intake_conversation_engine._policy(
-        version, channel=str(inbound.channel_type)
     )
     return AiCustomerResponseCompositionRequest(
         intent=_safe_enum(AiIntakeIntent, state.current_intent or "unknown"),
@@ -3754,7 +4981,7 @@ def _process_one_session(
             )
         )
         .order_by(InboxMessage.created_at.desc(), InboxMessage.id.desc())
-        .limit(ai_intake.MAX_RECENT_MESSAGES)
+        .limit(ai_intake.CLASSIFIER_HISTORY_MAX_MESSAGES)
         .all()
     )
     recent_items: list[AiIntakeContextMessage] = []

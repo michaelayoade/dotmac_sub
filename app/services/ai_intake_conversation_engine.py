@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -125,6 +125,37 @@ HUMAN_RE = re.compile(
     r"speak\s+(?:to|with)\s+someone|talk\s+(?:to|with)\s+someone)\b",
     re.I,
 )
+# A customer asking what they are talking to is a question about the responder,
+# not a request for staff. Explicit transfer wording still wins (see
+# EXPLICIT_HUMAN_TRANSFER_RE) so "can I talk to a person?" keeps handing off.
+AUTOMATION_QUESTION_RE = re.compile(
+    r"\b(?:are\s+(?:you|u)|is\s+this|am\s+i\s+(?:talking|chatting|speaking)\s+"
+    r"(?:to|with))\s+(?:an?\s+)?(?:ai|a\.i\.?|bot|robot|chat\s*bot|machine|"
+    r"automated|computer)\b",
+    re.I,
+)
+HUMAN_IDENTITY_QUESTION_RE = re.compile(
+    r"\b(?:are\s+(?:you|u)|is\s+this|am\s+i\s+(?:talking|chatting|speaking)\s+"
+    r"(?:to|with))\s+(?:an?\s+)?(?:real\s+)?(?:human|person|staff|agent)\b",
+    re.I,
+)
+EXPLICIT_HUMAN_TRANSFER_RE = re.compile(
+    r"\b(?:speak|talk|chat|connect|transfer|put)\s+(?:me\s+)?(?:to|with|through)\b|"
+    r"\b(?:i\s+)?(?:want|need|prefer)\s+(?:a|an|to\s+(?:speak|talk))\b",
+    re.I,
+)
+AUTOMATION_QUESTION_MAX_CHARS = 160
+AUTOMATION_QUESTION_REPLY_PURPOSE = "automation_question_answer"
+CHANNEL_OVERRIDE_KEYS: tuple[str, ...] = (
+    "business_tone",
+    "approved_isp_information",
+    "troubleshooting_rules",
+    "playbooks",
+    "first_line_playbooks",
+    "inquiry_plans",
+    "handoff",
+)
+HANDOFF_MESSAGE_MAX_CHARS = 1200
 SPEED_TEST_RE = re.compile(
     r"\b(?:(?P<down>\d+(?:\.\d+)?)\s*(?:mbps|mb/s)\s*(?:down(?:load)?)?)"
     r"(?:\s*(?:and|,|/)\s*(?P<up>\d+(?:\.\d+)?)\s*(?:mbps|mb/s)\s*"
@@ -190,7 +221,19 @@ DEFAULT_IDENTIFIER_REQUEST_ORDER: tuple[str, ...] = (
     "registered_email",
 )
 # A sender may look up at most this many typed identifiers per conversation.
+# The policy may lower or raise it within IDENTITY_LOOKUP_LIMIT_MAX: each
+# lookup tests a claimed identifier, so the cap bounds account enumeration.
 IDENTITY_LOOKUP_LIMIT = 2
+IDENTITY_LOOKUP_LIMIT_MAX = 3
+DEFAULT_RESOLVED_MESSAGE = (
+    "Thanks. I have recorded this as resolved from the details provided."
+)
+RESOLVED_MESSAGE_MAX_CHARS = 800
+FACT_QUESTION_MAX_CHARS = 300
+FACT_PURPOSE_MAX_CHARS = 500
+HANDOFF_PHRASES_MAX_COUNT = 20
+HANDOFF_PHRASE_MIN_CHARS = 3
+HANDOFF_PHRASE_MAX_CHARS = 60
 IDENTITY_STAGE_NOT_STARTED = "not_started"
 IDENTITY_STAGE_AWAITING_IDENTIFIER = "awaiting_identifier"
 IDENTITY_STAGE_AWAITING_CONFIRMATION = "awaiting_confirmation"
@@ -313,12 +356,9 @@ SAFE_FALLBACK_QUESTION_COPY: dict[str, str] = {
 def _default_fact(
     key: str, priority: int, *, required: bool = True
 ) -> dict[str, object]:
-    return {
-        "key": key,
-        "purpose": DEFAULT_FACT_PURPOSES[key],
-        "priority": priority,
-        "required": required,
-    }
+    if key not in DEFAULT_FACT_PURPOSES:
+        raise KeyError(key)
+    return {"key": key, "priority": priority, "required": required}
 
 
 DEFAULT_INQUIRY_PLANS: tuple[dict[str, object], ...] = (
@@ -927,13 +967,17 @@ def run_conversational_turn(
     now = now or datetime.now(UTC)
     state.turn_count += 1
     _append_statement(state, latest_body)
+    human_requested_before_turn = state.human_requested
     resolved_classifier_attempt = _resolve_classifier_attempt(
         classification=classification,
         classifier_attempt=classifier_attempt,
         retry_limit=max(0, min(session.max_turns - 1, 5)),
     )
     _merge_classifier_attempt(state, resolved_classifier_attempt)
-    facts = extract_facts(latest_body)
+    facts = extract_facts(
+        latest_body,
+        handoff_phrases=_handoff_phrases(policy),
+    )
     _merge_facts(state, facts)
     _merge_affect(state, detect_affect(latest_body, state=state), fresh_signal=True)
     _merge_classification(state, classification)
@@ -949,6 +993,15 @@ def run_conversational_turn(
 
     if state.current_intent != state.previous_intent and state.previous_intent:
         _record_event(session, "intent_changed", now, state=state)
+
+    automation_decision = automation_question_decision(
+        state,
+        policy,
+        latest_body=latest_body,
+        human_requested_before_turn=human_requested_before_turn,
+    )
+    if automation_decision is not None:
+        return automation_decision
 
     if state.human_requested:
         return _handoff_decision(
@@ -972,7 +1025,9 @@ def run_conversational_turn(
 
     _merge_contact_from_conversation(state, conversation, db)
 
-    guidance_decision = portal_guidance_step(db, state=state, conversation=conversation)
+    guidance_decision = portal_guidance_step(
+        db, state=state, conversation=conversation, policy=policy
+    )
     if guidance_decision is not None:
         return guidance_decision
 
@@ -1200,7 +1255,20 @@ def tool_catalogue_snapshot() -> list[dict[str, object]]:
     ]
 
 
-def extract_facts(text: str) -> dict[str, object]:
+def handoff_phrase_matches(text: str, phrases: Sequence[str]) -> bool:
+    """True when an operator-added handoff phrase occurs as whole words."""
+
+    value = " ".join(str(text or "").lower().split())
+    for phrase in phrases:
+        clean = " ".join(str(phrase or "").lower().split())
+        if clean and re.search(rf"(?<!\w){re.escape(clean)}(?!\w)", value):
+            return True
+    return False
+
+
+def extract_facts(
+    text: str, *, handoff_phrases: Sequence[str] = ()
+) -> dict[str, object]:
     value = str(text or "")
     lowered = value.lower()
     facts: dict[str, object] = {}
@@ -1213,7 +1281,7 @@ def extract_facts(text: str) -> dict[str, object]:
     portal = PORTAL_RE.search(value)
     if portal:
         facts["portal_id"] = portal.group(1).strip()
-    if HUMAN_RE.search(value):
+    if HUMAN_RE.search(value) or handoff_phrase_matches(value, handoff_phrases):
         facts["human_requested"] = True
     if CONNECTIVITY_DOWN_RE.search(value):
         facts["connectivity_problem"] = True
@@ -1671,6 +1739,35 @@ def _connection_diagnoses(
     ]
 
 
+#: Rules a version runs when it has never saved any. The policy editor shows
+#: them, so saving the editor keeps them unless the admin removes them.
+DEFAULT_TROUBLESHOOTING_RULES: tuple[dict[str, object], ...] = (
+    {
+        "condition": {"fact": "los_red", "equals": True},
+        "action": "handoff",
+        "reason": "red_los",
+        "response": (
+            "Thanks for confirming. A red LOS light usually needs "
+            "technical support, so I will pass this to the team now."
+        ),
+    },
+)
+#: Facts the deterministic extractor records that a rule condition may test,
+#: in addition to the classifier fact keys in SAFE_FALLBACK_QUESTION_COPY.
+EXTRACTED_CONDITION_FACT_KEYS: tuple[str, ...] = (
+    "connectivity_problem",
+    "connectivity_state",
+    "slow_internet",
+    "los_red",
+    "router_restarted",
+    "speed_test_download_mbps",
+    "speed_test_upload_mbps",
+    "account_status_problem",
+    "billing_dispute",
+    "organization_account",
+)
+
+
 def _policy(
     version: AiIntakePolicyVersion | None, *, channel: str | None = None
 ) -> dict[str, object]:
@@ -1679,6 +1776,10 @@ def _policy(
     conversation_templates = _dict(metadata.get("conversation_templates"))
     standard_handoff = str(conversation_templates.get("standard_handoff") or "").strip()
     policy["tools"] = metadata.get("tools") or policy.get("tools") or {}
+    policy["direct_question_templates"] = {
+        key: str(conversation_templates.get(key) or "").strip()
+        for key in ("direct_ai_question", "direct_human_question")
+    }
     policy["intent_definitions"] = (
         (version.intent_definitions if version is not None else None)
         or metadata.get("intent_definitions")
@@ -1707,15 +1808,7 @@ def _policy(
     if channel:
         overrides = _dict(metadata.get("channel_overrides"))
         channel_override = _dict(overrides.get(channel))
-        for key in (
-            "business_tone",
-            "approved_isp_information",
-            "troubleshooting_rules",
-            "playbooks",
-            "first_line_playbooks",
-            "inquiry_plans",
-            "handoff",
-        ):
+        for key in CHANNEL_OVERRIDE_KEYS:
             if key in channel_override:
                 policy[key] = channel_override[key]
     policy["permitted_identifiers"] = (
@@ -1736,17 +1829,91 @@ def _policy(
     }
     if "troubleshooting_rules" not in policy:
         policy["troubleshooting_rules"] = [
-            {
-                "condition": {"fact": "los_red", "equals": True},
-                "action": "handoff",
-                "reason": "red_los",
-                "response": (
-                    "Thanks for confirming. A red LOS light usually needs "
-                    "technical support, so I will pass this to the team now."
-                ),
-            }
+            dict(rule) for rule in DEFAULT_TROUBLESHOOTING_RULES
         ]
+    policy["resolved_message"] = (
+        " ".join(str(conversation_templates.get("resolved_message") or "").split())[
+            :RESOLVED_MESSAGE_MAX_CHARS
+        ]
+        or DEFAULT_RESOLVED_MESSAGE
+    )
+    policy["fact_questions"] = normalized_fact_questions(policy.get("fact_questions"))
+    policy["identity_lookup_limit"] = _bounded_int(
+        policy.get("identity_lookup_limit"),
+        default=IDENTITY_LOOKUP_LIMIT,
+        low=1,
+        high=IDENTITY_LOOKUP_LIMIT_MAX,
+    )
+    policy["additional_handoff_phrases"] = list(
+        normalized_handoff_phrases(policy.get("additional_handoff_phrases"))
+    )
     return policy
+
+
+def normalized_fact_questions(raw: object) -> dict[str, dict[str, str]]:
+    """Operator wording per fact key, bounded; unknown keys are dropped."""
+
+    if not isinstance(raw, Mapping):
+        return {}
+    result: dict[str, dict[str, str]] = {}
+    for key, value in raw.items():
+        fact_key = str(key or "").strip()
+        if fact_key not in SAFE_FALLBACK_QUESTION_COPY or not isinstance(
+            value, Mapping
+        ):
+            continue
+        entry = {
+            "question": " ".join(str(value.get("question") or "").split())[
+                :FACT_QUESTION_MAX_CHARS
+            ],
+            "purpose": " ".join(str(value.get("purpose") or "").split())[
+                :FACT_PURPOSE_MAX_CHARS
+            ],
+        }
+        if entry["question"] or entry["purpose"]:
+            result[fact_key] = entry
+    return result
+
+
+def normalized_handoff_phrases(raw: object) -> tuple[str, ...]:
+    phrases: list[str] = []
+    for item in _list(raw):
+        clean = " ".join(str(item or "").lower().split())
+        if (
+            HANDOFF_PHRASE_MIN_CHARS <= len(clean) <= HANDOFF_PHRASE_MAX_CHARS
+            and clean not in phrases
+        ):
+            phrases.append(clean)
+    return tuple(phrases[:HANDOFF_PHRASES_MAX_COUNT])
+
+
+def fact_question(policy: Mapping[str, object], key: str) -> str:
+    """The wording used when the question can't be composed: policy first."""
+
+    configured = _dict(_dict(policy.get("fact_questions")).get(key))
+    return str(configured.get("question") or "") or SAFE_FALLBACK_QUESTION_COPY.get(
+        key, ""
+    )
+
+
+def fact_purpose(policy: Mapping[str, object], key: str) -> str:
+    """What the question must establish: policy first, then the default."""
+
+    configured = _dict(_dict(policy.get("fact_questions")).get(key))
+    return str(configured.get("purpose") or "") or DEFAULT_FACT_PURPOSES.get(key, "")
+
+
+def _handoff_phrases(policy: Mapping[str, object]) -> tuple[str, ...]:
+    return normalized_handoff_phrases(policy.get("additional_handoff_phrases"))
+
+
+def _identity_lookup_limit(policy: Mapping[str, object]) -> int:
+    return _bounded_int(
+        policy.get("identity_lookup_limit"),
+        default=IDENTITY_LOOKUP_LIMIT,
+        low=1,
+        high=IDENTITY_LOOKUP_LIMIT_MAX,
+    )
 
 
 def _merge_contact_from_conversation(
@@ -2238,7 +2405,7 @@ def _question_candidates(
         for index, raw in enumerate(raw_facts):
             item = _dict(raw)
             key = _canonical_fact_key(str(item.get("key") or item.get("field") or ""))
-            purpose = str(item.get("purpose") or DEFAULT_FACT_PURPOSES.get(key) or "")
+            purpose = str(item.get("purpose") or fact_purpose(policy, key) or "")
             if not key or not purpose or key not in SAFE_FALLBACK_QUESTION_COPY:
                 continue
             when = item.get("when")
@@ -2261,7 +2428,7 @@ def _question_candidates(
                     priority_source=source,
                     required=bool(item.get("required", True)),
                     fallback_prompt=str(
-                        item.get("fallback_prompt") or SAFE_FALLBACK_QUESTION_COPY[key]
+                        item.get("fallback_prompt") or fact_question(policy, key)
                     )[:800],
                 )
             )
@@ -2274,7 +2441,7 @@ def _question_candidates(
 
     # Backward-compatible policy versions keep their declared required-field
     # order. This path is lower authority than inquiry_plans and above defaults.
-    for raw in _list(policy.get("intent_definitions")):
+    for raw in _enabled_intent_definitions(policy):
         definition = _dict(raw)
         if str(definition.get("intent") or definition.get("key") or "") != str(
             state.current_intent or ""
@@ -2289,11 +2456,11 @@ def _question_candidates(
                 QuestionCandidate(
                     key=key,
                     expected_fact=key,
-                    purpose=DEFAULT_FACT_PURPOSES[key],
+                    purpose=fact_purpose(policy, key),
                     priority=max(1, len(required_fields) - index),
                     priority_source="required_fields",
                     required=True,
-                    fallback_prompt=SAFE_FALLBACK_QUESTION_COPY[key],
+                    fallback_prompt=fact_question(policy, key),
                 )
             )
         if candidates:
@@ -2424,7 +2591,8 @@ def identity_step(
 
     * ask once for the first permitted identifier, offering the others;
     * look each typed identifier up as an unverified claim (at most
-      ``IDENTITY_LOOKUP_LIMIT`` lookups per conversation);
+      ``identity_lookup_limit`` lookups per conversation, default
+      ``IDENTITY_LOOKUP_LIMIT``, never above ``IDENTITY_LOOKUP_LIMIT_MAX``);
     * a reseller sender gets the Customer only if the reseller owns it, and
       may identify it by Portal ID only;
     * any other sender must confirm the account name;
@@ -2469,7 +2637,7 @@ def identity_step(
             if supplied is None:
                 if (
                     state.identity_denial_count >= 2
-                    or state.identity_lookup_count >= IDENTITY_LOOKUP_LIMIT
+                    or state.identity_lookup_count >= _identity_lookup_limit(policy)
                 ):
                     return _identity_handoff(
                         policy, state, reason="customer_account_not_confirmed"
@@ -2493,7 +2661,7 @@ def identity_step(
             state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
 
     if supplied is not None:
-        if state.identity_lookup_count >= IDENTITY_LOOKUP_LIMIT:
+        if state.identity_lookup_count >= _identity_lookup_limit(policy):
             return _identity_handoff(policy, state, reason="customer_unidentified")
         identifier_type, identifier_value = supplied
         result, latency_ms = _execute_timed_tool(
@@ -2548,7 +2716,7 @@ def identity_step(
             ClaimedAccountStatus.not_found.value,
             ClaimedAccountStatus.ambiguous.value,
         }:
-            if state.identity_lookup_count >= IDENTITY_LOOKUP_LIMIT:
+            if state.identity_lookup_count >= _identity_lookup_limit(policy):
                 return _identity_handoff(policy, state, reason="customer_unidentified")
             state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
             return _identity_question(
@@ -2604,6 +2772,7 @@ def portal_guidance_step(
     *,
     state: ConversationalState,
     conversation: InboxConversation,
+    policy: Mapping[str, object] | None = None,
 ) -> ConversationEngineDecision | None:
     """Point the sender to the right portal page once for a portal need.
 
@@ -2613,6 +2782,11 @@ def portal_guidance_step(
 
     from app.services import ai_intake_portal_guide
 
+    guide_settings = ai_intake_portal_guide.portal_guide_settings(
+        _dict((policy or {}).get("portal_guide"))
+    )
+    if not guide_settings.enabled:
+        return None
     if state.collected_facts.get(PORTAL_GUIDANCE_GIVEN_FACT):
         return None
     if state.collected_facts.get("account_status_problem") or state.collected_facts.get(
@@ -2634,7 +2808,7 @@ def portal_guidance_step(
         else ai_intake_portal_guide.PortalAudience.customer
     )
     entries = ai_intake_portal_guide.guide_entries(
-        audience, intent=intent, category=category
+        audience, intent=intent, category=category, settings=guide_settings
     )
     if not entries:
         return None
@@ -2649,9 +2823,8 @@ def portal_guidance_step(
     ]
     state.collected_facts[PORTAL_GUIDANCE_GIVEN_FACT] = True
     first = guide[0]
-    text = (
-        f"You can do this yourself in your portal. {first['title']}: "
-        f"{first['link']}. " + " ".join(first["steps"])
+    text = f"{guide_settings.intro} {first['title']}: {first['link']}. " + " ".join(
+        first["steps"]
     )
     return ConversationEngineDecision(
         action="respond",
@@ -3066,7 +3239,7 @@ def _configured_playbook_decision(
             continue
         playbook_key = _playbook_key(playbook)
         for index, raw_step in enumerate(steps):
-            if not isinstance(raw_step, dict):
+            if not isinstance(raw_step, dict) or raw_step.get("enabled") is False:
                 continue
             condition = raw_step.get("condition")
             if isinstance(condition, dict) and not _condition_matches(state, condition):
@@ -3139,11 +3312,11 @@ def _configured_playbook_decision(
                 response = str(
                     raw_step.get("fallback_response")
                     or raw_step.get("response")
-                    or _field_question(field)
+                    or _field_question(policy, field)
                 )
                 purpose = str(
                     raw_step.get("question_purpose")
-                    or DEFAULT_FACT_PURPOSES.get(_canonical_fact_key(field))
+                    or fact_purpose(policy, _canonical_fact_key(field))
                     or "Obtain the policy-required fact without assuming its value."
                 )[:500]
                 priority = _bounded_int(
@@ -3195,8 +3368,7 @@ def _configured_playbook_decision(
                 return ConversationEngineDecision(
                     action="resolved",
                     state=state,
-                    response_text=response
-                    or "Thanks. I have recorded this as resolved from the details provided.",
+                    response_text=response or _resolved_message(policy),
                     metadata={
                         "reason": str(raw_step.get("reason") or "playbook_resolved"),
                         "playbook": playbook_key,
@@ -3206,16 +3378,19 @@ def _configured_playbook_decision(
                     },
                 )
             if action == "handoff":
+                destination_team_id = _text_or_none(raw_step.get("destination_team_id"))
+                if destination_team_id:
+                    state.destination_team_id = destination_team_id
+                step_response = " ".join(str(raw_step.get("response") or "").split())
                 return _handoff_decision(
                     policy,
                     state,
                     reason=str(raw_step.get("reason") or "playbook_handoff"),
-                    response=_handoff_response(
+                    response=step_response[:HANDOFF_MESSAGE_MAX_CHARS]
+                    if step_response
+                    else _handoff_response(
                         policy,
-                        default=str(
-                            raw_step.get("response")
-                            or "I will pass this to the support team for investigation."
-                        ),
+                        default="I will pass this to the support team for investigation.",
                     ),
                 )
     return None
@@ -3280,13 +3455,17 @@ def _playbook_response(
     return text[:800]
 
 
-def _field_question(field: str) -> str:
+def _field_question(policy: Mapping[str, object], field: str) -> str:
     if field in SUPPORTED_IDENTIFIER_TYPES:
         return f"Please send your {_IDENTIFIER_LABELS[field]}."
-    return SAFE_FALLBACK_QUESTION_COPY.get(
-        _canonical_fact_key(field),
-        "Please share that detail so I can continue safely.",
+    return (
+        fact_question(policy, _canonical_fact_key(field))
+        or "Please share that detail so I can continue safely."
     )
+
+
+def _resolved_message(policy: Mapping[str, object]) -> str:
+    return str(policy.get("resolved_message") or "") or DEFAULT_RESOLVED_MESSAGE
 
 
 def _configured_troubleshooting_decision(
@@ -3357,11 +3536,11 @@ def _configured_troubleshooting_decision(
                 response = str(
                     raw.get("fallback_response")
                     or raw.get("response")
-                    or _field_question(field)
+                    or _field_question(policy, field)
                 )
                 purpose = str(
                     raw.get("question_purpose")
-                    or DEFAULT_FACT_PURPOSES.get(_canonical_fact_key(field))
+                    or fact_purpose(policy, _canonical_fact_key(field))
                     or "Obtain the policy-required fact without assuming its value."
                 )[:500]
                 question = _record_question(
@@ -3409,8 +3588,7 @@ def _configured_troubleshooting_decision(
             return ConversationEngineDecision(
                 action="resolved",
                 state=state,
-                response_text=response
-                or "Thanks. I have recorded this as resolved from the details provided.",
+                response_text=response or _resolved_message(policy),
                 metadata={
                     "reason": "troubleshooting_resolved",
                     "acknowledgement_required": state.acknowledgement_required,
@@ -3419,16 +3597,19 @@ def _configured_troubleshooting_decision(
                 },
             )
         if action == "handoff":
+            destination_team_id = _text_or_none(raw.get("destination_team_id"))
+            if destination_team_id:
+                state.destination_team_id = destination_team_id
+            rule_response = " ".join(str(raw.get("response") or "").split())
             return _handoff_decision(
                 policy,
                 state,
                 reason=str(raw.get("reason") or "troubleshooting_rule"),
-                response=_handoff_response(
+                response=rule_response[:HANDOFF_MESSAGE_MAX_CHARS]
+                if rule_response
+                else _handoff_response(
                     policy,
-                    default=str(
-                        raw.get("response")
-                        or "I will pass this to the support team for investigation."
-                    ),
+                    default="I will pass this to the support team for investigation.",
                 ),
             )
     return None
@@ -3535,6 +3716,10 @@ def _compare_value(value: object, condition: dict[str, object]) -> bool:
     expected = condition.get("value", condition.get("equals"))
     operator = str(condition.get("operator") or "equals").strip()
     if operator in {"is", "equals", "=="}:
+        if isinstance(value, bool) or isinstance(expected, bool):
+            # Facts such as router_powered are booleans; the editor stores
+            # the expected value as text ("true" / "false").
+            return str(value).strip().lower() == str(expected).strip().lower()
         return str(value or "").strip() == str(expected or "").strip()
     if operator == "contains":
         return str(expected or "").strip().lower() in str(value or "").lower()
@@ -3565,11 +3750,78 @@ def _compare_number(value: int, condition: dict[str, object]) -> bool:
 def _should_handoff_after_classification(
     state: ConversationalState, policy: dict[str, object]
 ) -> bool:
-    if not bool(policy.get("handoff_after_classification", False)):
-        return False
     if state.classification_requires_follow_up:
         return False
-    return bool(state.current_intent and state.confidence is not None)
+    if not (state.current_intent and state.confidence is not None):
+        return False
+    if bool(policy.get("handoff_after_classification", False)):
+        return True
+    return _intent_hands_off(policy, state.current_intent)
+
+
+def _intent_hands_off(policy: Mapping[str, object], intent: str) -> bool:
+    """An enabled intent definition marked "hand off" skips AI troubleshooting."""
+
+    for raw in _enabled_intent_definitions(policy):
+        definition = _dict(raw)
+        if str(definition.get("intent") or definition.get("key") or "") != intent:
+            continue
+        handoff = definition.get("handoff")
+        if isinstance(handoff, Mapping):
+            return bool(handoff.get("enabled"))
+        return bool(handoff)
+    return False
+
+
+def automation_question_kind(text: str) -> str | None:
+    """Which configured direct-question reply a message asks for, if any.
+
+    Only a short message that is itself the question qualifies; a question
+    embedded in a support report is left to the normal flow, and an explicit
+    request to be transferred is a human request, not a question.
+    """
+
+    value = " ".join(str(text or "").split())
+    if not value or len(value) > AUTOMATION_QUESTION_MAX_CHARS:
+        return None
+    if EXPLICIT_HUMAN_TRANSFER_RE.search(value):
+        return None
+    if AUTOMATION_QUESTION_RE.search(value):
+        return "direct_ai_question"
+    if HUMAN_IDENTITY_QUESTION_RE.search(value):
+        return "direct_human_question"
+    return None
+
+
+def automation_question_decision(
+    state: ConversationalState,
+    policy: dict[str, object],
+    *,
+    latest_body: str,
+    human_requested_before_turn: bool,
+) -> ConversationEngineDecision | None:
+    if human_requested_before_turn:
+        return None
+    kind = automation_question_kind(latest_body)
+    if kind is None:
+        return None
+    templates = _dict(policy.get("direct_question_templates"))
+    response = " ".join(str(templates.get(kind) or "").split())
+    if not response:
+        return None
+    state.human_requested = False
+    return ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text=response[:HANDOFF_MESSAGE_MAX_CHARS],
+        metadata={
+            "reason": kind,
+            "acknowledgement_required": state.acknowledgement_required,
+            "next_action": "answer_automation_question",
+            "response_source": "policy_template",
+            "verbatim_reply_purpose": AUTOMATION_QUESTION_REPLY_PURPOSE,
+        },
+    )
 
 
 def _handoff_decision(
@@ -3602,7 +3854,7 @@ def _handoff_decision(
 def _handoff_response(policy: dict[str, object], *, default: str) -> str:
     configured = _dict(policy.get("handoff")).get("customer_message")
     text = str(configured or "").strip()
-    return text[:800] if text else default
+    return text[:HANDOFF_MESSAGE_MAX_CHARS] if text else default
 
 
 def _summary_values(
@@ -3798,7 +4050,7 @@ def _tool_enabled_for_intent(
 ) -> bool:
     if not _tool_enabled(policy, key):
         return False
-    for raw in _list(policy.get("intent_definitions")):
+    for raw in _enabled_intent_definitions(policy):
         definition = _dict(raw)
         definition_intent = str(
             definition.get("intent") or definition.get("key") or ""
@@ -3819,7 +4071,7 @@ def _tool_allowed_for_state(
     if plan is None and _has_explicit_inquiry_policy(policy):
         return False
     if plan is None and source == "default_policy":
-        for raw in _list(policy.get("intent_definitions")):
+        for raw in _enabled_intent_definitions(policy):
             definition = _dict(raw)
             if str(definition.get("intent") or definition.get("key") or "") != str(
                 state.current_intent or ""
@@ -3894,6 +4146,20 @@ def _dict_list(value: object) -> list[dict[str, object]]:
     if not isinstance(value, list):
         return []
     return [dict(item) for item in value if isinstance(item, dict)]
+
+
+def _enabled_intent_definitions(policy: Mapping[str, object]) -> list[object]:
+    """Intent definitions that take effect at runtime.
+
+    A definition the admin switched off is kept on the version but neither
+    dictates questions nor narrows tools.
+    """
+
+    return [
+        raw
+        for raw in _list(policy.get("intent_definitions"))
+        if not (isinstance(raw, Mapping) and raw.get("enabled") is False)
+    ]
 
 
 def _list(value: object) -> list[Any]:

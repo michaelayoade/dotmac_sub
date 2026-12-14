@@ -45,6 +45,19 @@ def normalize_clarification_questions(value: object) -> tuple[str, str]:
     return (questions[0], questions[1])
 
 
+#: Admin-authored approved ISP information and prospect guide are each bounded
+#: on their own; the composition context carries both together, so its bound
+#: is their sum plus the joining heading, and neither can crowd out the other.
+APPROVED_ISP_INFORMATION_MAX_CHARS = 4000
+PROSPECT_GUIDE_MAX_CHARS = 4000
+PROSPECT_GUIDE_HEADING = "\n\nProspect guide:\n"
+COMPOSITION_APPROVED_INFORMATION_MAX_CHARS = (
+    APPROVED_ISP_INFORMATION_MAX_CHARS
+    + len(PROSPECT_GUIDE_HEADING)
+    + PROSPECT_GUIDE_MAX_CHARS
+)
+
+
 class AiIntakeIntent(StrEnum):
     technical_support = "technical_support"
     billing_issue = "billing_issue"
@@ -522,7 +535,9 @@ class AiCustomerResponseCompositionRequest(BaseModel):
     monitoring: AiIntakeMonitoringContext | None = None
     playbook_step: AiIntakePlaybookStepContext
     business_tone: str = Field(min_length=1, max_length=1000)
-    approved_isp_information: str | None = Field(default=None, max_length=4000)
+    approved_isp_information: str | None = Field(
+        default=None, max_length=COMPOSITION_APPROVED_INFORMATION_MAX_CHARS
+    )
     portal_guide: tuple[AiIntakePortalGuideLink, ...] = Field(default=(), max_length=3)
     connection_diagnosis: tuple[AiIntakeConnectionDiagnosisContext, ...] = Field(
         default=(), max_length=4

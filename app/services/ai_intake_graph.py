@@ -319,7 +319,11 @@ def _build_graph(state_graph: Any, runtime: _GraphRuntime) -> Any:
     builder.add_conditional_edges(
         "merge_facts",
         _route_after_merge,
-        {"handoff": "handoff", "identify_customer": "identify_customer"},
+        {
+            "handoff": "handoff",
+            "identify_customer": "identify_customer",
+            "decide_next_action": "decide_next_action",
+        },
     )
     builder.add_edge("identify_customer", "determine_missing_information")
     builder.add_conditional_edges(
@@ -438,7 +442,12 @@ def _load_state(runtime: _GraphRuntime):
 
 def _understand_message(runtime: _GraphRuntime):
     def node(state: AiIntakeGraphState) -> AiIntakeGraphState:
-        facts = engine.extract_facts(runtime.latest_body)
+        facts = engine.extract_facts(
+            runtime.latest_body,
+            handoff_phrases=engine.normalized_handoff_phrases(
+                _policy(state).get("additional_handoff_phrases")
+            ),
+        )
         classification = runtime.classification
         detected_intent = (
             classification.intent.value if classification is not None else None
@@ -479,6 +488,7 @@ def _merge_facts(runtime: _GraphRuntime):
     def node(state: AiIntakeGraphState) -> AiIntakeGraphState:
         dotmac_state = _dotmac_state(state)
         before_intent = dotmac_state.current_intent
+        human_requested_before_turn = dotmac_state.human_requested
         latest_facts = dict(state.get("new_facts") or {})
         engine._merge_facts(dotmac_state, latest_facts)
         engine._merge_affect(
@@ -500,6 +510,16 @@ def _merge_facts(runtime: _GraphRuntime):
             latest_facts=latest_facts,
             now=runtime.now,
         )
+        automation_decision = engine.automation_question_decision(
+            dotmac_state,
+            _policy(state),
+            latest_body=runtime.latest_body,
+            human_requested_before_turn=human_requested_before_turn,
+        )
+        if automation_decision is not None:
+            return _set_existing_decision(
+                state, automation_decision, node="merge_facts"
+            )
         if dotmac_state.human_requested:
             return _set_graph_decision(
                 state,
@@ -609,7 +629,10 @@ def _determine_missing_information(runtime: _GraphRuntime):
                 {"graph_route": "handle_classifier_unavailable"},
             )
         guidance = engine.portal_guidance_step(
-            runtime.db, state=dotmac_state, conversation=runtime.conversation
+            runtime.db,
+            state=dotmac_state,
+            conversation=runtime.conversation,
+            policy=_policy(state),
         )
         if guidance is not None:
             return _set_existing_decision(
@@ -1084,7 +1107,12 @@ def _route_missing_information(state: AiIntakeGraphState) -> str:
 
 
 def _route_after_merge(state: AiIntakeGraphState) -> str:
-    return "handoff" if state.get("graph_action") == "handoff" else "identify_customer"
+    action = state.get("graph_action")
+    if action == "handoff":
+        return "handoff"
+    if action == "respond":
+        return "decide_next_action"
+    return "identify_customer"
 
 
 def _route_selected_tool(state: AiIntakeGraphState) -> str:

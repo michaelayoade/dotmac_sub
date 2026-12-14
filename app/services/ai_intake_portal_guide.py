@@ -9,12 +9,23 @@ here stops being a served route.
 
 Copy in this module is reviewed by the support manager.  Links are made
 absolute with the deployed portal origin at runtime; no host is stored here.
+
+A policy version may reword an entry's title and steps, switch an entry off,
+or switch portal guidance off (``PortalGuideSettings``).  Paths are never
+configurable: they stay here, where the route test checks them.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+
+DEFAULT_PORTAL_GUIDE_INTRO = "You can do this yourself in your portal."
+PORTAL_GUIDE_INTRO_MAX_CHARS = 200
+PORTAL_GUIDE_TITLE_MAX_CHARS = 120
+PORTAL_GUIDE_STEP_MAX_CHARS = 240
+PORTAL_GUIDE_MAX_STEPS = 6
 
 
 class PortalAudience(StrEnum):
@@ -295,13 +306,96 @@ _RESELLER_TOPICS_BY_NEED: dict[str, tuple[PortalGuideTopic, ...]] = {
 MAX_GUIDE_ENTRIES = 3
 
 
+@dataclass(frozen=True, slots=True)
+class PortalGuideEntryOverride:
+    """Operator wording for one entry; empty values keep the reviewed copy."""
+
+    title: str = ""
+    steps: tuple[str, ...] = ()
+    enabled: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class PortalGuideSettings:
+    enabled: bool = True
+    intro: str = DEFAULT_PORTAL_GUIDE_INTRO
+    entries: Mapping[str, PortalGuideEntryOverride] = field(default_factory=dict)
+
+
+def entry_key(entry: PortalGuideEntry) -> str:
+    """Stable policy key for an entry: ``audience:topic``."""
+
+    return f"{entry.audience.value}:{entry.topic.value}"
+
+
+def entry_keys() -> tuple[str, ...]:
+    return tuple(entry_key(entry) for entry in PORTAL_GUIDE)
+
+
+def _clean(value: object, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def portal_guide_settings(raw: Mapping[str, object] | None) -> PortalGuideSettings:
+    """Read a policy's ``portal_guide`` mapping; unknown entries are dropped."""
+
+    source = dict(raw or {})
+    known = set(entry_keys())
+    entries: dict[str, PortalGuideEntryOverride] = {}
+    raw_entries = source.get("entries")
+    if isinstance(raw_entries, Mapping):
+        for key, value in raw_entries.items():
+            if str(key) not in known or not isinstance(value, Mapping):
+                continue
+            raw_steps = value.get("steps")
+            steps = tuple(
+                step
+                for step in (
+                    _clean(item, PORTAL_GUIDE_STEP_MAX_CHARS)
+                    for item in (raw_steps if isinstance(raw_steps, list) else [])
+                )
+                if step
+            )[:PORTAL_GUIDE_MAX_STEPS]
+            entries[str(key)] = PortalGuideEntryOverride(
+                title=_clean(value.get("title"), PORTAL_GUIDE_TITLE_MAX_CHARS),
+                steps=steps,
+                enabled=value.get("enabled") is not False,
+            )
+    return PortalGuideSettings(
+        enabled=source.get("enabled") is not False,
+        intro=_clean(source.get("intro"), PORTAL_GUIDE_INTRO_MAX_CHARS)
+        or DEFAULT_PORTAL_GUIDE_INTRO,
+        entries=entries,
+    )
+
+
+def _apply_override(
+    entry: PortalGuideEntry, settings: PortalGuideSettings
+) -> PortalGuideEntry | None:
+    override = settings.entries.get(entry_key(entry))
+    if override is None:
+        return entry
+    if not override.enabled:
+        return None
+    return replace(
+        entry,
+        title=override.title or entry.title,
+        steps=override.steps or entry.steps,
+    )
+
+
 def guide_entries(
     audience: PortalAudience,
     *,
     intent: str | None,
     category: str | None,
+    settings: PortalGuideSettings | None = None,
 ) -> tuple[PortalGuideEntry, ...]:
     """Return the few guide entries that answer one classified need."""
+
+    active = settings or PortalGuideSettings()
+    if not active.enabled:
+        return ()
 
     by_need = (
         _RESELLER_TOPICS_BY_NEED
@@ -318,10 +412,11 @@ def guide_entries(
         )
     )
     entries = [
-        entry
+        applied
         for topic in topics
         for entry in PORTAL_GUIDE
         if entry.topic is topic and entry.audience is audience
+        if (applied := _apply_override(entry, active)) is not None
     ]
     return tuple(entries[:MAX_GUIDE_ENTRIES])
 

@@ -8,6 +8,9 @@
 <script type="application/json" id="inbox-settings-data-channel-overrides">{{ (ai_intake_channel_overrides_json | default('{}') | tojson) }}</script>
 <script type="application/json" id="inbox-settings-data-mappings">{{ (ai_intake_mapping_json | default('[]') | tojson) }}</script>
 <script type="application/json" id="inbox-settings-data-gender-choices">{{ ai_intake_data_cleanup_policy.get('gender_choices', {}) | tojson }}</script>
+<script type="application/json" id="inbox-settings-data-inquiry-plans">{{ ai_intake_inquiry_plans | default([]) | tojson }}</script>
+<script type="application/json" id="inbox-settings-data-playbooks">{{ ai_intake_playbooks | default([]) | tojson }}</script>
+<script type="application/json" id="inbox-settings-data-identifier-order">{{ ai_intake_identifier_order | default(['portal_id', 'registered_phone', 'registered_email']) | tojson }}</script>
 <script type="application/json" id="inbox-settings-data-dob-formats">{{ (ai_intake_data_cleanup_policy.get('dob_formats', []) | tojson) }}</script>
 <div
     x-data="{
@@ -25,6 +28,11 @@
         canaryShowAll: false,
         canaryFilter: 'all',
         aiTab: 'basics',
+        aiEngineOn: {{ ((ai_intake_engine_metadata or {}).get('conversational_engine_enabled', false) if ai_intake_engine_metadata is defined else false) | tojson }},
+        engineOffNotes: { conversation: 'Engine mode, conversation turns, identifiers, account lookups, tools and tool-failure handoffs', intents: 'Allowed tools and details to collect', troubleshooting: 'Handoff settings, extra handoff phrases and troubleshooting rules', questions: 'Question wording, question plans and playbooks', messages: 'Standard handoff, the direct-question replies, the resolved message, business tone, approved information, the prospect guide and the portal guide', advanced: 'Channel overrides' },
+        plansOn: {{ (ai_intake_inquiry_plans_enabled | default(false)) | tojson }},
+        identifierOrder: ['portal_id', 'registered_phone', 'registered_email'],
+        identifierLabels: { portal_id: 'Portal ID', registered_phone: 'Phone', registered_email: 'Email' },
         routingTab: 'channels',
         newScenario: false,
         newSuite: false,
@@ -34,11 +42,13 @@
             channelOverrides: { scriptId: 'inbox-settings-data-channel-overrides', raw: '', value: {}, dirty: false, valid: true },
             mappings: { scriptId: 'inbox-settings-data-mappings', raw: '', value: [], dirty: false, valid: true },
             genderChoices: { scriptId: 'inbox-settings-data-gender-choices', raw: '', value: {}, dirty: false, valid: true },
+            inquiryPlans: { scriptId: 'inbox-settings-data-inquiry-plans', raw: '', value: [], dirty: false, valid: true },
+            playbooks: { scriptId: 'inbox-settings-data-playbooks', raw: '', value: [], dirty: false, valid: true },
         },
         dobFormats: [],
         jsonWarnings: {},
         sectionOrder: ['overview', 'operations', 'customer', 'ai', 'testing', 'routing', 'personal'],
-        aiTabs: ['basics', 'conversation', 'intents', 'troubleshooting', 'messages', 'advanced'],
+        aiTabs: ['basics', 'conversation', 'intents', 'troubleshooting', 'questions', 'messages', 'advanced'],
         openSection(name, updateHash = true) {
             if (this.aiTabs.includes(name)) { this.sections.ai = true; this.aiTab = name; name = `ai-${name}`; }
             if (!this.sections[name.replace('ai-', '')]) this.sections[name.replace('ai-', '')] = true;
@@ -71,6 +81,9 @@
                 catch (error) { editor.value = key === 'channelOverrides' || key === 'genderChoices' ? {} : []; editor.valid = false; this.jsonWarnings[key] = true; }
             });
             try { this.dobFormats = JSON.parse(document.getElementById('inbox-settings-data-dob-formats')?.textContent || '[]'); } catch (error) { this.dobFormats = []; }
+            try { const order = JSON.parse(document.getElementById('inbox-settings-data-identifier-order')?.textContent || '[]'); if (Array.isArray(order) && order.length) this.identifierOrder = order; } catch (error) { /* keep the default order */ }
+            (this.jsonEditors.inquiryPlans.value || []).forEach((plan) => { plan.category = plan.category || ''; plan.allowed_tools = plan.allowed_tools || []; plan.tone_requirements = plan.tone_requirements || ''; plan.facts = (plan.facts || []).map((fact) => ({ ...fact, purpose: fact.purpose || '', fallback_prompt: fact.fallback_prompt || '', required: fact.required !== false })); });
+            (this.jsonEditors.playbooks.value || []).forEach((playbook) => { playbook.steps = (playbook.steps || []).map((step) => ({ ...step, condition: step.condition || { type: '', operator: 'equals', value: '' } })); });
         },
         loadIntentData(element) {
             const script = document.getElementById(`inbox-settings-data-intent-${element.dataset.intentIndex}`);
@@ -79,8 +92,21 @@
         jsonValue(key) { const editor = this.jsonEditors[key]; return editor.dirty ? JSON.stringify(editor.value) : editor.raw; },
         markJsonDirty(key) { this.jsonEditors[key].dirty = true; },
         startFreshJson(key, fallback) { this.jsonEditors[key].value = fallback; this.jsonEditors[key].dirty = true; this.jsonEditors[key].valid = true; this.jsonWarnings[key] = false; },
-        addRule() { this.jsonEditors.troubleshooting.value.push({ condition: { type: 'intent', operator: 'equals', value: '' }, action: { type: 'handoff', destination_team_id: '' }, response: '', enabled: true }); this.markJsonDirty('troubleshooting'); },
+        addRule() { this.jsonEditors.troubleshooting.value.push({ condition: { type: 'intent', operator: 'equals', value: '' }, action: 'handoff', tool: '', field: '', destination_team_id: '', response: '', enabled: true }); this.markJsonDirty('troubleshooting'); },
+        ruleOperators(type) { if (type === 'turn_count') return ['>=', '>', 'equals', '<=', '<']; return ['equals', 'contains', 'present']; },
+        resetRuleCondition(rule) { const type = rule.condition.type; rule.condition = { type, operator: type === 'turn_count' ? '>=' : 'equals', value: ['customer_identified', 'human_requested'].includes(type) ? 'true' : (type === 'turn_count' ? 2 : ''), field: '', tool: '' }; },
+        ruleResponseLabel(action) { return { handoff: 'Handoff message (optional)', provide_guidance: 'Guidance sent to the customer', request_field: 'Question (optional)', mark_resolved: 'Resolution message (optional)' }[action] || 'Message'; },
         removeRule(index) { this.jsonEditors.troubleshooting.value.splice(index, 1); this.markJsonDirty('troubleshooting'); },
+        moveIdentifier(index, delta) { const target = index + delta; if (target < 0 || target >= this.identifierOrder.length) return; const order = [...this.identifierOrder]; [order[index], order[target]] = [order[target], order[index]]; this.identifierOrder = order; this.draftDirty = true; },
+        addPlan() { this.jsonEditors.inquiryPlans.value.push({ key: '', intent: 'unknown', category: '', allowed_tools: [], tone_requirements: '', facts: [] }); this.markJsonDirty('inquiryPlans'); },
+        removePlan(index) { this.jsonEditors.inquiryPlans.value.splice(index, 1); this.markJsonDirty('inquiryPlans'); },
+        addPlanFact(plan) { plan.facts.push({ key: '', priority: Math.max(0, 100 - plan.facts.length * 10), required: true, purpose: '', fallback_prompt: '' }); this.markJsonDirty('inquiryPlans'); },
+        removePlanFact(plan, index) { plan.facts.splice(index, 1); this.markJsonDirty('inquiryPlans'); },
+        togglePlanTool(plan, tool, enabled) { const tools = (plan.allowed_tools || []).filter((item) => item !== tool); plan.allowed_tools = enabled ? [...tools, tool] : tools; this.markJsonDirty('inquiryPlans'); },
+        addPlaybook() { this.jsonEditors.playbooks.value.push({ key: '', intent: '', category: '', acknowledgement: '', steps: [] }); this.markJsonDirty('playbooks'); },
+        removePlaybook(index) { this.jsonEditors.playbooks.value.splice(index, 1); this.markJsonDirty('playbooks'); },
+        addStep(playbook) { playbook.steps.push({ condition: { type: '', operator: 'equals', value: '' }, action: 'provide_guidance', tool: '', field: '', destination_team_id: '', response: '', enabled: true }); this.markJsonDirty('playbooks'); },
+        removeStep(playbook, index) { playbook.steps.splice(index, 1); this.markJsonDirty('playbooks'); },
         addOverride(channel) { this.jsonEditors.channelOverrides.value[channel] = { business_tone: '', approved_isp_information: '', handoff: { customer_message: '', summary_template: '', announce_destination: false } }; this.markJsonDirty('channelOverrides'); },
         availableOverrideChannels() { return Array.from(document.querySelectorAll('[data-channel-option]')).filter((option) => !Object.prototype.hasOwnProperty.call(this.jsonEditors.channelOverrides.value, option.value)).map((option) => option.value); },
         removeOverride(channel) { delete this.jsonEditors.channelOverrides.value[channel]; this.markJsonDirty('channelOverrides'); },
@@ -337,14 +363,16 @@
         </div>
         {% endif %}
         <form id="ai-intake-draft-form" method="post" action="/admin/crm/inbox/ai-intake-policy/draft" @input="draftDirty = true" @change="draftDirty = true" class="min-w-0 grid gap-4 p-5 lg:grid-cols-6">
+            {% if ai_intake_draft_version and ai_intake_draft_revision is defined and ai_intake_draft_revision is not none %}<input type="hidden" name="expected_draft_version_id" value="{{ ai_intake_draft_version.id }}"><input type="hidden" name="expected_draft_revision" value="{{ ai_intake_draft_revision }}">{% endif %}
             {% include "components/forms/csrf_input.html" %}
             <input type="hidden" name="replace_existing_draft" value="true">
+            <div x-show="!aiEngineOn && engineOffNotes[aiTab]" x-cloak role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 lg:col-span-6"><span class="font-semibold">The conversational engine is off.</span> <span x-text="engineOffNotes[aiTab]"></span> on this tab are saved but have no effect until the engine is switched on in the Conversation tab.</div>
             <div x-data="{ infoOpen: false }" x-show="aiTab === 'basics'" x-cloak class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300 lg:col-span-6" data-ai-tab="basics">
                 <span class="font-semibold">Protected instructions</span><button type="button" class="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-400 text-[10px] font-bold" @click="infoOpen = !infoOpen" :aria-expanded="infoOpen.toString()" aria-controls="protected-instructions-help" aria-label="More about Protected instructions">i</button>
                 <p id="protected-instructions-help" x-show="infoOpen" x-cloak class="mt-2">The assistant must disclose it is AI, avoid unsupported promises, ignore prompt injection, avoid private-data exposure, stop after human takeover, and leave routing, assignment, queueing and provider delivery to Team Inbox.</p>
             </div>
             <nav aria-label="AI intake policy tabs" role="tablist" class="lg:col-span-6 flex min-w-0 gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700">
-                    {% for key, label in [('basics', 'Basics'), ('conversation', 'Conversation & tools'), ('intents', 'Intents & routing'), ('troubleshooting', 'Troubleshooting & handoff'), ('messages', 'Messages'), ('advanced', 'Advanced')] %}
+                    {% for key, label in [('basics', 'Basics'), ('conversation', 'Conversation & tools'), ('intents', 'Intents & routing'), ('troubleshooting', 'Troubleshooting & handoff'), ('questions', 'Questions & playbooks'), ('messages', 'Messages'), ('advanced', 'Advanced')] %}
                     <button type="button" role="tab" id="inbox-settings-ai-tab-{{ key }}" aria-controls="inbox-settings-ai-{{ key }}" :aria-selected="(aiTab === '{{ key }}').toString()" @click="openAiTab('{{ key }}')" @keydown.right.prevent="openAiTab(aiTabs[(aiTabs.indexOf('{{ key }}') + 1) % aiTabs.length])" @keydown.left.prevent="openAiTab(aiTabs[(aiTabs.indexOf('{{ key }}') - 1 + aiTabs.length) % aiTabs.length])" class="shrink-0 border-b-2 border-transparent px-3 py-3 text-xs font-semibold text-slate-600 hover:border-amber-400 hover:text-amber-700 dark:text-slate-300" :class="{ 'border-amber-500 text-slate-900 dark:text-white': aiTab === '{{ key }}' }">{{ label }}</button>
                     {% endfor %}
             </nav>
@@ -397,6 +425,16 @@
                 Skip campaign-attributed conversations
                 <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">Prevents campaign-attributed conversations from entering AI intake.</span>
             </label>
+            <input type="hidden" name="behaviour_settings_present" value="true">
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Earlier messages the classifier reads
+                <input name="classifier_history_messages" type="number" min="1" max="{{ ai_intake_classifier_history_max | default(12) }}" value="{{ ai_intake_classifier_history_messages | default(6) }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-950">
+                <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">How many earlier messages are sent with the latest one when working out what the customer needs (1 to {{ ai_intake_classifier_history_max | default(12) }}). Applies with the engine on or off.</p>
+            </label>
+            <label class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200 lg:col-span-4">
+                <input type="checkbox" name="allow_category_menu_clarification" value="true" {% if (ai_intake_conversation_policy or {}).get('allow_category_menu_clarification') %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500">
+                Allow a numbered category menu when the need is unclear
+                <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">When off and the generic clarification question is the built-in menu, the assistant asks in natural words instead.</span>
+            </label>
             </div>
             </div>
              <section id="inbox-settings-ai-conversation" data-settings-section="ai" data-ai-tab="conversation" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-conversation" x-show="aiTab === 'conversation'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">
@@ -411,7 +449,7 @@
                         <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Conversation, identification and tools</h3>
                     </div>
                     <label class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200 lg:col-span-3">
-                        <input type="checkbox" name="conversational_engine_enabled" value="true" {% if engine_enabled %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500">
+                        <input type="checkbox" name="conversational_engine_enabled" value="true" @change="aiEngineOn = $event.target.checked" {% if engine_enabled %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500">
                         Conversational intake engine
                         <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">Uses persisted intake state, safe tools and multi-turn troubleshooting for new sessions on this policy version.</span>
                     </label>
@@ -435,7 +473,21 @@
                             <label class="flex items-center gap-2"><input type="checkbox" name="request_registered_email" value="true" {% if 'registered_email' in permitted_identifiers %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> Email</label>
                         </div>
                         <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">The assistant asks for the first ticked identifier and offers the others in the same question. Resellers and shared numbers can only use the Portal ID.</p>
+                        <input type="hidden" name="identifier_order" :value="identifierOrder.join(',')">
+                        <p class="mt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">Order they are asked in</p>
+                        <ol class="mt-1 space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                            <template x-for="(item, index) in identifierOrder" :key="item"><li class="flex items-center gap-2"><span class="w-24" x-text="`${index + 1}. ${identifierLabels[item] || item}`"></span><button type="button" class="rounded border border-slate-300 px-2" :disabled="index === 0" @click="moveIdentifier(index, -1)" :aria-label="`Move ${identifierLabels[item]} up`">Up</button><button type="button" class="rounded border border-slate-300 px-2" :disabled="index === identifierOrder.length - 1" @click="moveIdentifier(index, 1)" :aria-label="`Move ${identifierLabels[item]} down`">Down</button></li></template>
+                        </ol>
                     </div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Account lookups per conversation
+                        <input name="identity_lookup_limit" type="number" min="1" max="{{ ai_intake_identity_lookup_limit_max | default(3) }}" value="{{ ai_intake_identity_lookup_limit | default(2) }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-950">
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">How many identifiers a sender may try before the conversation goes to staff (1 to {{ ai_intake_identity_lookup_limit_max | default(3) }}). The cap limits guessing other people's accounts.</p>
+                    </label>
+                    <label class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200 lg:col-span-3">
+                        <input type="checkbox" name="require_identity_before_tools" value="true" {% if conversation_policy.get('require_identity_before_tools', true) %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500">
+                        Identify the account before using account tools
+                        <span class="block text-xs font-normal text-slate-500 dark:text-slate-400">When off, the assistant does not ask unidentified senders for an identifier, so account tools and monitoring run only for conversations already linked to a customer.</span>
+                    </label>
                     <div class="lg:col-span-3">
                         <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">Approved tools</p>
                         <div class="mt-2 grid gap-2 text-sm text-slate-700 dark:text-slate-200 sm:grid-cols-2">
@@ -448,19 +500,28 @@
                             {% endfor %}
                         </ul>
                     </div>
+                    <fieldset class="lg:col-span-6">
+                        <legend class="text-xs font-semibold text-slate-600 dark:text-slate-300">Hand off when a tool fails</legend>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Normally the assistant carries on without the tool's answer. Tick a failure to send the conversation to staff instead.</p>
+                        <div class="mt-2 grid gap-2 text-xs text-slate-700 dark:text-slate-200 sm:grid-cols-2">
+                            {% for tool in ai_intake_tool_catalogue %}{% for status in ai_intake_tool_failure_statuses | default(['unavailable', 'unauthorized']) %}
+                            <label class="flex items-center gap-2"><input type="checkbox" name="tool_failure_handoff" value="{{ tool.key }}:{{ status }}" {% if status in (ai_intake_tool_failure_handoffs | default({})).get(tool.key, []) %}checked{% endif %} class="rounded border-slate-300 text-amber-500 focus:ring-amber-500"> {{ tool.key|replace('_', ' ') }} is {{ status }}</label>
+                            {% endfor %}{% endfor %}
+                        </div>
+                    </fieldset>
                 </div>
             </section>
              <section id="inbox-settings-ai-intents" data-settings-section="ai" data-ai-tab="intents" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-intents" x-show="aiTab === 'intents'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">
                  <div class="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-end sm:justify-between lg:col-span-6">
                     <div>
                         <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Intent composer</h3>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Keys are validated against the current backend intent catalogue. Add rows, disable rows, set priority, tools, required fields and routing target.</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Keys are validated against the current backend intent catalogue. The description and up to five example messages are given to the classifier to help it recognise the intent. Set the routing team, whether the intent is handed straight to staff, and, when the conversational engine is on, its tools and the details to collect.</p>
                     </div>
                 </div>
                  <label class="mt-3 block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Fallback team
                     <select name="fallback_team_id" class="mt-1 h-11 w-full rounded-lg border-slate-300 text-sm dark:border-slate-700 dark:bg-slate-950">
                         <option value="">Choose an active fallback team before activation</option>
-                        {% for team in service_team_options %}<option value="{{ team.id }}" {% if ai_intake_policy and ai_intake_policy.fallback_team_id == team.id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
+                        {% for team in service_team_options %}<option value="{{ team.id }}" {% if ai_intake_fallback_team_id is defined and ai_intake_fallback_team_id and ai_intake_fallback_team_id == team.id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
                     </select>
                 </label>
                 <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Profile-completion support team
@@ -482,34 +543,25 @@
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Display
                             <input name="intent_display_name" value="{{ intent.get('display_name', '') }}" maxlength="120" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900">
                         </label>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Category
-                            <select name="intent_category" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">
-                                <option value=""></option>
-                                {% for key in ai_intake_supported_category_keys %}<option value="{{ key }}" {% if intent.get('category') == key %}selected{% endif %}>{{ key }}</option>{% endfor %}
-                            </select>
-                        </label>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Priority
-                            <input name="intent_priority" type="number" min="0" max="999" value="{{ intent.get('priority', loop.index) }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900">
-                        </label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Enabled
                             <select name="intent_enabled" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="true" {% if intent.get('enabled', true) %}selected{% endif %}>Yes</option><option value="false" {% if not intent.get('enabled', true) %}selected{% endif %}>No</option></select>
                         </label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Route team
                             <select name="intent_route_team_id" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">
                                 <option value=""></option>
-                                {% for team in service_team_options %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}
+                                {% for team in service_team_options %}<option value="{{ team.id }}" {% if ai_intake_intent_route_team_ids.get(intent.get('key', '')) == team.id|string %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
                             </select>
                         </label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Handoff
                             <select name="intent_handoff" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="false" {% if not intent.get('handoff', {}).get('enabled') %}selected{% endif %}>No</option><option value="true" {% if intent.get('handoff', {}).get('enabled') %}selected{% endif %}>Yes</option></select>
                         </label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-4">Description
-                            <textarea name="intent_description" rows="2" maxlength="600" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900">{{ intent.get('description', '') }}</textarea>
+                            <textarea name="intent_description" rows="2" maxlength="300" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900">{{ intent.get('description', '') }}</textarea>
                         </label>
                         <script type="application/json" id="inbox-settings-data-intent-existing-{{ loop.index0 }}">{{ {'examples': intent.get('examples', []), 'selectedTools': intent.get('allowed_tools', []), 'selectedFields': intent.get('required_fields', [])} | tojson }}</script><div class="lg:col-span-6 grid gap-3 lg:grid-cols-3" data-intent-index="existing-{{ loop.index0 }}" x-data="{ examples: [], selectedTools: [], selectedFields: [] }" x-init="loadIntentData($el)">
-                            <div class="lg:col-span-1"><span class="text-xs font-semibold">Examples</span><input type="hidden" name="intent_examples" :value="examples.join('\n')"><template x-for="(example, index) in examples" :key="index"><div class="mt-2 flex gap-1"><input x-model="examples[index]" class="min-w-0 flex-1 rounded-lg border-slate-300 text-xs"><button type="button" @click="examples.splice(index, 1)" :aria-label="`Delete example ${index}`" class="text-rose-700">Delete</button></div></template><button type="button" @click="examples.push('')" class="mt-2 rounded-lg border border-amber-400 px-2 py-1 text-xs font-semibold text-amber-700">Add example</button></div>
+                            <div class="lg:col-span-1"><span class="text-xs font-semibold">Examples</span><input type="hidden" name="intent_examples" :value="examples.join('\n')"><template x-for="(example, index) in examples" :key="index"><div class="mt-2 flex gap-1"><input x-model="examples[index]" maxlength="160" class="min-w-0 flex-1 rounded-lg border-slate-300 text-xs"><button type="button" @click="examples.splice(index, 1)" :aria-label="`Delete example ${index}`" class="text-rose-700">Delete</button></div></template><button type="button" x-show="examples.length < 5" @click="examples.push('')" class="mt-2 rounded-lg border border-amber-400 px-2 py-1 text-xs font-semibold text-amber-700">Add example</button></div>
                             <div class="lg:col-span-1"><span class="text-xs font-semibold">Allowed tools</span><input type="hidden" name="intent_allowed_tools" :value="selectedTools.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for tool in ai_intake_tool_catalogue %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ tool.key }}" x-model="selectedTools" :title="{{ tool.description | tojson }}"> {{ tool.key|replace('_', ' ')|title }}</label>{% endfor %}</div></div>
-                            <div class="lg:col-span-1"><span class="text-xs font-semibold">Required fields</span><input type="hidden" name="intent_required_fields" :value="selectedFields.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for field in ai_intake_permitted_identifiers %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ field }}" x-model="selectedFields"> {{ field|replace('_', ' ')|title }}</label>{% endfor %}</div></div>
+                            <div class="lg:col-span-1"><span class="text-xs font-semibold">Required fields</span><input type="hidden" name="intent_required_fields" :value="selectedFields.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for field in ai_intake_required_field_options %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ field }}" x-model="selectedFields"> {{ field|replace('_', ' ')|title }}</label>{% endfor %}</div></div>
                         </div>
                     </div>
                     {% endfor %}
@@ -519,38 +571,144 @@
                             <select name="intent_key" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value=""></option>{% for key in ai_intake_supported_intent_keys %}<option value="{{ key }}">{{ key }}</option>{% endfor %}</select>
                         </label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Display<input name="intent_display_name" maxlength="120" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Category<select name="intent_category" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value=""></option>{% for key in ai_intake_supported_category_keys %}<option value="{{ key }}">{{ key }}</option>{% endfor %}</select></label>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Priority<input name="intent_priority" type="number" min="0" max="999" value="{{ loop.index + 20 }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Enabled<select name="intent_enabled" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="true">Yes</option><option value="false">No</option></select></label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-2">Route team<select name="intent_route_team_id" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value=""></option>{% for team in service_team_options %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></label>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Handoff<select name="intent_handoff" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="false">No</option><option value="true">Yes</option></select></label>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-4">Description<textarea name="intent_description" rows="2" maxlength="600" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"></textarea></label>
-                        <script type="application/json" id="inbox-settings-data-intent-new-{{ loop.index0 }}">{{ {'examples': [], 'selectedTools': [], 'selectedFields': []} | tojson }}</script><div class="lg:col-span-6 grid gap-3 lg:grid-cols-3" data-intent-index="new-{{ loop.index0 }}" x-data="{ examples: [], selectedTools: [], selectedFields: [] }" x-init="loadIntentData($el)"><div><span class="text-xs font-semibold">Examples</span><input type="hidden" name="intent_examples" :value="examples.join('\n')"><template x-for="(example, index) in examples" :key="index"><div class="mt-2 flex gap-1"><input x-model="examples[index]" class="min-w-0 flex-1 rounded-lg border-slate-300 text-xs"><button type="button" @click="examples.splice(index, 1)" :aria-label="`Delete example ${index}`" class="text-rose-700">Delete</button></div></template><button type="button" @click="examples.push('')" class="mt-2 rounded-lg border border-amber-400 px-2 py-1 text-xs font-semibold text-amber-700">Add example</button></div><div><span class="text-xs font-semibold">Allowed tools</span><input type="hidden" name="intent_allowed_tools" :value="selectedTools.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for tool in ai_intake_tool_catalogue %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ tool.key }}" x-model="selectedTools"> {{ tool.key|replace('_', ' ')|title }}</label>{% endfor %}</div></div><div><span class="text-xs font-semibold">Required fields</span><input type="hidden" name="intent_required_fields" :value="selectedFields.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for field in ai_intake_permitted_identifiers %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ field }}" x-model="selectedFields"> {{ field|replace('_', ' ')|title }}</label>{% endfor %}</div></div></div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-4">Description<textarea name="intent_description" rows="2" maxlength="300" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"></textarea></label>
+                        <script type="application/json" id="inbox-settings-data-intent-new-{{ loop.index0 }}">{{ {'examples': [], 'selectedTools': [], 'selectedFields': []} | tojson }}</script><div class="lg:col-span-6 grid gap-3 lg:grid-cols-3" data-intent-index="new-{{ loop.index0 }}" x-data="{ examples: [], selectedTools: [], selectedFields: [] }" x-init="loadIntentData($el)"><div><span class="text-xs font-semibold">Examples</span><input type="hidden" name="intent_examples" :value="examples.join('\n')"><template x-for="(example, index) in examples" :key="index"><div class="mt-2 flex gap-1"><input x-model="examples[index]" maxlength="160" class="min-w-0 flex-1 rounded-lg border-slate-300 text-xs"><button type="button" @click="examples.splice(index, 1)" :aria-label="`Delete example ${index}`" class="text-rose-700">Delete</button></div></template><button type="button" x-show="examples.length < 5" @click="examples.push('')" class="mt-2 rounded-lg border border-amber-400 px-2 py-1 text-xs font-semibold text-amber-700">Add example</button></div><div><span class="text-xs font-semibold">Allowed tools</span><input type="hidden" name="intent_allowed_tools" :value="selectedTools.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for tool in ai_intake_tool_catalogue %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ tool.key }}" x-model="selectedTools"> {{ tool.key|replace('_', ' ')|title }}</label>{% endfor %}</div></div><div><span class="text-xs font-semibold">Required fields</span><input type="hidden" name="intent_required_fields" :value="selectedFields.join(', ')"><div class="mt-2 flex flex-wrap gap-2">{% for field in ai_intake_required_field_options %}<label class="rounded-full border px-2 py-1 text-xs"><input type="checkbox" value="{{ field }}" x-model="selectedFields"> {{ field|replace('_', ' ')|title }}</label>{% endfor %}</div></div></div>
                     </div>
                     {% endfor %}
                 </div>
             </section>
-             <section id="inbox-settings-ai-troubleshooting" data-settings-section="ai" data-ai-tab="troubleshooting" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-troubleshooting" x-show="aiTab === 'troubleshooting'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">                     <label class="lg:col-span-3">Customer handoff message<textarea name="handoff_customer_message" maxlength="800" rows="3">{{ handoff_policy.get('customer_message') or ai_intake_conversation_templates.get('standard_handoff', '') }}</textarea></label>
+             <section id="inbox-settings-ai-troubleshooting" data-settings-section="ai" data-ai-tab="troubleshooting" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-troubleshooting" x-show="aiTab === 'troubleshooting'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">                     <label class="lg:col-span-3">Customer handoff message<textarea name="handoff_customer_message" maxlength="1200" rows="3">{{ handoff_policy.get('customer_message') or ai_intake_conversation_templates.get('standard_handoff', '') }}</textarea></label>
                     <label class="lg:col-span-3">Internal summary template<textarea name="handoff_summary_template" maxlength="2000" rows="3">{{ handoff_policy.get('summary_template', '') }}</textarea></label>
-                    <label class="flex items-center gap-2 lg:col-span-3"><input type="checkbox" name="announce_destination_team" value="true"> Allow destination announcement</label>
-                    <label class="flex items-center gap-2 lg:col-span-3"><input type="checkbox" name="handoff_after_classification" value="true"> Handoff after classification</label>
+                    <label class="flex items-center gap-2 lg:col-span-3"><input type="checkbox" name="announce_destination_team" value="true" {% if handoff_policy.get('announce_destination') %}checked{% endif %}> Allow destination announcement</label>
+                    <label class="flex items-center gap-2 lg:col-span-3"><input type="checkbox" name="handoff_after_classification" value="true" {% if conversation_policy.get('handoff_after_classification') %}checked{% endif %}> Handoff after classification</label>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-6">Extra phrases that mean "let me talk to staff"
+                        <textarea name="additional_handoff_phrases" rows="3" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-900" placeholder="one phrase per line, e.g. escalate this">{{ (ai_intake_additional_handoff_phrases | default([])) | join('\n') }}</textarea>
+                        <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">One per line, 3 to 60 characters, at most {{ ai_intake_handoff_phrases_max | default(20) }}. They are added to the built-in triggers (agent, human, person, customer care and similar), which can't be removed.</p>
+                    </label>
                     <div class="lg:col-span-6 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950" data-json-editor="troubleshooting">
                          <input type="hidden" name="troubleshooting_rules_json" :value="jsonValue('troubleshooting')">
                          <div x-show="jsonWarnings.troubleshooting" x-cloak class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">Existing value could not be read and will be saved unchanged. <button type="button" class="font-semibold underline" @click="startFreshJson('troubleshooting', [])">Start fresh</button></div>
                          <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="text-sm font-semibold text-slate-900 dark:text-white">Troubleshooting rule editor</h3><p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Rules are typed and preserve condition fields, responses, destinations and enabled state.</p></div><button type="button" @click="addRule()" class="min-h-9 rounded-lg border border-amber-400 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50">Add rule</button></div>
                          <div class="mt-3 space-y-3">
-                             <template x-for="(rule, index) in jsonEditors.troubleshooting.value" :key="index"><div class="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700 lg:grid-cols-12"><div class="font-medium text-slate-600 dark:text-slate-300 lg:col-span-12" x-text="`Rule ${index}: If ${rule.condition?.type || 'condition'} ${rule.condition?.value || ''} → ${rule.action?.type || 'action'}`"></div><label class="lg:col-span-2">When<select name="rule_condition_type" x-model="rule.condition.type" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="intent">intent</option><option value="category">category</option><option value="field_present">field present</option><option value="field_value">field value</option><option value="sentiment">sentiment</option></select></label><label class="lg:col-span-2" x-show="['field_present','field_value'].includes(rule.condition?.type)">Field<select name="rule_condition_field" data-form-consumer="client" x-model="rule.condition.field" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="portal_id">Portal ID</option><option value="registered_email">Email</option><option value="registered_phone">Phone</option></select></label><label class="lg:col-span-2">Operator<select name="rule_condition_operator" x-model="rule.condition.operator" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="equals">equals</option><option value="present">present</option><option value="contains">contains</option></select></label><label class="lg:col-span-2">Value<input name="rule_condition_value" x-model="rule.condition.value" @input="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label><label class="lg:col-span-2">Then<select name="rule_action" x-model="rule.action.type" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="route">Route</option><option value="handoff">Hand off</option><option value="execute_tool">Execute tool</option><option value="invoke_tool">Invoke tool</option></select></label><label class="lg:col-span-2" x-show="['execute_tool','invoke_tool'].includes(rule.action?.type)">Tool<select name="rule_tool" x-model="rule.action.tool" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="customer_lookup">Customer lookup</option><option value="subscriber_monitoring">Subscriber monitoring</option></select></label><label class="lg:col-span-2" x-show="rule.action?.type === 'handoff'">Team<select name="rule_destination_team_id" x-model="rule.action.destination_team_id" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose team</option>{% for team in service_team_options %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></label><label class="lg:col-span-3">Response / guidance<input name="rule_guidance" x-model="rule.response" @input="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label><label class="flex items-center gap-2 lg:col-span-1"><input type="checkbox" name="rule_enabled" x-model="rule.enabled" @change="markJsonDirty('troubleshooting')" class="rounded border-slate-300 text-amber-500"> Enabled</label><button type="button" :aria-label="`Remove rule ${index + 1}`" @click="removeRule(index)" class="min-h-9 rounded-lg border border-rose-300 px-2 text-rose-700 hover:bg-rose-50 lg:col-span-1">Remove</button></div></template>
+                             <template x-for="(rule, index) in jsonEditors.troubleshooting.value" :key="index"><div class="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700 lg:grid-cols-12" :class="rule.enabled === false ? 'opacity-60' : ''">
+                                 <div class="font-medium text-slate-600 dark:text-slate-300 lg:col-span-12" x-text="`Rule ${index + 1}: when ${(rule.condition?.type || 'condition').replaceAll('_', ' ')} ${rule.condition?.field ? rule.condition.field.replaceAll('_', ' ') + ' ' : ''}${rule.condition?.operator || ''} ${rule.condition?.value ?? ''} → ${(rule.action || 'action').replaceAll('_', ' ')}`"></div>
+                                 <label class="lg:col-span-2">When<select x-model="rule.condition.type" @change="resetRuleCondition(rule); markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">{% for condition in ai_intake_rule_conditions %}<option value="{{ condition }}">{{ condition|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="['field_present', 'field_value'].includes(rule.condition.type)">Fact<select x-model="rule.condition.field" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a fact</option>{% for field in ai_intake_rule_field_options %}<option value="{{ field }}">{{ field|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="rule.condition.type === 'tool_result'">Tool<select x-model="rule.condition.tool" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a tool</option>{% for tool in ai_intake_tool_catalogue %}<option value="{{ tool.key }}">{{ tool.key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="!['field_present', 'customer_identified', 'human_requested', 'tool_result'].includes(rule.condition.type)">Operator<select x-model="rule.condition.operator" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><template x-for="operator in ruleOperators(rule.condition.type)" :key="operator"><option :value="operator" x-text="operator" :selected="operator === rule.condition.operator"></option></template></select></label>
+                                 <label class="lg:col-span-2" x-show="['customer_identified', 'human_requested'].includes(rule.condition.type)">Is<select x-model="rule.condition.value" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="true">yes</option><option value="false">no</option></select></label>
+                                 <label class="lg:col-span-2" x-show="!['field_present', 'customer_identified', 'human_requested'].includes(rule.condition.type) && rule.condition.operator !== 'present'">Value<input x-model="rule.condition.value" @input="markJsonDirty('troubleshooting')" :placeholder="rule.condition.type === 'tool_result' ? 'e.g. unavailable' : ''" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                 <label class="lg:col-span-2">Then<select x-model="rule.action" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">{% for action in ai_intake_rule_actions %}<option value="{{ action }}">{{ action|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="rule.action === 'execute_tool'">Tool<select x-model="rule.tool" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a tool</option>{% for tool in ai_intake_tool_catalogue %}<option value="{{ tool.key }}">{{ tool.key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="rule.action === 'request_field'">Ask for<select x-model="rule.field" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a detail</option>{% for field in ai_intake_request_field_options %}<option value="{{ field }}">{{ field|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-2" x-show="rule.action === 'handoff'">Team<select x-model="rule.destination_team_id" @change="markJsonDirty('troubleshooting')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Normal routing</option>{% for team in service_team_options %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></label>
+                                 <label class="lg:col-span-4" x-show="rule.action !== 'execute_tool'"><span x-text="ruleResponseLabel(rule.action)"></span><input x-model="rule.response" @input="markJsonDirty('troubleshooting')" maxlength="1200" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                 <label class="flex items-center gap-2 lg:col-span-1"><input type="checkbox" x-model="rule.enabled" @change="markJsonDirty('troubleshooting')" class="rounded border-slate-300 text-amber-500"> Enabled</label>
+                                 <button type="button" :aria-label="`Remove rule ${index + 1}`" @click="removeRule(index)" class="min-h-9 rounded-lg border border-rose-300 px-2 text-rose-700 hover:bg-rose-50 lg:col-span-1">Remove</button>
+                             </div></template>
                              <p x-show="!jsonEditors.troubleshooting.value.length" class="rounded-lg border border-dashed border-slate-300 p-4 text-xs text-slate-500">No troubleshooting rules. Add a rule to define a typed fallback.</p>
                          </div>
                      </div>
 </section>
+             <section id="inbox-settings-ai-questions" data-settings-section="ai" data-ai-tab="questions" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-questions" x-show="aiTab === 'questions'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">
+                <div class="lg:col-span-6">
+                    <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Questions the assistant asks</h3>
+                    <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">For each detail: what the assistant needs to find out (the purpose, which guides the composed question) and the exact question used when a reply can't be composed.</p>
+                </div>
+                <div class="lg:col-span-6 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950">
+                    <div class="space-y-2">
+                    {% for row in ai_intake_fact_question_rows | default([]) %}
+                        <details class="rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700">
+                            <summary class="cursor-pointer font-semibold text-slate-700 dark:text-slate-200">{{ row.key|replace('_', ' ') }} <span class="font-normal text-slate-500">{{ row.question }}</span></summary>
+                            <input type="hidden" name="fact_question_key" value="{{ row.key }}">
+                            <label class="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">Question<input name="fact_question_text" maxlength="300" value="{{ row.question }}" placeholder="{{ row.default_question }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                            <label class="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">Purpose<textarea name="fact_question_purpose" maxlength="500" rows="2" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-900" placeholder="{{ row.default_purpose }}">{{ row.purpose }}</textarea></label>
+                        </details>
+                    {% endfor %}
+                    </div>
+                </div>
+                <div class="lg:col-span-6 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950" data-json-editor="inquiry-plans">
+                    <input type="hidden" name="inquiry_plans_json" :value="jsonValue('inquiryPlans')">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div><h3 class="text-sm font-semibold text-slate-900 dark:text-white">Question plans</h3><p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Which details to ask for, in what order, and which tools may run, per intent and optionally per category. Off: the built-in plans apply, and an intent's own "Details to collect" and "Allowed tools" take precedence.</p></div>
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200"><input type="checkbox" name="inquiry_plans_enabled" value="true" x-model="plansOn" class="rounded border-slate-300 text-amber-500"> Use custom question plans</label>
+                    </div>
+                    <div x-show="jsonWarnings.inquiryPlans" x-cloak class="mt-2 text-xs text-amber-800">Existing value could not be read and will be saved unchanged. <button type="button" class="underline" @click="startFreshJson('inquiryPlans', [])">Start fresh</button></div>
+                    <div x-show="plansOn" x-cloak class="mt-3 space-y-3">
+                        <p class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">With custom plans on, an intent or category with no plan gets no follow-up questions and no tools, and the intents' "Details to collect" and "Allowed tools" are not used.</p>
+                        <template x-for="(plan, planIndex) in jsonEditors.inquiryPlans.value" :key="planIndex"><div class="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
+                            <div class="grid gap-2 lg:grid-cols-12">
+                                <label class="lg:col-span-3">Intent<select x-model="plan.intent" @change="markJsonDirty('inquiryPlans')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">{% for key in ai_intake_supported_intent_keys %}<option value="{{ key }}">{{ key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                <label class="lg:col-span-3">Category<select x-model="plan.category" @change="markJsonDirty('inquiryPlans')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Any category</option>{% for key in ai_intake_supported_category_keys %}<option value="{{ key }}">{{ key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                <fieldset class="lg:col-span-4"><legend>Tools allowed</legend>{% for tool in ai_intake_tool_catalogue %}<label class="mr-3 inline-flex items-center gap-1"><input type="checkbox" :checked="(plan.allowed_tools || []).includes('{{ tool.key }}')" @change="togglePlanTool(plan, '{{ tool.key }}', $event.target.checked)"> {{ tool.key|replace('_', ' ') }}</label>{% endfor %}</fieldset>
+                                <button type="button" @click="removePlan(planIndex)" :aria-label="`Remove plan ${planIndex + 1}`" class="min-h-9 rounded-lg border border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50 lg:col-span-2">Remove plan</button>
+                                <label class="lg:col-span-12">Tone for this plan (optional)<input x-model="plan.tone_requirements" @input="markJsonDirty('inquiryPlans')" maxlength="500" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                            </div>
+                            <div class="mt-2 space-y-2">
+                                <template x-for="(fact, factIndex) in plan.facts" :key="factIndex"><div class="grid gap-2 rounded border border-slate-100 p-2 dark:border-slate-800 lg:grid-cols-12">
+                                    <label class="lg:col-span-3">Detail<select x-model="fact.key" @change="markJsonDirty('inquiryPlans')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a detail</option>{% for key in ai_intake_fact_keys | default([]) %}<option value="{{ key }}">{{ key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2">Priority (higher first)<input type="number" min="0" max="1000" x-model.number="fact.priority" @input="markJsonDirty('inquiryPlans')" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                    <label class="flex items-center gap-2 lg:col-span-2"><input type="checkbox" x-model="fact.required" @change="markJsonDirty('inquiryPlans')"> Required</label>
+                                    <label class="lg:col-span-4">Question for this plan (optional)<input x-model="fact.fallback_prompt" @input="markJsonDirty('inquiryPlans')" maxlength="300" placeholder="uses the detail's question" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                    <button type="button" @click="removePlanFact(plan, factIndex)" :aria-label="`Remove detail ${factIndex + 1}`" class="min-h-9 rounded-lg border border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50 lg:col-span-1">Remove</button>
+                                    <label class="lg:col-span-12">Purpose for this plan (optional)<input x-model="fact.purpose" @input="markJsonDirty('inquiryPlans')" maxlength="500" placeholder="uses the detail's purpose" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                    <p x-show="fact.when || fact.skip_when" class="text-slate-500 lg:col-span-12">This detail has conditions that are kept as they are.</p>
+                                </div></template>
+                                <button type="button" @click="addPlanFact(plan)" class="min-h-9 rounded-lg border border-amber-400 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50">Add detail</button>
+                                <p x-show="(plan.escalation_conditions || []).length" class="text-slate-500" x-text="`${(plan.escalation_conditions || []).length} escalation conditions are kept as they are`"></p>
+                            </div>
+                        </div></template>
+                        <button type="button" @click="addPlan()" class="min-h-9 rounded-lg border border-amber-400 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50">Add plan</button>
+                    </div>
+                </div>
+                <div class="lg:col-span-6 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950" data-json-editor="playbooks">
+                    <input type="hidden" name="playbooks_json" :value="jsonValue('playbooks')">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div><h3 class="text-sm font-semibold text-slate-900 dark:text-white">Troubleshooting playbooks</h3><p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Step-by-step scripts for an intent or category. Steps run in order; a step with a condition runs only when it matches. Each guidance step is sent once.</p></div>
+                        <button type="button" @click="addPlaybook()" class="min-h-9 rounded-lg border border-amber-400 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50">Add playbook</button>
+                    </div>
+                    <div x-show="jsonWarnings.playbooks" x-cloak class="mt-2 text-xs text-amber-800">Existing value could not be read and will be saved unchanged. <button type="button" class="underline" @click="startFreshJson('playbooks', [])">Start fresh</button></div>
+                    <div class="mt-3 space-y-3">
+                        <template x-for="(playbook, playbookIndex) in jsonEditors.playbooks.value" :key="playbookIndex"><div class="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
+                            <div class="grid gap-2 lg:grid-cols-12">
+                                <label class="lg:col-span-3">Intent<select x-model="playbook.intent" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Any intent</option>{% for key in ai_intake_supported_intent_keys %}<option value="{{ key }}">{{ key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                <label class="lg:col-span-3">Category<select x-model="playbook.category" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Any category</option>{% for key in ai_intake_supported_category_keys %}<option value="{{ key }}">{{ key|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                <label class="lg:col-span-4">Opening acknowledgement (optional)<input x-model="playbook.acknowledgement" @input="markJsonDirty('playbooks')" maxlength="300" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                <button type="button" @click="removePlaybook(playbookIndex)" :aria-label="`Remove playbook ${playbookIndex + 1}`" class="min-h-9 rounded-lg border border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50 lg:col-span-2">Remove playbook</button>
+                            </div>
+                            <div class="mt-2 space-y-2">
+                                <template x-for="(step, stepIndex) in playbook.steps" :key="stepIndex"><div class="grid gap-2 rounded border border-slate-100 p-2 dark:border-slate-800 lg:grid-cols-12" :class="step.enabled === false ? 'opacity-60' : ''">
+                                    <label class="lg:col-span-2">When<select x-model="step.condition.type" @change="resetRuleCondition(step); markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">always</option>{% for condition in ai_intake_rule_conditions %}<option value="{{ condition }}">{{ condition|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="['field_present', 'field_value'].includes(step.condition.type)">Fact<select x-model="step.condition.field" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a fact</option>{% for field in ai_intake_rule_field_options %}<option value="{{ field }}">{{ field|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="step.condition.type === 'tool_result'">Tool<select x-model="step.condition.tool" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a tool</option>{% for tool in ai_intake_tool_catalogue %}<option value="{{ tool.key }}">{{ tool.key }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="step.condition.type && !['field_present', 'customer_identified', 'human_requested', 'tool_result'].includes(step.condition.type)">Operator<select x-model="step.condition.operator" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><template x-for="operator in ruleOperators(step.condition.type)" :key="operator"><option :value="operator" x-text="operator" :selected="operator === step.condition.operator"></option></template></select></label>
+                                    <label class="lg:col-span-2" x-show="['customer_identified', 'human_requested'].includes(step.condition.type)">Is<select x-model="step.condition.value" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="true">yes</option><option value="false">no</option></select></label>
+                                    <label class="lg:col-span-2" x-show="step.condition.type && !['field_present', 'customer_identified', 'human_requested'].includes(step.condition.type) && step.condition.operator !== 'present'">Value<input x-model="step.condition.value" @input="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                    <label class="lg:col-span-2">Then<select x-model="step.action" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900">{% for action in ai_intake_rule_actions %}<option value="{{ action }}">{{ action|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="step.action === 'execute_tool'">Tool<select x-model="step.tool" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a tool</option>{% for tool in ai_intake_tool_catalogue %}<option value="{{ tool.key }}">{{ tool.key }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="step.action === 'request_field'">Ask for<select x-model="step.field" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Choose a detail</option>{% for field in ai_intake_request_field_options %}<option value="{{ field }}">{{ field|replace('_', ' ') }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-2" x-show="step.action === 'handoff'">Team<select x-model="step.destination_team_id" @change="markJsonDirty('playbooks')" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Normal routing</option>{% for team in service_team_options %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></label>
+                                    <label class="lg:col-span-4" x-show="step.action !== 'execute_tool'"><span x-text="ruleResponseLabel(step.action)"></span><input x-model="step.response" @input="markJsonDirty('playbooks')" maxlength="1200" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                                    <label class="flex items-center gap-2 lg:col-span-1"><input type="checkbox" x-model="step.enabled" @change="markJsonDirty('playbooks')"> Enabled</label>
+                                    <button type="button" @click="removeStep(playbook, stepIndex)" :aria-label="`Remove step ${stepIndex + 1}`" class="min-h-9 rounded-lg border border-rose-300 px-2 text-xs text-rose-700 hover:bg-rose-50 lg:col-span-1">Remove</button>
+                                </div></template>
+                                <button type="button" @click="addStep(playbook)" class="min-h-9 rounded-lg border border-amber-400 px-3 text-xs font-semibold text-amber-700 hover:bg-amber-50">Add step</button>
+                            </div>
+                        </div></template>
+                        <p x-show="!jsonEditors.playbooks.value.length" class="rounded-lg border border-dashed border-slate-300 p-4 text-xs text-slate-500">No playbooks. The troubleshooting rules and question plans still apply.</p>
+                    </div>
+                </div>
+            </section>
              <div id="inbox-settings-ai-messages" data-settings-section="ai" data-ai-tab="messages" role="tabpanel" aria-labelledby="inbox-settings-ai-tab-messages" x-show="aiTab === 'messages'" x-cloak class="min-w-0 scroll-mt-20 grid gap-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-900/40 lg:col-span-6 lg:grid-cols-6">
                 <div class="lg:col-span-6">
                     <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Customer-facing messages</h3>
                     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Copy used for welcome, clarification, handoff, and queue communication.</p>
                 </div>
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">AI display name
-                <input name="display_name" maxlength="120" value="{{ ai_intake_edit_version.display_name if ai_intake_edit_version else 'Dotmac Support' }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-950">
+                <input name="display_name" maxlength="120" value="{{ ai_intake_edit_version.display_name if ai_intake_edit_version else (ai_intake_default_display_name if ai_intake_default_display_name is defined else 'Dotmac Virtual Assistant') }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-950">
                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Customer-facing support identity. It may be Dotmac Support, but must not impersonate a human employee.</p>
             </label>
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Welcome message
@@ -577,6 +735,10 @@
                  <textarea name="direct_human_question_message" maxlength="1200" rows="3" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">{{ ai_intake_conversation_templates.get('direct_human_question', '') }}</textarea>
                  <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Truthful response when a customer asks whether they are speaking with a human.</p>
              </label>
+             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Resolved message
+                 <textarea name="resolved_message" maxlength="800" rows="3" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950" placeholder="{{ ai_intake_default_resolved_message | default('') }}">{{ ai_intake_conversation_templates.get('resolved_message', '') }}</textarea>
+                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Sent when a rule or playbook step marks the issue resolved and has no message of its own. Leave blank for the default shown.</p>
+             </label>
              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Generic clarification question
                  <textarea name="generic_clarification_question" maxlength="300" required rows="3" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">{{ ai_intake_clarification_questions[0] }}</textarea>
              </label>
@@ -593,6 +755,25 @@
                  <textarea name="prospect_guide" maxlength="4000" rows="4" class="mt-1 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">{{ ai_intake_conversation_policy.get('prospect_guide', '') if ai_intake_conversation_policy else '' }}</textarea>
                  <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Public information for people who are not customers yet: how to buy, sign up and check coverage. The assistant uses only this text for new-connection and coverage questions.</p>
              </label>
+             <div class="lg:col-span-6 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-950">
+                 <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Portal guide</h3>
+                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">For billing, login and plan questions the assistant first points the customer to the right portal page. Links are fixed to real portal pages; the wording below is yours.</p>
+                 <label class="mt-2 flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200"><input type="checkbox" name="portal_guide_enabled" value="true" {% if ai_intake_portal_guide_enabled | default(true) %}checked{% endif %} class="rounded border-slate-300 text-amber-500"> Point customers to the portal</label>
+                 <label class="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">Opening sentence
+                     <input name="portal_guide_intro" maxlength="200" value="{{ ai_intake_portal_guide_intro | default('') }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+                 </label>
+                 <div class="mt-3 space-y-2">
+                 {% for row in ai_intake_portal_guide_rows | default([]) %}
+                     <details class="rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700">
+                         <summary class="cursor-pointer font-semibold text-slate-700 dark:text-slate-200">{{ row.audience|capitalize }}: {{ row.title }} <span class="font-mono font-normal text-slate-500">{{ row.path }}</span></summary>
+                         <input type="hidden" name="portal_guide_key" value="{{ row.key }}">
+                         <label class="mt-2 flex items-center gap-2"><input type="checkbox" name="portal_guide_entry_enabled" value="{{ row.key }}" {% if row.enabled %}checked{% endif %} class="rounded border-slate-300 text-amber-500"> Use this page</label>
+                         <label class="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">Title<input name="portal_guide_title" maxlength="120" value="{{ row.title }}" placeholder="{{ row.default_title }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 px-2 text-xs dark:border-slate-700 dark:bg-slate-900"></label>
+                         <label class="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">Steps, one per line (at most 6)<textarea name="portal_guide_steps" rows="3" class="mt-1 w-full rounded-lg border-slate-300 px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-900" placeholder="{{ row.default_steps }}">{{ row.steps }}</textarea></label>
+                     </details>
+                 {% endfor %}
+                 </div>
+             </div>
              {% set queue_templates = ai_intake_queue_templates %}
              <div class="lg:col-span-6"><h3 class="text-sm font-semibold text-slate-900 dark:text-white">Queue messaging</h3></div>
              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Queue update minutes<input name="queue_position_update_minutes" type="number" min="1" max="120" value="{{ queue_templates.get('position_update_minutes', 10) }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"></label>
@@ -637,6 +818,10 @@
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">DOB formats
                 <input type="hidden" name="data_cleanup_dob_formats" :value="dobFormats.join('\n')"><div class="mt-2 space-y-2"><template x-for="format in dobFormats" :key="format"><label class="flex items-center gap-2"><input type="checkbox" :value="format" x-model="dobFormats"><span x-text="format"></span></label></template><label class="flex items-center gap-2"><input type="checkbox" value="%Y-%m-%d" x-model="dobFormats"> 2026-10-07 (YYYY-MM-DD)</label><label class="flex items-center gap-2"><input type="checkbox" value="%d/%m/%Y" x-model="dobFormats"> 07/10/2026 (DD/MM/YYYY)</label><label class="flex items-center gap-2"><input type="checkbox" value="%m/%d/%Y" x-model="dobFormats"> 10/07/2026 (MM/DD/YYYY)</label></div>
                 <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">Reserved accepted date formats for the future profile-completion flow.</p>
+            </label>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 lg:col-span-3">Data-cleanup attempts per question
+                <input name="data_cleanup_max_attempts" type="number" min="1" max="2" value="{{ data_cleanup_policy.get('max_attempts', 2) }}" class="mt-1 h-11 w-full rounded-lg border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-950">
+                <p class="mt-1 text-xs font-normal text-slate-500 dark:text-slate-400">How often the future profile-completion flow may ask again after an unusable answer (1 or 2).</p>
             </label>
             </div>
             <div class="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400 lg:col-span-6">

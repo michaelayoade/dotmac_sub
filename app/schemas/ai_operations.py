@@ -71,6 +71,7 @@ class AiIntakeConfigMetadata(BaseModel):
     intent_definitions: list[dict] | None = None
     clarification_questions: list[str] | None = None
     allow_category_menu_clarification: bool = False
+    classifier_history_messages: int = Field(default=6, ge=1, le=12)
     queue_templates: dict | None = None
     conversation_templates: dict | None = None
     channel_overrides: dict | None = None
