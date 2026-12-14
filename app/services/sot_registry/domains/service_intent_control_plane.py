@@ -448,6 +448,13 @@ DOMAIN = DomainSOT(
             module="app.services.catalog.validation",
             owns=("catalog mutation validation", "offer/profile consistency"),
             depends_on=("service_intent.catalog_policy",),
+            notes=(
+                "Admin and API subscription creation require a provisioning NAS "
+                "after explicit selection or the existing customer POP default. "
+                "The catalog subscription create owner enforces this typed "
+                "external-entry requirement before persisting the service; "
+                "legacy internal creation callers retain optional NAS admission."
+            ),
         ),
         SOTService(
             name="service_intent.offer_reseller_availability",

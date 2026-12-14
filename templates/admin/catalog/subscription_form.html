@@ -444,12 +444,13 @@
                 {% endif %}
                 <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
                     <div>
-                        <label for="provisioning_nas_device_id" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Router (All Devices)</label>
+                        <label for="provisioning_nas_device_id" class="block text-sm font-medium text-slate-700 dark:text-slate-300">Router (All Devices){% if is_new %} <span class="text-red-600" aria-hidden="true">*</span>{% endif %}</label>
                         {% if is_new %}
-                        <div class="relative mt-1" data-typeahead-url="/api/v1/search/nas-devices" data-typeahead-min="2" data-typeahead-limit="50">
+                        <div class="relative mt-1" data-typeahead-url="/api/v1/search/nas-devices" data-typeahead-min="2" data-typeahead-limit="50" data-typeahead-validate-selection="true">
                             <input type="text"
                                 id="provisioning_nas_device_id"
                                 data-typeahead-input
+                                required
                                 value="{{ selected_router_label }}"
                                 placeholder="Type router name or IP address..."
                                 autocomplete="off"

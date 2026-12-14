@@ -15,7 +15,12 @@ from unittest.mock import patch
 import pytest
 from starlette.datastructures import FormData
 
-from app.models.catalog import AccessCredential, Subscription, SubscriptionStatus
+from app.models.catalog import (
+    AccessCredential,
+    NasDevice,
+    Subscription,
+    SubscriptionStatus,
+)
 from app.models.domain_settings import DomainSetting, SettingDomain
 from app.models.event_store import EventStore
 from app.models.subscription_engine import SettingValueType
@@ -90,6 +95,18 @@ def numbered(db_session, subscriber):
     _seed_pppoe_settings(db_session, start=70000)
     _set_subscriber_number(db_session, subscriber, "SUB-070000")
     return subscriber
+
+
+@pytest.fixture
+def create_form_nas(db_session) -> NasDevice:
+    nas = NasDevice(
+        name="Credential bridge router",
+        nas_ip="172.16.0.11",
+        shared_secret="plain:secret",
+    )
+    db_session.add(nas)
+    db_session.flush()
+    return nas
 
 
 @pytest.fixture
@@ -320,11 +337,16 @@ def test_staged_typed_credential_is_activated_as_typed(
 
 
 def test_create_form_login_and_password_survive_activation(
-    db_session, numbered, catalog_offer
+    db_session, numbered, catalog_offer, create_form_nas
 ):
     created = web.create_subscription_with_audit(
         db_session,
-        {"account_id": numbered.id, "offer_id": catalog_offer.id, "status": "pending"},
+        {
+            "account_id": numbered.id,
+            "offer_id": catalog_offer.id,
+            "provisioning_nas_device_id": create_form_nas.id,
+            "status": "pending",
+        },
         FormData([("login", "typed-login"), ("service_password", SECRET_PLAIN)]),
         None,
         None,
@@ -699,7 +721,7 @@ def test_t13_edit_path_leaks_no_plaintext_password(
 
 
 def test_t13_create_and_activation_leak_no_plaintext_password(
-    db_session, numbered, catalog_offer, caplog
+    db_session, numbered, catalog_offer, create_form_nas, caplog
 ):
     caplog.set_level(logging.DEBUG)
     audit: list[dict] = []
@@ -711,6 +733,7 @@ def test_t13_create_and_activation_leak_no_plaintext_password(
             {
                 "account_id": numbered.id,
                 "offer_id": catalog_offer.id,
+                "provisioning_nas_device_id": create_form_nas.id,
                 "status": "pending",
             },
             FormData([("login", "typed-login"), ("service_password", SECRET_PLAIN)]),
