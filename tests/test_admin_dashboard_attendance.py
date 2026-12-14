@@ -339,7 +339,7 @@ def test_dashboard_templates_and_script_preserve_lazy_safe_states():
     reminder = (root / "static/js/admin-attendance-reminder.js").read_text()
 
     assert 'hx-get="/admin/dashboard/attendance"' in index
-    assert index.index("Add Customer") < index.index('id="attendance-widget"')
+    assert index.index('id="attendance-widget"') < index.index("Add Customer")
     assert 'can(request, "attendance:self:use")' in layout
     assert "/static/js/admin-attendance-reminder.js" in layout
     assert "/static/js/session-refresh.js" in layout
