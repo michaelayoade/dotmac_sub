@@ -1216,6 +1216,21 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         route_templates=("/admin/sales",),
     ),
     _guide(
+        "sales-cloud-provisioning",
+        "Sales",
+        "Review Cloud hosting provisioning",
+        "Sales and Cloud Support",
+        "Find hosting services with failed provisioning and follow their recovery.",
+        ("/admin/sales/cloud-provisioning",),
+        "Open Sales → Cloud Provisioning and select Needs attention.",
+        "Use the WHMCS service and installation references to find the exact service.",
+        "Cloud Support checks the module result in WHMCS. Refresh the queue after recovery to see the verified outcome.",
+        "Open Provisioned to confirm a later success resolved the failure.",
+        notes=(
+            "The queue shows verified WHMCS events. An empty queue does not confirm that the WHMCS sender is connected.",
+        ),
+    ),
+    _guide(
         "sales-lead-intake",
         "Sales",
         "Manage lead intake templates",

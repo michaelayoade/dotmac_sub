@@ -49,11 +49,11 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/api/nas.py:455",
-        "app/main.py:1877",
         "app/main.py:1878",
         "app/main.py:1879",
-        "app/main.py:820",
-        "app/main.py:912"
+        "app/main.py:1880",
+        "app/main.py:821",
+        "app/main.py:913"
       ]
     },
     {
@@ -77,10 +77,10 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/main.py:1887",
         "app/main.py:1888",
-        "app/main.py:822",
-        "app/main.py:902"
+        "app/main.py:1889",
+        "app/main.py:823",
+        "app/main.py:903"
       ]
     },
     {
@@ -104,10 +104,10 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/main.py:1889",
         "app/main.py:1890",
-        "app/main.py:823",
-        "app/main.py:903"
+        "app/main.py:1891",
+        "app/main.py:824",
+        "app/main.py:904"
       ]
     },
     {
@@ -131,11 +131,11 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/main.py:1881",
         "app/main.py:1882",
-        "app/main.py:1884",
-        "app/main.py:821",
-        "app/main.py:916"
+        "app/main.py:1883",
+        "app/main.py:1885",
+        "app/main.py:822",
+        "app/main.py:917"
       ]
     },
     {
@@ -1417,8 +1417,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/main.py:963",
-        "app/main.py:966",
+        "app/main.py:964",
+        "app/main.py:967",
         "app/services/email.py:798",
         "app/services/email.py:803",
         "app/services/email.py:804",
@@ -1449,8 +1449,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/main.py:963",
-        "app/main.py:967",
+        "app/main.py:964",
+        "app/main.py:968",
         "app/services/web_system_config.py:178",
         "templates/admin/system/config/portal.html:30"
       ]
@@ -2204,7 +2204,7 @@
         "app/services/fiber_cost_items.py:240",
         "app/services/integrations/connectors/payment_gateway.py:335",
         "app/services/integrations/registry.py:243",
-        "app/services/integrations/registry.py:936",
+        "app/services/integrations/registry.py:961",
         "app/services/project_costs.py:82",
         "app/services/sales/selfserve.py:281",
         "app/services/sales/service.py:1073",
@@ -8471,8 +8471,8 @@
         "app/services/integrations/registry.py:245",
         "app/services/integrations/registry.py:333",
         "app/services/integrations/registry.py:359",
-        "app/services/integrations/registry.py:931",
-        "app/services/integrations/registry.py:938",
+        "app/services/integrations/registry.py:956",
+        "app/services/integrations/registry.py:963",
         "app/services/network/ont_inventory.py:322",
         "app/services/network/ont_inventory.py:428",
         "app/services/portal_session.py:39",

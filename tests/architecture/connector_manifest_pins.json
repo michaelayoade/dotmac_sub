@@ -1,6 +1,12 @@
 [
     {
         "current": true,
+        "key": "whmcs.provisioning.http",
+        "manifest_digest": "c02a4de894053da6677c194a2ec8fb4c125a4a7eea24de5d8ad739a5d7cc6874",
+        "version": "1.0.0"
+    },
+    {
+        "current": true,
         "key": "fiber.inquiry.http",
         "manifest_digest": "e28042a9e37a198210a04b60f518684078bd780eeecd54aef4e3e0e341a08c7a",
         "version": "1.1.0"

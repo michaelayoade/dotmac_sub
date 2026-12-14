@@ -53,9 +53,9 @@
     {
       "id": "boot-entry-point",
       "source_path": "app/main.py",
-      "source_blob_sha256": "e82406785551b691e0783ded7385d0ee247fa97d89664847c966fa84065d7616",
+      "source_blob_sha256": "648dff4ba2be3ae96e03815d48e2c9396c87c0724328ec7b93b078ad1ea20546",
       "selector": "whole-file.v1",
-      "extract_sha256": "e82406785551b691e0783ded7385d0ee247fa97d89664847c966fa84065d7616"
+      "extract_sha256": "648dff4ba2be3ae96e03815d48e2c9396c87c0724328ec7b93b078ad1ea20546"
     },
     {
       "id": "migration-config",
