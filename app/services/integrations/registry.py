@@ -746,6 +746,31 @@ def _http_webhook_manifest(
 
 
 _DEFINITIONS: tuple[ConnectorManifest, ...] = (
+    ConnectorManifest(
+        key="whmcs.provisioning.http",
+        name="WHMCS Hosting Provisioning",
+        version="1.0.0",
+        connector_type="sales",
+        description="Signed provisioning outcomes from a WHMCS installation.",
+        runtime=RuntimeManifest(
+            type=ConnectorRuntimeType.builtin_worker,
+            module="app.services.integrations.connectors.whmcs_provisioning_http",
+        ),
+        capabilities=(
+            CapabilityManifest(
+                id="sales.whmcs_provisioning.receive.v1",
+                modes=(CapabilityMode.inbound,),
+            ),
+        ),
+        config_schema={"type": "object", "additionalProperties": False},
+        secrets=(SecretBindingManifest(name="webhook_signing_secret"),),
+        data_access=DataAccessManifest(
+            emits=("sales.whmcs_provisioning.receive.v1",),
+            classifications=("external_service_identifier",),
+        ),
+        egress=EgressManifest(),
+        health=HealthManifest(operation="connection.validate.v1"),
+    ),
     _fiber_inquiry_manifest(
         version="1.1.0",
         include_coverage_defaults=True,

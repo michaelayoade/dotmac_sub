@@ -47,7 +47,12 @@ from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.file_storage import build_content_disposition
 from app.services.owner_commands import CommandContext
-from app.services.sales import quote_delivery, quote_documents, quote_payment_review
+from app.services.sales import (
+    quote_delivery,
+    quote_documents,
+    quote_payment_review,
+    whmcs_provisioning,
+)
 from app.services.sales import service as sales_service
 
 router = APIRouter(prefix="/sales", tags=["web-admin-sales"])
@@ -168,6 +173,29 @@ def sales_dashboard(
         )
     )
     return templates.TemplateResponse("admin/sales/dashboard.html", context)
+
+
+@router.get(
+    "/cloud-provisioning",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("crm:lead:read"))],
+)
+def cloud_provisioning_queue(
+    request: Request,
+    outcome: whmcs_provisioning.ProvisioningOutcome | None = Query(default=None),
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    db: Session = Depends(get_db),
+):
+    queue = whmcs_provisioning.provisioning_queue(db, page=page, outcome=outcome)
+    return templates.TemplateResponse(
+        "admin/sales/cloud_provisioning.html",
+        {
+            **_ctx(request, db, "sales-dashboard"),
+            "queue": queue,
+            "outcome": outcome,
+            "page": page,
+        },
+    )
 
 
 @router.get(

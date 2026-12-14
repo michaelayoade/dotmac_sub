@@ -19520,6 +19520,16 @@
     "200": "ea0d95a95ab9"
    }
   },
+  "POST /api/v1/webhooks/whmcs/provisioning/{binding_id}": {
+   "params": [
+    "path:binding_id!"
+   ],
+   "request": null,
+   "responses": {
+    "200": "316014fe3169",
+    "422": "a11c9d9b2af8"
+   }
+  },
   "POST /api/v1/webhooks/zeptomail/delivery": {
    "params": [],
    "request": null,
@@ -21234,6 +21244,7 @@
   "ProvisioningAction": "575e42d768e9",
   "ProvisioningLogRead": "a7d771294799",
   "ProvisioningLogStatus": "16aef79ae640",
+  "ProvisioningReceipt": "5f6f6f49cbac",
   "ProvisioningRunCreate": "104d45fdf9c8",
   "ProvisioningRunRead": "5d3afbc270c8",
   "ProvisioningRunStart": "48d64c781629",

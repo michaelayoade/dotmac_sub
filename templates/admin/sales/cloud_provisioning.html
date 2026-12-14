@@ -1,0 +1,68 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Cloud Provisioning - Admin{% endblock %}
+
+{% block content %}
+<div class="space-y-4">
+    <header class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="font-display text-xl font-bold text-slate-900 dark:text-white">Cloud Provisioning</h1>
+            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Verified WHMCS hosting account outcomes.</p>
+        </div>
+        <a href="/admin/sales" class="text-sm font-semibold text-cyan-700 dark:text-cyan-400">Growth Overview</a>
+    </header>
+    <nav aria-label="Provisioning outcome" class="flex flex-wrap gap-3 text-sm font-semibold text-cyan-700 dark:text-cyan-400">
+        <a href="/admin/sales/cloud-provisioning"{% if not outcome %} aria-current="page" class="underline"{% endif %}>All outcomes</a>
+        <a href="?outcome=failed"{% if outcome == 'failed' %} aria-current="page" class="underline"{% endif %}>Needs attention</a>
+        <a href="?outcome=succeeded"{% if outcome == 'succeeded' %} aria-current="page" class="underline"{% endif %}>Provisioned</a>
+    </nav>
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+        <table class="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-slate-700">
+            <caption class="sr-only">WHMCS provisioning queue</caption>
+            <thead class="bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                <tr>
+                    <th scope="col" class="px-4 py-3">WHMCS service</th>
+                    <th scope="col" class="px-4 py-3">Outcome</th>
+                    <th scope="col" class="px-4 py-3">Occurred</th>
+                    <th scope="col" class="px-4 py-3">Next step</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-800 dark:divide-slate-700 dark:text-slate-100">
+                {% for row in queue.rows %}
+                <tr>
+                    <th scope="row" class="px-4 py-3">
+                        #{{ row.observation.service_id }}
+                        <div class="font-normal text-xs text-slate-500 dark:text-slate-400">Client #{{ row.observation.client_id }} · Product #{{ row.observation.product_id }}</div>
+                        <details class="mt-1 text-xs font-normal">
+                            <summary>Receipt details</summary>
+                            <div class="break-all">Receipt {{ row.receipt_id }}</div>
+                            <div class="break-all">Installation {{ row.installation_id }}</div>
+                            <div>Received <time datetime="{{ row.received_at.isoformat() }}">{{ row.received_at.strftime('%d %b %Y %H:%M UTC') }}</time></div>
+                        </details>
+                    </th>
+                    <td class="px-4 py-3">
+                        {% if row.observation.outcome == 'failed' %}
+                        <span class="font-semibold text-rose-700 dark:text-rose-300">Provisioning failed</span>
+                        {% else %}
+                        <span class="font-semibold text-emerald-700 dark:text-emerald-300">Provisioned</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3"><time datetime="{{ row.observation.occurred_at.isoformat() }}">{{ row.observation.occurred_at.strftime('%d %b %Y %H:%M UTC') }}</time></td>
+                    <td class="px-4 py-3">
+                        {% if row.observation.outcome == 'failed' %}Cloud Support · Check the service in WHMCS{% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">No verified provisioning outcomes match this view.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page > 1 or queue.has_more %}
+    <nav aria-label="Cloud provisioning pages" class="flex flex-wrap items-center gap-4 text-sm">
+        {% if page > 1 %}<a href="?page={{ page - 1 }}{% if outcome %}&amp;outcome={{ outcome }}{% endif %}" class="text-cyan-700 dark:text-cyan-400">Previous</a>{% endif %}
+        <span>Page {{ page }}</span>
+        {% if queue.has_more %}<a href="?page={{ page + 1 }}{% if outcome %}&amp;outcome={{ outcome }}{% endif %}" class="text-cyan-700 dark:text-cyan-400">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endblock %}

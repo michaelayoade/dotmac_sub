@@ -33,6 +33,9 @@ from app.services.sot_registry.domains.sales_referrals.lifecycle import (
 from app.services.sot_registry.domains.sales_referrals.referrals import (
     SERVICES as REFERRALS_SERVICES,
 )
+from app.services.sot_registry.domains.sales_referrals.whmcs import (
+    SERVICE as WHMCS_PROVISIONING,
+)
 from app.services.sot_registry.model import DomainSOT
 
 _LEAD_STATUS_VALUES = (
@@ -115,6 +118,7 @@ DOMAIN = DomainSOT(
         *CUSTOMER_HANDOFF_SERVICES,
         *LIFECYCLE_SERVICES,
         *CUSTOMER_AUDIT_SERVICES,
+        WHMCS_PROVISIONING,
         *REFERRALS_SERVICES,
     ),
     entrypoints=(

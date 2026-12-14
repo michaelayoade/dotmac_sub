@@ -39,6 +39,10 @@ from app.services.integrations.connectors.nextcloud_talk import (
 )
 from app.services.integrations.connectors.payment_gateway import PaymentGatewayRunner
 from app.services.integrations.connectors.whatsapp_runtime import WhatsAppRuntimeRunner
+from app.services.integrations.connectors.whmcs_provisioning_http import (
+    WHMCS_PROVISIONING_CONNECTOR,
+    WhmcsProvisioningRunner,
+)
 from app.services.integrations.manifest import ConnectorManifest, ConnectorRuntimeType
 from app.services.integrations.registry import require_pinned_connector_definition
 from app.services.integrations.runtime import (
@@ -84,6 +88,7 @@ class RuntimeExecutionContext:
 
 def default_runner_registry() -> RunnerRegistry:
     registry = RunnerRegistry()
+    registry.register(WHMCS_PROVISIONING_CONNECTOR, WhmcsProvisioningRunner())
     registry.register("webhook.http", HttpWebhookRunner())
     registry.register("fiber.inquiry.http", FiberInquiryHttpRunner())
     registry.register("lead.capture.http", LeadCaptureHttpRunner())
