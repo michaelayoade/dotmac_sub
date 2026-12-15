@@ -350,6 +350,14 @@ class ContactLinkOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class ReviewClaimedAccountCommand:
+    context: CommandContext
+    conversation_id: UUID
+    subscriber_id: UUID
+    review: team_inbox_contact_links.ClaimedAccountReview
+
+
+@dataclass(frozen=True, slots=True)
 class LinkRepresentedCustomerCommand:
     context: CommandContext
     conversation_id: UUID
@@ -2395,6 +2403,34 @@ def link_contact(db: Session, command: LinkContactCommand) -> ContactLinkOutcome
             repaired_conversation_ids=result.repaired_conversation_ids,
             disposition=result.disposition,
             replayed=result.replayed,
+        )
+
+    return _commit(db, action, context=command.context)
+
+
+def review_claimed_account(
+    db: Session, command: ReviewClaimedAccountCommand
+) -> team_inbox_contact_links.ConversationOnlyLink:
+    def action() -> team_inbox_contact_links.ConversationOnlyLink:
+        conversation = _active_conversation(
+            db, command.conversation_id, for_update=True
+        )
+        _require_human_control(
+            db,
+            conversation,
+            mutation=ai_conversation_ownership.HumanConversationMutation.contact,
+            for_update=False,
+        )
+        return team_inbox_contact_links.link_conversation_only(
+            db,
+            command=team_inbox_contact_links.LinkConversationOnlyCommand(
+                context=command.context,
+                conversation_id=command.conversation_id,
+                subscriber_id=command.subscriber_id,
+                provenance=team_inbox_contact_links.ConversationOnlyLinkProvenance.staff_reviewed_claim,
+                ai_session_id=None,
+                staff_review=command.review,
+            ),
         )
 
     return _commit(db, action, context=command.context)

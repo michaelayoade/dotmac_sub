@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from string import Template
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -104,15 +104,15 @@ BARE_PORTAL_ID_RE = re.compile(
     re.I,
 )
 CONFIRM_YES_RE = re.compile(
-    r"^\s*(?:yes|yeah|yea|yep|yup|y|correct|right|exactly|confirmed?|"
-    r"that(?:'s| is) (?:me|mine|right|correct|my account)|"
-    r"it(?:'s| is) (?:me|mine)|sure|ok(?:ay)?)\b",
+    r"\s*(?:(?:yes|yeah|yea|yep|yup)(?:,?\s+(?:that(?:'s| is) (?:me|mine|my account)|"
+    r"it(?:'s| is) (?:me|mine)|it is))?|y|correct|confirmed|"
+    r"that(?:'s| is) (?:me|mine|my account)|it(?:'s| is) (?:me|mine))[.!]?\s*",
     re.I,
 )
 CONFIRM_NO_RE = re.compile(
-    r"^\s*(?:no|nope|nah|n|not (?:me|mine|my account|correct|right)|wrong|"
-    r"incorrect|that(?:'s| is) not (?:me|mine|my account|right|correct)|"
-    r"it(?:'s| is) not)\b",
+    r"\s*(?:(?:no|nope|nah|n)(?:,?\s+(?:it is not|it isn['’]t|not mine))?|"
+    r"not (?:me|mine|my account|correct|right)|wrong|incorrect|"
+    r"that(?:'s| is) not (?:me|mine|my account|right|correct))[.!]?\s*",
     re.I,
 )
 PORTAL_RE = re.compile(
@@ -960,6 +960,7 @@ def run_conversational_turn(
     now: datetime | None = None,
     tool_mode: str = "live_read_only",
     account_linker: AccountLinker | None = None,
+    confirmation_reply_eligible: bool = False,
 ) -> ConversationEngineDecision:
     state = ConversationalState.load(conversation=conversation, session=session)
     _reset_turn_planner_evidence(state)
@@ -994,6 +995,11 @@ def run_conversational_turn(
     if state.current_intent != state.previous_intent and state.previous_intent:
         _record_event(session, "intent_changed", now, state=state)
 
+    refresh_linked_account(state, conversation, db)
+    billing_decision = account_status_handoff(state, policy)
+    if billing_decision is not None:
+        return billing_decision
+
     automation_decision = automation_question_decision(
         state,
         policy,
@@ -1023,14 +1029,13 @@ def run_conversational_turn(
             now=now,
         )
 
-    _merge_contact_from_conversation(state, conversation, db)
-
     guidance_decision = portal_guidance_step(
         db, state=state, conversation=conversation, policy=policy
     )
     if guidance_decision is not None:
         return guidance_decision
 
+    prior_subscriber_id = state.subscriber_id
     identity_decision = identity_step(
         db,
         state=state,
@@ -1041,9 +1046,18 @@ def run_conversational_turn(
         tool_mode=tool_mode,
         now=now,
         account_linker=account_linker,
+        confirmation_reply_eligible=confirmation_reply_eligible,
     )
     if identity_decision is not None:
         return identity_decision
+    if (
+        prior_subscriber_id != state.subscriber_id
+        and conversation.subscriber_id is not None
+    ):
+        refresh_linked_account(state, conversation, db)
+    billing_decision = account_status_handoff(state, policy)
+    if billing_decision is not None:
+        return billing_decision
 
     max_turns = _bounded_int(
         policy.get("max_turns"), default=session.max_turns, low=1, high=10
@@ -1916,26 +1930,34 @@ def _identity_lookup_limit(policy: Mapping[str, object]) -> int:
     )
 
 
-def _merge_contact_from_conversation(
+def refresh_linked_account(
     state: ConversationalState, conversation: InboxConversation, db: Session
 ) -> None:
-    if state.subscriber_id and state.service_account_identity:
-        return
-    try:
-        result = resolve_customer_identity(
-            db,
-            CustomerIdentityQuery(
-                context=_support_read_context(conversation),
-                identifier_kind=CustomerIdentifierKind.inbox_linked,
-            ),
-        )
-    except Exception:
-        return
-    if result.status is not CustomerIdentityStatus.found or result.customer is None:
-        return
+    result = resolve_customer_identity(
+        db,
+        CustomerIdentityQuery(
+            context=_support_read_context(conversation),
+            identifier_kind=CustomerIdentifierKind.inbox_linked,
+        ),
+    )
     customer = result.customer
-    state.subscriber_id = str(customer.subscriber_id)
-    state.portal_id = state.portal_id or customer.account_number
+    current_id = str(customer.subscriber_id) if customer else None
+    if state.subscriber_id != current_id or (
+        current_id is None and state.monitoring_results
+    ):
+        state.monitoring_results.clear()
+        state.tool_executions.clear()
+        state.tool_errors.clear()
+        state.troubleshooting_completed.clear()
+        state.claimed_account.clear()
+        state.identity_link_request.clear()
+        state.identity_stage = IDENTITY_STAGE_NOT_STARTED
+        state.identity_outcome = None
+    state.subscriber_id = current_id
+    state.portal_id = customer.account_number if customer else None
+    if result.status is not CustomerIdentityStatus.found or customer is None:
+        state.service_account_identity.clear()
+        return
     state.service_account_identity = {
         "subscriber_id": state.subscriber_id,
         "display_name": customer.display_name,
@@ -2580,6 +2602,7 @@ def identity_step(
     tool_mode: str,
     now: datetime,
     account_linker: AccountLinker | None = None,
+    confirmation_reply_eligible: bool = False,
 ) -> ConversationEngineDecision | None:
     """Identify an unlinked sender whose need is about an existing account.
 
@@ -2621,6 +2644,8 @@ def identity_step(
     supplied = _supplied_identifier(state, latest_facts, latest_body, identifiers)
 
     if state.identity_stage == IDENTITY_STAGE_AWAITING_CONFIRMATION:
+        if not confirmation_reply_eligible and tool_mode != "simulation":
+            return _confirmation_decision(state, now=now)
         answer = _confirmation_answer(latest_body)
         if answer is True:
             return _link_claimed_account(
@@ -2693,6 +2718,7 @@ def identity_step(
         )
         if status == ClaimedAccountStatus.found.value and result.get("subscriber_id"):
             state.claimed_account = {
+                "claim_id": str(uuid4()),
                 "subscriber_id": str(result["subscriber_id"]),
                 "account_number": _text_or_none(result.get("account_number")),
                 "account_name": _text_or_none(result.get("account_name")),
@@ -2916,8 +2942,8 @@ def _supplied_identifier(
 def _confirmation_answer(text: str) -> bool | None:
     """Return True for yes, False for no, None when the reply is unclear."""
 
-    yes = CONFIRM_YES_RE.search(text or "") is not None
-    no = CONFIRM_NO_RE.search(text or "") is not None
+    yes = CONFIRM_YES_RE.fullmatch(text or "") is not None
+    no = CONFIRM_NO_RE.fullmatch(text or "") is not None
     if yes == no:
         return None
     return yes
@@ -3056,6 +3082,8 @@ def _confirmation_decision(
     model as conversation history.
     """
 
+    if not state.claimed_account.get("claim_id"):
+        state.claimed_account["claim_id"] = str(uuid4())
     name = str(state.claimed_account.get("account_name") or "this account")
     text = (
         f"I found an account under the name {name}. Is this your account? "
@@ -3821,6 +3849,26 @@ def automation_question_decision(
             "response_source": "policy_template",
             "verbatim_reply_purpose": AUTOMATION_QUESTION_REPLY_PURPOSE,
         },
+    )
+
+
+def account_status_requires_billing(state: ConversationalState) -> bool:
+    status = str(state.service_account_identity.get("subscriber_status") or "")
+    return bool(state.subscriber_id) and status in {"blocked", "suspended"}
+
+
+def account_status_handoff(
+    state: ConversationalState, policy: dict[str, object]
+) -> ConversationEngineDecision | None:
+    if not account_status_requires_billing(state):
+        return None
+    return _handoff_decision(
+        policy,
+        state,
+        reason="account_status_billing",
+        response=_handoff_response(
+            policy, default="I'll pass this to our billing team so they can help."
+        ),
     )
 
 

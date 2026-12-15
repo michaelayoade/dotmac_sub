@@ -971,7 +971,7 @@ DOMAIN = DomainSOT(
                 transaction=TransactionContract(
                     mode=TransactionMode.OWNER_MANAGED,
                     boundary="Session processing enters execute_owner_command once and delegates Inbox consequences to Team Inbox owners.",
-                    locking="Ready sessions are selected with row locks and skip_locked; human takeover, customer reply, and minute-based customer-wait handoff races are rechecked before consequences.",
+                    locking="Ready sessions are selected with row locks and skip_locked; current customer, takeover, exact sent confirmation prompt and customer-wait handoff evidence are rechecked before consequences.",
                     idempotency="Session/message/generation, welcome, wait-expiry, and outbound dedupe keys suppress duplicate webhook and worker execution.",
                     retries="Beat reruns pick up incomplete sessions; failed sessions are recorded and safely escalated.",
                 ),
@@ -984,6 +984,7 @@ DOMAIN = DomainSOT(
                         "human takeover",
                         "invalid configuration",
                         "provider failure",
+                        "confirmation received before the current prompt was sent",
                         "stale policy draft edit",
                         "out-of-range escalation rule",
                         "unsupported channel override setting",

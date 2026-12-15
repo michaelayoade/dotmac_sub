@@ -1372,6 +1372,9 @@ def team_inbox_contact_context(
                     db, conversation_id
                 )
             ),
+            "reviewable_account_claim": team_inbox_contact_links.resolve_reviewable_account_claim(
+                db, conversation_id=conversation_id
+            ),
             "contact_context": contact_context,
             "customer_history_brief": customer_history_brief,
             "lead_intake_invitations": lead_intake.invitation_for_conversation(
@@ -3258,6 +3261,54 @@ def team_inbox_contact_link(
             f"Linked {outcome.channel_type.replace('_', ' ')} contact to "
             f"{outcome.target.target_type.value}."
         ),
+    )
+
+
+@router.post(
+    "/{conversation_id}/claimed-account-link",
+    dependencies=[
+        Depends(require_permission("support:ticket:update")),
+        Depends(require_permission("support:inbox:contact_link")),
+    ],
+)
+def team_inbox_claimed_account_link(
+    conversation_id: UUID,
+    request: Request,
+    subscriber_id: UUID = Form(...),
+    claim_id: UUID = Form(...),
+    db: Session = Depends(get_db),
+):
+    actor_person_id = _actor_uuid_from_request(request)
+    if actor_person_id is None:
+        return _detail_redirect(
+            conversation_id, status="error", message="Agent identity is required."
+        )
+    _prepare_mutation(db)
+    try:
+        team_inbox_commands.review_claimed_account(
+            db,
+            command=team_inbox_commands.ReviewClaimedAccountCommand(
+                context=CommandContext.system(
+                    actor=f"person:{actor_person_id}",
+                    scope="team-inbox:claimed-account-link",
+                    reason="reviewed account claim for this conversation",
+                ),
+                conversation_id=conversation_id,
+                subscriber_id=subscriber_id,
+                review=team_inbox_contact_links.ClaimedAccountReview(
+                    claim_id=claim_id, actor_person_id=actor_person_id
+                ),
+            ),
+        )
+    except (
+        team_inbox_commands.InboxCommandError,
+        team_inbox_contact_links.ContactLinkError,
+    ) as exc:
+        return _detail_redirect(conversation_id, status="error", message=str(exc))
+    return _detail_redirect(
+        conversation_id,
+        status="success",
+        message="Customer linked to this conversation only.",
     )
 
 

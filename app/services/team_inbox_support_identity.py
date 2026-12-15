@@ -89,13 +89,15 @@ def resolve_customer_identity(
     """
     if not query.context.can_read_support_context:
         return CustomerIdentityResult(CustomerIdentityStatus.unauthorized)
-    conversation = db.get(InboxConversation, query.context.conversation_id)
+    conversation = db.get(
+        InboxConversation, query.context.conversation_id, populate_existing=True
+    )
     if conversation is None:
         return CustomerIdentityResult(CustomerIdentityStatus.unavailable)
     if conversation.subscriber_id is None:
         return CustomerIdentityResult(CustomerIdentityStatus.not_found)
-    subscriber = db.get(Subscriber, conversation.subscriber_id)
-    if subscriber is None:
+    subscriber = db.get(Subscriber, conversation.subscriber_id, populate_existing=True)
+    if subscriber is None or not subscriber.is_active:
         return CustomerIdentityResult(CustomerIdentityStatus.unavailable)
     if query.identifier_kind is CustomerIdentifierKind.inbox_linked:
         matched = True
@@ -118,7 +120,7 @@ def resolve_customer_identity(
         CustomerIdentityProjection(
             subscriber_id=subscriber.id,
             display_name=subscriber.display_name,
-            account_number=subscriber.account_number,
+            account_number=subscriber.account_number or subscriber.subscriber_number,
             status=str(subscriber.status.value),
         ),
     )

@@ -471,9 +471,12 @@ existing account, both engines run the same `identity_step`:
    the assistant states the account's full name and asks "Is this your
    account?". This confirmation is sent exactly as written: it never passes
    through response composition, and its body is replaced by a neutral
-   placeholder whenever conversation history is given to a model. "No" allows
-   one more identifier; a second "no" hands off. An unclear answer is asked
-   once more, then hands off.
+   placeholder whenever conversation history is given to a model. A live
+   answer applies only to the current persisted claim and outbound confirmation
+   message, after Team Inbox records the send. Earlier messages stay in the
+   transcript and cannot confirm the claim. A standalone "yes" or an explicit
+   ownership affirmation confirms it. A standalone "no" allows one retry.
+   Acknowledgments and qualified answers are unclear and get one clarification.
 5. On confirmation the engine calls the typed `AccountLinker` port
    (`ConfirmedAccountLinkRequest` -> `AccountLinkOutcome`) supplied by the AI
    intake owner, which asks
@@ -495,12 +498,17 @@ existing account, both engines run the same `identity_step`:
 
 Identity prompts do not count towards the policy turn limit. A handoff note
 lists only identifiers that exist, the claimed account marked as not verified,
-and the identity status; the contact drawer offers staff a "Link this
-customer" action for the claimed account (shown only to staff allowed to
-link customers). An identified account that is `blocked` or `suspended` is
+and the identity status. Authorized staff can review the claim and select
+"Link this conversation only". The command rechecks the claim ID and customer
+under the conversation lock. It uses distinct staff-review provenance and does
+not create a contact route or repair other conversations. Each turn refreshes
+the linked customer and status. A changed or cleared link invalidates old
+monitoring, troubleshooting, and claim evidence. The model's conversation
+history starts at the first inbound processed under the corrected account.
+An identified account that is `blocked` or `suspended` is
 routed by `team_inbox_routing.resolve_account_status_routing_decision`: the
 highest-priority active `billing_issue` AI route for the channel, regardless of
-classifier confidence (reason `account_status_route`), else the fallback team,
+classifier confidence, before portal guidance or technical resolution (reason `account_status_route`), else the fallback team,
 then the channel team (reason `account_status_fallback`).
 
 The model never receives the sender's phone number, email address or the

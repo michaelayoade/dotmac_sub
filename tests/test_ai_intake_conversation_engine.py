@@ -13,9 +13,10 @@ from app.models.subscriber import (
     Reseller,
     Subscriber,
     SubscriberCategory,
+    SubscriberStatus,
     UserType,
 )
-from app.models.team_inbox import InboxChannelType, InboxConversation
+from app.models.team_inbox import InboxChannelType, InboxConversation, InboxMessage
 from app.schemas.ai_intake import (
     AiClassifierAttempt,
     AiClassifierAttemptStatus,
@@ -1762,6 +1763,7 @@ def _run_engine_turn(
             latest_body=body,
             classification=_classification(),
             account_linker=linker,
+            confirmation_reply_eligible=True,
         )
     else:
         decision = engine.run_conversational_turn(
@@ -1772,6 +1774,7 @@ def _run_engine_turn(
             latest_body=body,
             classification=_classification(),
             account_linker=linker,
+            confirmation_reply_eligible=True,
         )
     engine.persist_state(session, decision.state)
     return decision
@@ -1867,6 +1870,7 @@ def test_account_is_read_only_after_the_link_is_approved(
     def _approve(request):
         order.append("link")
         conversation.subscriber_id = request.subscriber_id
+        db_session.flush()
         return engine.AccountLinkOutcome.linked
 
     for body in ("My internet is down.", subscriber.account_number, "yes"):
@@ -1969,4 +1973,82 @@ def test_later_turn_after_an_outage_clears_does_not_report_the_outage():
             request,
         )
         == "invented_outage"
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "answer"),
+    [
+        ("OK", None),
+        ("sure", None),
+        ("yes, but this is the wrong account", None),
+        ("Yes, that's me", True),
+        ("no it isn't", False),
+    ],
+)
+def test_account_confirmation_accepts_only_clear_answers(body, answer):
+    assert engine._confirmation_answer(body) is answer
+
+
+@pytest.mark.parametrize("engine_mode", ["custom", "langgraph"])
+def test_relinked_customer_drops_old_monitoring_and_routes_current_status(
+    db_session, engine_mode
+):
+    first = _subscriber(db_session)
+    second = _subscriber(db_session)
+    second.status = SubscriberStatus.suspended
+    conversation = _conversation(db_session, subscriber_id=first.id)
+    version = _version(db_session)
+    session = _session(db_session, conversation, version)
+    state = engine.ConversationalState.load(conversation=conversation, session=session)
+    state.subscriber_id = str(first.id)
+    state.service_account_identity = {"subscriber_status": "active"}
+    state.monitoring_results = [{"status": "available"}]
+    engine.persist_state(session, state)
+    conversation.subscriber_id = second.id
+    db_session.flush()
+
+    decision = _run_engine_turn(
+        db_session,
+        engine_mode=engine_mode,
+        conversation=conversation,
+        session=session,
+        version=version,
+        body="Can you send my latest invoice?",
+        linker=None,
+    )
+
+    assert decision.state.subscriber_id == str(second.id)
+    assert decision.state.monitoring_results == []
+    assert decision.action == "handoff"
+    assert decision.metadata["reason"] == "account_status_billing"
+
+
+@pytest.mark.parametrize(
+    ("delivery_status", "seconds_after_prompt", "eligible"),
+    [
+        ("queued", 1, False),
+        ("delivered", -1, False),
+        ("delivered", 0, False),
+        ("delivered", 1, True),
+    ],
+)
+def test_confirmation_requires_an_inbound_after_the_prompt_is_sent(
+    delivery_status, seconds_after_prompt, eligible
+):
+    sent_at = datetime.now(UTC)
+    prompt = InboxMessage(
+        sent_at=sent_at, metadata_={"delivery_status": delivery_status}
+    )
+    inbound = InboxMessage(
+        created_at=sent_at + timedelta(seconds=10),
+        received_at=sent_at + timedelta(seconds=seconds_after_prompt),
+        body="yes",
+    )
+
+    assert (
+        ai_conversation_intake._inbound_follows_confirmation_prompt(
+            prompt=prompt, inbound=inbound
+        )
+        is eligible
     )

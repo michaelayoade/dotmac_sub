@@ -123,6 +123,7 @@ class _GraphRuntime:
     now: datetime
     tool_mode: str
     account_linker: engine.AccountLinker | None = None
+    confirmation_reply_eligible: bool = False
 
 
 def langgraph_available() -> bool:
@@ -155,6 +156,7 @@ def run_ai_intake_graph(
     now: datetime | None = None,
     tool_mode: str = "live_read_only",
     account_linker: engine.AccountLinker | None = None,
+    confirmation_reply_eligible: bool = False,
 ) -> engine.ConversationEngineDecision:
     """Run one inbound-message graph turn and return the existing decision type."""
 
@@ -176,6 +178,7 @@ def run_ai_intake_graph(
         now=now or datetime.now(UTC),
         tool_mode=tool_mode,
         account_linker=account_linker,
+        confirmation_reply_eligible=confirmation_reply_eligible,
     )
     graph = _build_graph(state_graph, runtime)
     logger.info(
@@ -510,6 +513,10 @@ def _merge_facts(runtime: _GraphRuntime):
             latest_facts=latest_facts,
             now=runtime.now,
         )
+        engine.refresh_linked_account(dotmac_state, runtime.conversation, runtime.db)
+        billing_decision = engine.account_status_handoff(dotmac_state, _policy(state))
+        if billing_decision is not None:
+            return _set_existing_decision(state, billing_decision, node="merge_facts")
         automation_decision = engine.automation_question_decision(
             dotmac_state,
             _policy(state),
@@ -569,19 +576,11 @@ def _merge_facts(runtime: _GraphRuntime):
 def _identify_customer(runtime: _GraphRuntime):
     def node(state: AiIntakeGraphState) -> AiIntakeGraphState:
         dotmac_state = _dotmac_state(state)
-        policy = _policy(state)
-        before = dotmac_state.subscriber_id
-        engine._merge_contact_from_conversation(
-            dotmac_state,
-            runtime.conversation,
-            runtime.db,
-        )
         engine._classify_sender(runtime.db, dotmac_state, runtime.conversation)
         _log_node(
             "identify_customer",
             runtime,
             customer_identified=bool(dotmac_state.subscriber_id),
-            changed=before != dotmac_state.subscriber_id,
         )
         updates = _state_updates(dotmac_state)
         updates["dotmac_state"] = dotmac_state
@@ -638,6 +637,7 @@ def _determine_missing_information(runtime: _GraphRuntime):
             return _set_existing_decision(
                 state, guidance, node="determine_missing_information"
             )
+        prior_subscriber_id = dotmac_state.subscriber_id
         identity = engine.identity_step(
             runtime.db,
             state=dotmac_state,
@@ -648,6 +648,7 @@ def _determine_missing_information(runtime: _GraphRuntime):
             tool_mode=runtime.tool_mode,
             now=runtime.now,
             account_linker=runtime.account_linker,
+            confirmation_reply_eligible=runtime.confirmation_reply_eligible,
         )
         if identity is not None:
             _log_node(
@@ -658,6 +659,18 @@ def _determine_missing_information(runtime: _GraphRuntime):
             )
             return _set_existing_decision(
                 state, identity, node="determine_missing_information"
+            )
+        if (
+            prior_subscriber_id != dotmac_state.subscriber_id
+            and runtime.conversation.subscriber_id is not None
+        ):
+            engine.refresh_linked_account(
+                dotmac_state, runtime.conversation, runtime.db
+            )
+        billing_decision = engine.account_status_handoff(dotmac_state, policy)
+        if billing_decision is not None:
+            return _set_existing_decision(
+                state, billing_decision, node="determine_missing_information"
             )
         max_turns = engine._bounded_int(
             policy.get("max_turns"),

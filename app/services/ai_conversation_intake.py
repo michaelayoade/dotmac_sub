@@ -125,6 +125,10 @@ LEAD_IDENTITY_REQUIRED_INTENTS = frozenset({"new_connection", "coverage_request"
 # Outbound AI messages that show an account name carry this flag, so they are
 # never replayed to a model as conversation history.
 ACCOUNT_NAME_MESSAGE_FLAG = "ai_intake_contains_account_name"
+ACCOUNT_CONFIRMATION_PROMPT_KEY = "account_confirmation_prompt_id"
+ACCOUNT_CONFIRMATION_CLAIM_KEY = "account_confirmation_claim_id"
+_CONFIRMATION_SENT_STATUSES = frozenset({"sent", "delivered", "read"})
+_ACCOUNT_HISTORY_START_KEY = "account_history_start"
 ACCOUNT_NAME_CONTEXT_PLACEHOLDER = (
     "[The assistant asked the customer to confirm the account it found.]"
 )
@@ -4371,11 +4375,14 @@ def _reviewable_claimed_account(
     claim = state.claimed_account
     if state.subscriber_id or not claim.get("subscriber_id"):
         return None
-    return {
+    reviewable = {
         "subscriber_id": str(claim["subscriber_id"]),
         "account_number": str(claim.get("account_number") or ""),
         "identifier_type": str(claim.get("identifier_type") or ""),
     }
+    if claim_id := claim.get("claim_id"):
+        reviewable["claim_id"] = str(claim_id)
+    return reviewable
 
 
 def _approved_information(
@@ -4570,19 +4577,7 @@ def _conversation_link_owner(
 
 # An identified account in one of these statuses is routed as a billing need,
 # whatever the sender reported: service is stopped because of the account.
-BILLING_ROUTED_ACCOUNT_STATUSES = frozenset({"blocked", "suspended"})
 ACCOUNT_STATUS_ROUTING_INTENT = "billing_issue"
-
-
-def _account_status_requires_billing(
-    state: ai_intake_conversation_engine.ConversationalState,
-) -> bool:
-    """Whether an identified account's status sends the conversation to billing."""
-
-    status = str(state.service_account_identity.get("subscriber_status") or "")
-    return bool(state.subscriber_id) and status.lower() in (
-        BILLING_ROUTED_ACCOUNT_STATUSES
-    )
 
 
 def mark_handoff_requested(
@@ -4757,6 +4752,51 @@ def _next_unprocessed_inbound(
     )
 
 
+def _current_account_confirmation_prompt(
+    db: Session, *, session: AiIntakeSession, claim_id: UUID | None
+) -> InboxMessage | None:
+    if claim_id is None:
+        return None
+    raw_id = (session.metadata_ or {}).get(ACCOUNT_CONFIRMATION_PROMPT_KEY)
+    try:
+        prompt_id = UUID(str(raw_id))
+    except ValueError:
+        return None
+    prompt = db.get(InboxMessage, prompt_id, populate_existing=True)
+    if (
+        prompt is None
+        or prompt.conversation_id != session.conversation_id
+        or prompt.direction != InboxMessageDirection.outbound.value
+    ):
+        return None
+    metadata = prompt.metadata_ or {}
+    if (
+        not metadata.get(ACCOUNT_NAME_MESSAGE_FLAG)
+        or metadata.get("ai_intake_session_id") != str(session.id)
+        or metadata.get(ACCOUNT_CONFIRMATION_CLAIM_KEY) != str(claim_id)
+    ):
+        return None
+    return prompt
+
+
+def _inbound_follows_confirmation_prompt(
+    *, prompt: InboxMessage, inbound: InboxMessage
+) -> bool:
+    sent_at = prompt.sent_at
+    if (
+        sent_at is None
+        or (prompt.metadata_ or {}).get("delivery_status")
+        not in _CONFIRMATION_SENT_STATUSES
+    ):
+        return False
+    # SQLite's fast test lane can return naive UTC datetimes.
+    sent_at = sent_at if sent_at.tzinfo is not None else sent_at.replace(tzinfo=UTC)
+    return all(
+        (value if value.tzinfo is not None else value.replace(tzinfo=UTC)) > sent_at
+        for value in (inbound.created_at, inbound.received_at or inbound.created_at)
+    )
+
+
 def _process_one_session(
     db: Session, *, session: AiIntakeSession, conversation: InboxConversation
 ) -> bool:
@@ -4776,6 +4816,50 @@ def _process_one_session(
     )
     if inbound is None or not inbound.body:
         return False
+    intake_state = ai_intake_conversation_engine.ConversationalState.load(
+        conversation=conversation, session=session
+    )
+    previous_subscriber_id = intake_state.subscriber_id
+    if previous_subscriber_id or conversation.subscriber_id:
+        ai_intake_conversation_engine.refresh_linked_account(
+            intake_state, conversation, db
+        )
+        if (
+            previous_subscriber_id
+            and previous_subscriber_id != intake_state.subscriber_id
+        ):
+            ai_intake_conversation_engine.persist_state(session, intake_state)
+            session.metadata_ = {
+                **(session.metadata_ or {}),
+                _ACCOUNT_HISTORY_START_KEY: inbound.created_at.isoformat(),
+            }
+
+    confirmation_reply_eligible = False
+    if (
+        conversation.subscriber_id is None
+        and intake_state.identity_stage
+        == ai_intake_conversation_engine.IDENTITY_STAGE_AWAITING_CONFIRMATION
+    ):
+        try:
+            claim_id = UUID(str(intake_state.claimed_account.get("claim_id")))
+        except ValueError:
+            claim_id = None
+        prompt = _current_account_confirmation_prompt(
+            db, session=session, claim_id=claim_id
+        )
+        if prompt is not None:
+            delivery_status = (prompt.metadata_ or {}).get("delivery_status")
+            if delivery_status in {"queued", "sending", "retried", "submitted"}:
+                return False
+            confirmation_reply_eligible = _inbound_follows_confirmation_prompt(
+                prompt=prompt, inbound=inbound
+            )
+            if (
+                delivery_status in _CONFIRMATION_SENT_STATUSES
+                and not confirmation_reply_eligible
+            ):
+                mark_inbound_processed(session, inbound_message_id=inbound.id)
+                return True
     initial_welcome_turn = session.state == "welcome_pending"
     version = (
         db.get(AiIntakePolicyVersion, session.policy_version_id)
@@ -4842,7 +4926,9 @@ def _process_one_session(
             },
         )
     cleanup_only = session.state == "handoff_requested"
-    cleanup_open = _process_data_cleanup_turn(
+    cleanup_open = not ai_intake_conversation_engine.account_status_requires_billing(
+        intake_state
+    ) and _process_data_cleanup_turn(
         db,
         session=session,
         version=version,
@@ -4965,10 +5051,16 @@ def _process_one_session(
                 "inbound_message_id": str(inbound.id),
             },
         )
+    recent_query = db.query(InboxMessage).filter(
+        InboxMessage.conversation_id == conversation.id
+    )
+    history_start = (session.metadata_ or {}).get(_ACCOUNT_HISTORY_START_KEY)
+    if isinstance(history_start, str):
+        recent_query = recent_query.filter(
+            InboxMessage.created_at >= datetime.fromisoformat(history_start)
+        )
     recent_rows = (
-        db.query(InboxMessage)
-        .filter(InboxMessage.conversation_id == conversation.id)
-        .filter(
+        recent_query.filter(
             or_(
                 InboxMessage.created_at < inbound.created_at,
                 and_(
@@ -5319,6 +5411,7 @@ def _process_one_session(
                     classifier_attempt=outcome.classifier_attempt,
                     recent_messages=recent,
                     account_linker=account_linker,
+                    confirmation_reply_eligible=confirmation_reply_eligible,
                 )
                 engine_name = ai_intake_graph.LANGGRAPH_ENGINE_MODE
             except ai_intake_graph.LangGraphUnavailableError as exc:
@@ -5345,6 +5438,7 @@ def _process_one_session(
                     classification=outcome.classification,
                     classifier_attempt=outcome.classifier_attempt,
                     account_linker=account_linker,
+                    confirmation_reply_eligible=confirmation_reply_eligible,
                 )
                 engine_name = "composable_v1_fallback"
         else:
@@ -5358,6 +5452,7 @@ def _process_one_session(
                 classification=outcome.classification,
                 classifier_attempt=outcome.classifier_attempt,
                 account_linker=account_linker,
+                confirmation_reply_eligible=confirmation_reply_eligible,
             )
         ai_intake_conversation_engine.persist_state(session, decision.state)
         metadata["ai_intake_engine_requested"] = requested_engine_name
@@ -5733,6 +5828,9 @@ def _process_one_session(
                 ai_intake_conversation_engine.ACCOUNT_NAME_CONFIRMATION_PURPOSE
             ):
                 response_metadata[ACCOUNT_NAME_MESSAGE_FLAG] = True
+                response_metadata[ACCOUNT_CONFIRMATION_CLAIM_KEY] = (
+                    decision.state.claimed_account.get("claim_id")
+                )
                 response_metadata["ai_response_source"] = "template"
             delivery = team_inbox_outbound.send_ai_intake_message(
                 db,
@@ -5765,6 +5863,11 @@ def _process_one_session(
             conversation_metadata["ai_intake"] = intake_metadata
             conversation.metadata_ = conversation_metadata
             if delivery.kind == "queued":
+                if response_metadata.get(ACCOUNT_NAME_MESSAGE_FLAG):
+                    session.metadata_ = {
+                        **(session.metadata_ or {}),
+                        ACCOUNT_CONFIRMATION_PROMPT_KEY: delivery.message_id,
+                    }
                 session.state = "awaiting_customer"
                 record_customer_wait(
                     session,
@@ -6103,10 +6206,14 @@ def _process_one_session(
         complete_session(session, state="stopped_human_takeover")
         mark_conversation_ai_metadata(conversation, session=session, active=False)
         return True
-    status_routed = _account_status_requires_billing(
-        ai_intake_conversation_engine.ConversationalState.load(
-            conversation=conversation, session=session
-        )
+    routing_state = ai_intake_conversation_engine.ConversationalState.load(
+        conversation=conversation, session=session
+    )
+    ai_intake_conversation_engine.refresh_linked_account(
+        routing_state, conversation, db
+    )
+    status_routed = ai_intake_conversation_engine.account_status_requires_billing(
+        routing_state
     )
     if status_routed:
         # The account's status, not the classifier, decides the destination:

@@ -286,6 +286,16 @@ multiple exact owners require review. Reusing a person does not itself decide
 whether to reuse an existing opportunity or create another Lead: Sales SOT owns
 that opportunity decision, and either outcome keeps the same Party.
 
+### AI account claim review
+
+The contact drawer offers **Link this conversation only** to staff with
+contact-link permission after AI hands over the conversation. The contact
+resolution owner rechecks the current claim ID and active Customer under the
+conversation row lock. It records staff-reviewed claim provenance and audit
+evidence scoped to the current conversation. A changed claim requires
+reopening the drawer. A retry of the same completed review reuses its result.
+Reusable endpoint routes and historical repair remain separate staff actions.
+
 ### Inbox sender identity review and correction
 
 The Inbox identity review shows only exact active Party contact-point matches

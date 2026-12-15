@@ -22,6 +22,7 @@ from app.models.team_inbox import (
 from app.services import (
     ai_conversation_intake,
     team_inbox_channel_receive,
+    team_inbox_commands,
     team_inbox_contact_links,
     team_inbox_receive,
 )
@@ -29,6 +30,7 @@ from app.services.owner_commands import CommandContext, execute_owner_command
 from app.services.team_inbox_contact_links import (
     CONVERSATION_ONLY_LINK_KEY,
     CONVERSATION_ONLY_LINK_STATUSES,
+    ClaimedAccountReview,
     ContactLinkError,
     ConversationOnlyLinkProvenance,
     LinkConversationOnlyCommand,
@@ -362,6 +364,7 @@ def test_conversation_only_statuses_are_the_link_provenances():
     assert CONVERSATION_ONLY_LINK_STATUSES == {
         "customer_confirmed_in_chat",
         "reseller_represented_customer",
+        "staff_reviewed_claim",
     }
     assert team_inbox_contact_links.ConversationOnlyLinkProvenance(
         "customer_confirmed_in_chat"
@@ -519,4 +522,63 @@ def test_staff_contact_link_supersedes_the_chat_only_decision(db_session):
         .filter(InboxContactLink.subscriber_id == subscriber_id)
         .count()
         == 1
+    )
+
+
+def test_staff_review_rejects_stale_claim_and_never_links_other_conversations(
+    db_session,
+):
+    subscriber = _subscriber(db_session, account_number="STAFF-REVIEW")
+    conversation = _conversation(db_session)
+    sibling = _conversation(db_session)
+    sibling.contact_address = conversation.contact_address
+    claim_id = uuid4()
+    conversation.metadata_ = {
+        **conversation.metadata_,
+        "ai_intake": {
+            "claimed_account": {
+                "claim_id": str(claim_id),
+                "subscriber_id": str(subscriber.id),
+            }
+        },
+    }
+    conversation_id, subscriber_id, sibling_id = (
+        conversation.id,
+        subscriber.id,
+        sibling.id,
+    )
+    actor_person_id = uuid4()
+    db_session.commit()
+
+    stale = team_inbox_commands.ReviewClaimedAccountCommand(
+        context=_CONTEXT,
+        conversation_id=conversation_id,
+        subscriber_id=subscriber_id,
+        review=ClaimedAccountReview(claim_id=uuid4(), actor_person_id=actor_person_id),
+    )
+    with pytest.raises(ContactLinkError, match="claimed account changed"):
+        team_inbox_commands.review_claimed_account(db_session, command=stale)
+
+    current = team_inbox_commands.ReviewClaimedAccountCommand(
+        context=_CONTEXT,
+        conversation_id=conversation_id,
+        subscriber_id=subscriber_id,
+        review=ClaimedAccountReview(claim_id=claim_id, actor_person_id=actor_person_id),
+    )
+    result = team_inbox_commands.review_claimed_account(db_session, command=current)
+    replay = team_inbox_commands.review_claimed_account(db_session, command=current)
+
+    assert not result.already_linked
+    assert replay.already_linked
+    assert replay.provenance is ConversationOnlyLinkProvenance.staff_reviewed_claim
+    assert (
+        db_session.get(InboxConversation, conversation_id).subscriber_id
+        == subscriber_id
+    )
+    assert db_session.get(InboxConversation, sibling_id).subscriber_id is None
+    assert (
+        db_session.query(InboxContactLink)
+        .filter_by(subscriber_id=subscriber_id)
+        .count()
+        == 0
     )

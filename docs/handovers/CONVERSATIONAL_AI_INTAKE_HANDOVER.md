@@ -230,7 +230,7 @@ What staff will see:
 - The assistant reads account details only after that link is saved. If the
   link is refused, the conversation is handed to staff without account details.
 - Unlinked conversations with a claimed account show "Claimed account (not
-  verified)" with a **Link this customer** action for staff who may link
+  verified)" with a **Link this conversation only** action for staff who may link
   customers, which uses the normal reviewed contact link.
 - Identified accounts that are blocked or suspended go to the team on the
   `billing_issue` AI route, however sure the classifier is. With no such route

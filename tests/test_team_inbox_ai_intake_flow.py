@@ -236,6 +236,7 @@ def _identity_turn(state, *, body, facts=None, policy=None, linker=None):
         tool_mode="live",
         now=datetime.now(UTC),
         account_linker=linker if linker is not None else _Linker(),
+        confirmation_reply_eligible=True,
     )
 
 
@@ -419,6 +420,7 @@ def test_live_turn_without_a_linker_never_identifies_the_account(monkeypatch):
         latest_facts={},
         tool_mode="live",
         now=datetime.now(UTC),
+        confirmation_reply_eligible=True,
     )
 
     assert handoff is not None
