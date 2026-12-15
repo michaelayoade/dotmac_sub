@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
@@ -14,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.ncc_reporting import NccFilingProfileVersion, NccFilingTicketReview
-from app.services import ncc_complaints_report, ncc_workbook
+from app.services import ncc_complaints_report, ncc_sla_policy, ncc_workbook
 from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
@@ -29,8 +30,10 @@ from app.services.ncc_filing_profile import (
     VerifiedFacts,
     import_profile,
     project_filing,
+    resolve_issue,
     valid_device_identifier,
 )
+from app.services.ncc_sla_contracts import resolved_within_sla
 from app.services.operator_tenant import operator_tenant_id
 from app.services.owner_commands import (
     CommandContext,
@@ -498,7 +501,11 @@ def _preview(db: Session, *, version: Version, week: date) -> Preview:
         version=version,
         week=week,
         filing=project_filing(
-            inputs, profile=version.profile, mapping=version.mapping, reviews=reviews
+            inputs,
+            profile=version.profile,
+            mapping=version.mapping,
+            reviews=reviews,
+            sla_configuration=ncc_sla_policy.get_configuration(db),
         ),
         reviews=reviews,
     )
@@ -606,10 +613,107 @@ def filing_for_report(
         profile=version.profile,
         mapping=version.mapping,
         reviews=_reviews(db, inputs=inputs),
+        sla_configuration=ncc_sla_policy.get_configuration(db),
     )
     return ReportFiling(
         filing.to_csv(), len(filing.rows), filing.blocked, row.id, filing
     )
+
+
+def project_pack_snapshot(
+    db: Session, *, snapshot: ncc_complaints_report.NccComplaintsReportSnapshot
+) -> ncc_complaints_report.NccComplaintsReportSnapshot:
+    """Apply each complaint week's published NCC mapping to pack report rows."""
+    versions = tuple(
+        _view(row)
+        for row in db.scalars(
+            select(NccFilingProfileVersion)
+            .where(
+                NccFilingProfileVersion.tenant_id == operator_tenant_id(),
+                NccFilingProfileVersion.effective_week.is_not(None),
+                NccFilingProfileVersion.effective_week <= _week_of(snapshot.query.end),
+            )
+            .order_by(NccFilingProfileVersion.effective_week.desc())
+        )
+    )
+    if not versions:
+        return snapshot
+    inputs = _filing_inputs(snapshot)
+    reviews = _reviews(db, inputs=inputs)
+    config = ncc_sla_policy.get_configuration(db)
+    mapped_records: list[ncc_complaints_report.NccComplaintRecord] = []
+    by_category: Counter[str] = Counter()
+    unclassified = 0
+    for record in snapshot.records:
+        source = record.filing_input
+        if source is None or record.opened_at is None:
+            raise _error(
+                "A complaint is missing its native ticket identity or opening date."
+            )
+        week = _week_of(record.opened_at)
+        version = next(
+            (
+                item
+                for item in versions
+                if item.effective_week is not None and item.effective_week <= week
+            ),
+            None,
+        )
+        if version is None:
+            mapped_records.append(record)
+            category = record.as_mapping()["Category"]
+        else:
+            issue = resolve_issue(
+                profile=version.profile,
+                mapping=version.mapping,
+                facts=source.facts,
+                verified=reviews.get(source.ticket_id),
+            )
+            values = record.as_mapping()
+            values["Category"] = issue.category if issue else ""
+            values["category code (auto)"] = issue.category_code if issue else ""
+            values["sub category code"] = issue.label if issue else ""
+            values["Description (auto)"] = issue.description if issue else ""
+            values["Resolved within SLA"] = resolved_within_sla(
+                config=config,
+                category_code=issue.category_code if issue else "",
+                issue_code=issue.code if issue else "",
+                status=values["Status"],
+                created_at=source.facts.created_at,
+                resolved_at=source.facts.resolved_at,
+                ticket_due_at=source.facts.ticket_due_at,
+            )
+            values["VALIDATION STATUS"] = ncc_workbook.validation_status(values)
+            mapped_records.append(
+                ncc_complaints_report.NccComplaintRecord.from_mapping(
+                    values,
+                    ticket_id=source.ticket_id,
+                    filing_facts=source.facts,
+                    opened_at=record.opened_at,
+                )
+            )
+            category = values["Category"]
+        if category:
+            by_category[category] += 1
+        else:
+            unclassified += 1
+    return ncc_complaints_report.NccComplaintsReportSnapshot(
+        query=snapshot.query,
+        records=tuple(mapped_records),
+        by_category=tuple(sorted(by_category.items())),
+        by_status=snapshot.by_status,
+        unclassified_count=unclassified,
+    )
+
+
+def report_for_pack(
+    db: Session, *, start: datetime, end: datetime
+) -> ncc_complaints_report.NccComplaintsReportSnapshot:
+    """Read native complaints and apply published per-week filing mappings."""
+    snapshot = ncc_complaints_report.query_report(
+        db=db, query=ncc_complaints_report.NccComplaintsReportQuery(start, end)
+    )
+    return project_pack_snapshot(db=db, snapshot=snapshot)
 
 
 def overview_for_report(

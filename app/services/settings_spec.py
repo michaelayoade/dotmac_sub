@@ -30,6 +30,7 @@ from app.services.brand_theme import (
 from app.services.channel_health_contracts import (
     DEFAULT_CHANNEL_HEALTH_CONTRACTS,
 )
+from app.services.ncc_sla_contracts import ncc_sla_setting_error
 from app.services.operator_tenant import operator_tenant_id
 from app.services.response import ListResponseMixin
 from app.services.router_health.policy import router_health_policy_error
@@ -6325,6 +6326,15 @@ SETTINGS_SPECS: list[SettingSpec] = [
         default=True,
         label="Configured RADIUS sync jobs",
     ),
+    SettingSpec(
+        domain=SettingDomain("reporting"),
+        key="ncc_resolution_sla_rules",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default={"version": 1, "categories": {}, "subcategories": {}},
+        label="NCC resolution SLA rules",
+        owner_command_only=True,
+    ),
     # Weekly NCC complaints CSV delivery — default OFF until an operator
     # migrates and verifies the CRM recipient configuration. Tuesday is the
     # authoritative default; the owner evaluates local time and timezone.
@@ -7004,6 +7014,7 @@ del _spec
 TYPED_JSON_SETTING_VALIDATORS: dict[
     tuple[SettingDomain, str], Callable[[object], str | None]
 ] = {
+    (SettingDomain("reporting"), "ncc_resolution_sla_rules"): ncc_sla_setting_error,
     (
         SettingDomain.radius,
         "walled_garden_allowed_resources",

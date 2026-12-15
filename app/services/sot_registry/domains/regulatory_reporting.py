@@ -28,6 +28,7 @@ DOMAIN = DomainSOT(
             owns=("NCC filing profile lifecycle", "NCC filing projection"),
             depends_on=(
                 "compliance.ncc_complaints_reporting",
+                "control.settings_spec",
                 "events.dispatcher",
                 "observability.audit_log",
                 "tenancy.operator_tenant",
@@ -42,6 +43,7 @@ DOMAIN = DomainSOT(
                             "filing mapping commands",
                             "operator tenant scope",
                             "bounded complaints snapshot",
+                            "NCC report SLA setting",
                         ),
                         canonical_writer="compliance.ncc_filing_profiles",
                     ),
@@ -52,6 +54,7 @@ DOMAIN = DomainSOT(
                             "published and draft filing profiles",
                             "operator tenant scope",
                             "bounded complaints snapshot",
+                            "NCC report SLA setting",
                         ),
                     ),
                 ),
@@ -79,6 +82,12 @@ DOMAIN = DomainSOT(
                         owner="tenancy.operator_tenant",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source="Sub operator tenant identity and root transaction scope",
+                    ),
+                    AuthorityInput(
+                        name="NCC report SLA setting",
+                        owner="control.settings_spec",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="registered category and subcategory resolution rules",
                     ),
                     AuthorityInput(
                         name="published and draft filing profiles",
@@ -139,6 +148,7 @@ DOMAIN = DomainSOT(
                 "customer.accounts",
                 "support.ticket_lifecycle",
                 "support.ticket_configuration",
+                "control.settings_spec",
                 "communications.team_inbox_threads",
             ),
             notes=(
@@ -162,6 +172,7 @@ DOMAIN = DomainSOT(
                             "native subscriber facts",
                             "original inbox intake",
                             "NCC filing vocabulary",
+                            "NCC report SLA setting",
                         ),
                     ),
                 ),
@@ -208,6 +219,12 @@ DOMAIN = DomainSOT(
                             "versioned NCC CSV columns, categories, geography, "
                             "and validation rules"
                         ),
+                    ),
+                    AuthorityInput(
+                        name="NCC report SLA setting",
+                        owner="control.settings_spec",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="registered category and subcategory resolution rules",
                     ),
                 ),
                 transaction=TransactionContract(
@@ -260,6 +277,7 @@ DOMAIN = DomainSOT(
         ),
     ),
     entrypoints=("app.web.admin.reports", "app.services.ncc_regulatory_pack"),
+    setting_domains=("reporting",),
     rule=(
         "NCC filings project only authoritative native facts and expose every "
         "missing required value; report adapters never infer or write business state."

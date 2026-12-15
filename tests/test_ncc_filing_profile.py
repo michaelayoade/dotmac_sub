@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from unittest.mock import Mock
 from uuid import uuid4
@@ -30,6 +30,7 @@ from app.services.ncc_filing_profile import (
     import_profile,
     project_filing,
 )
+from app.services.ncc_sla_contracts import NccSlaConfiguration, NccSlaMode, NccSlaRule
 from app.services.ncc_workbook import COLUMNS
 from app.services.owner_commands import CommandContext
 
@@ -160,6 +161,65 @@ def _project(
         if include_review
         else {},
     )
+
+
+def test_regulatory_pack_uses_published_issue_for_sla(monkeypatch):
+    created = datetime(2026, 11, 30, 10, tzinfo=UTC)
+    ticket_id = uuid4()
+    raw = {
+        "Ticket ID": "DOTMAC-20261130-1",
+        "Category": "Billing",
+        "category code (auto)": "A",
+        "sub category code": "A1 - Billing",
+        "Status": "Resolved",
+        "Resolved within SLA": "No",
+    }
+    facts = ReportFacts(
+        ticket_type="No connection",
+        recorded_code="A1",
+        intake_channel="email",
+        resolution_note="Restored",
+        created_at=created,
+        resolved_at=created + timedelta(hours=30),
+        ticket_due_at=created + timedelta(hours=12),
+    )
+    record = complaints.NccComplaintRecord.from_mapping(
+        raw, ticket_id=ticket_id, filing_facts=facts, opened_at=created
+    )
+    snapshot = complaints.NccComplaintsReportSnapshot(
+        query=complaints.NccComplaintsReportQuery(
+            start=created, end=created + timedelta(days=6)
+        ),
+        records=(record,),
+        by_category=(("Billing", 1),),
+        by_status=(("Resolved", 1),),
+        unclassified_count=0,
+    )
+    version = ncc_filing.Version(
+        id=uuid4(),
+        revision=1,
+        effective_week=date(2026, 11, 30),
+        profile=_profile(),
+        mapping=Mapping(issues={"No connection": "D2"}),
+        published_by="compliance",
+        preview_week=date(2026, 11, 30),
+    )
+    session = Mock(spec=Session)
+    session.scalars.return_value = [object()]
+    monkeypatch.setattr(ncc_filing, "_view", lambda row: version)
+    monkeypatch.setattr(ncc_filing, "_reviews", lambda db, *, inputs: {})
+    monkeypatch.setattr(
+        ncc_filing.ncc_sla_policy,
+        "get_configuration",
+        lambda db: NccSlaConfiguration({"D": NccSlaRule(NccSlaMode.custom, 48)}, {}),
+    )
+
+    projected = ncc_filing.project_pack_snapshot(db=session, snapshot=snapshot)
+    mapped = projected.record_mappings()[0]
+    assert mapped["Category"] == "Data QoS"
+    assert mapped["sub category code"] == "D2 - No Internet"
+    assert mapped["Resolved within SLA"] == "Yes"
+    assert projected.by_category == (("Data QoS", 1),)
 
 
 def test_mapped_filing_uses_the_imported_label_review_and_timestamp():
