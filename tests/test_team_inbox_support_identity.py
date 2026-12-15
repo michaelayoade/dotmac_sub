@@ -15,7 +15,8 @@ class _Db:
         self.conversation = conversation
         self.subscriber = subscriber
 
-    def get(self, model, identifier):
+    def get(self, model, identifier, *, populate_existing: bool = False):
+        assert populate_existing
         if identifier == self.conversation.id:
             return self.conversation
         if identifier == self.subscriber.id:
@@ -32,6 +33,7 @@ def test_identity_requires_trusted_permission_and_exact_linked_identifier():
         account_number="PORTAL-1",
         phone="2348012345678",
         email="customer@example.test",
+        is_active=True,
         status=SimpleNamespace(value="active"),
     )
     db = _Db(conversation, subscriber)
@@ -63,6 +65,7 @@ def test_identity_confirms_only_the_linked_subscriber_identifiers():
         account_number="PORTAL-1",
         phone="2348012345678",
         email="customer@example.test",
+        is_active=True,
         status=SimpleNamespace(value="active"),
     )
     db = _Db(conversation, subscriber)

@@ -39,6 +39,7 @@ class _CanaryConversationStub:
     subject: str
     status: str
     metadata_: dict[str, JsonScalar]
+    subscriber_id: UUID | None = None
 
 
 class CanaryEngineMode(StrEnum):

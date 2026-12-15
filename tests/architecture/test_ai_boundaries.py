@@ -188,3 +188,57 @@ def test_ai_services_do_not_import_support_identity_or_network_models():
         if names & forbidden:
             offenders.append(str(path.relative_to(PROJECT_ROOT)))
     assert offenders == []
+
+
+def test_ai_never_creates_a_permanent_contact_route():
+    """AI may only request a conversation-only link, through the AI owner.
+
+    A sender confirming an account name in chat is not proof that their
+    endpoint belongs to the account, so no AI module may create an
+    ``InboxContactLink`` or call the reviewed permanent-link commands, and the
+    conversation-only link is requested from exactly one place: the AI intake
+    owner, after the engine records the sender's confirmation.
+    """
+    permanent = {
+        "InboxContactLink",
+        "link_conversation_contact",
+        "link_conversation_contact_by_id_committed",
+    }
+    offenders: list[str] = []
+    callers: list[str] = []
+    for path in _ai_modules():
+        tree = python_ast(path)
+        names = {
+            node.id if isinstance(node, ast.Name) else node.attr
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Name, ast.Attribute))
+        }
+        if names & permanent:
+            offenders.append(str(path.relative_to(PROJECT_ROOT)))
+        if "link_conversation_only" in names:
+            callers.append(path.relative_to(PROJECT_ROOT).as_posix())
+    assert offenders == []
+    assert callers == ["app/services/ai_conversation_intake.py"]
+
+
+def test_account_name_never_reaches_a_model_prompt():
+    """The confirmed or claimed account name stays out of every model input.
+
+    The composition prompt and its request builder must not read the name,
+    and the owner must replace the account-confirmation message with a
+    neutral placeholder whenever conversation history is given to a model.
+    """
+    composition = source_text(SERVICES / "ai_intake.py")
+    prompt_source = composition.split("def _composition_prompt(", 1)[1].split(
+        "\ndef ", 1
+    )[0]
+    owner = source_text(SERVICES / "ai_conversation_intake.py")
+    request_source = owner.split("def _composition_request(", 1)[1].split("\ndef ", 1)[
+        0
+    ]
+
+    for forbidden in ("account_name", "claimed_account", "display_name"):
+        assert forbidden not in prompt_source
+        assert forbidden not in request_source
+    assert "ACCOUNT_NAME_CONTEXT_PLACEHOLDER" in owner
+    assert 'decision.metadata.get("verbatim_reply_purpose")' in owner

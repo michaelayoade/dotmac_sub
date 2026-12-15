@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.models.audit import AuditActorType
 from app.models.organization import Organization
 from app.models.party import (
     Party,
@@ -2007,6 +2008,295 @@ def associate_represented_customer(
     )
 
 
+class ConversationOnlyLinkProvenance(StrEnum):
+    """Why a conversation was linked without remembering the sender endpoint."""
+
+    customer_confirmed_in_chat = "customer_confirmed_in_chat"
+    staff_reviewed_claim = "staff_reviewed_claim"
+    reseller_represented_customer = "reseller_represented_customer"
+
+
+CONVERSATION_ONLY_LINK_STATUSES = frozenset(
+    provenance.value for provenance in ConversationOnlyLinkProvenance
+)
+# The link decision lives under its own key.  ``contact_resolution`` is the
+# latest sender observation and every channel receiver replaces it on the next
+# inbound message, so a decision stored there would silently disappear while
+# ``conversation.subscriber_id`` stays set.
+CONVERSATION_ONLY_LINK_KEY = "conversation_only_link"
+
+
+def conversation_only_link_provenance(
+    conversation: InboxConversation,
+) -> ConversationOnlyLinkProvenance | None:
+    """The chat-only link decision for the conversation's current Customer.
+
+    ``None`` when the conversation is unlinked, was linked some other way, or
+    has since been relinked to a different Customer.
+    """
+
+    if conversation.subscriber_id is None:
+        return None
+    raw = (conversation.metadata_ or {}).get(CONVERSATION_ONLY_LINK_KEY)
+    if not isinstance(raw, dict):
+        return None
+    if str(raw.get("subscriber_id") or "") != str(conversation.subscriber_id):
+        return None
+    try:
+        return ConversationOnlyLinkProvenance(str(raw.get("provenance") or ""))
+    except ValueError:
+        return None
+
+
+def resolve_conversation_only_link(
+    db: Session, conversation_id: UUID
+) -> ConversationOnlyLinkProvenance | None:
+    """Read-only lookup of :func:`conversation_only_link_provenance` by id."""
+
+    conversation = db.get(InboxConversation, conversation_id)
+    if conversation is None:
+        return None
+    return conversation_only_link_provenance(conversation)
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewableAccountClaim:
+    claim_id: UUID
+    subscriber_id: UUID
+    account_number: str | None
+
+    @classmethod
+    def from_conversation(
+        cls, conversation: InboxConversation
+    ) -> ReviewableAccountClaim | None:
+        intake = (conversation.metadata_ or {}).get("ai_intake")
+        claim = intake.get("claimed_account") if isinstance(intake, dict) else None
+        if not isinstance(claim, dict):
+            return None
+        try:
+            subscriber_id = UUID(str(claim.get("subscriber_id")))
+            raw_claim_id = claim.get("claim_id")
+            # Claims recorded before the review action had no explicit version.
+            # Give that legacy snapshot a stable ID distinct from new claims.
+            claim_id = (
+                UUID(str(raw_claim_id))
+                if raw_claim_id
+                else uuid5(conversation.id, f"legacy-account-claim:{subscriber_id}")
+            )
+        except ValueError:
+            return None
+        account_number = claim.get("account_number")
+        return cls(
+            claim_id,
+            subscriber_id,
+            account_number if isinstance(account_number, str) else None,
+        )
+
+
+def resolve_reviewable_account_claim(
+    db: Session, *, conversation_id: UUID
+) -> ReviewableAccountClaim | None:
+    conversation = db.get(InboxConversation, conversation_id)
+    if conversation is None or conversation.subscriber_id is not None:
+        return None
+    return ReviewableAccountClaim.from_conversation(conversation)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedAccountReview:
+    claim_id: UUID
+    actor_person_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class LinkConversationOnlyCommand:
+    """Link one conversation using the evidence required by its provenance."""
+
+    context: CommandContext
+    conversation_id: UUID
+    subscriber_id: UUID
+    provenance: ConversationOnlyLinkProvenance
+    ai_session_id: UUID | None
+    reseller_id: UUID | None = None
+    staff_review: ClaimedAccountReview | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationOnlyLink:
+    conversation_id: UUID
+    subscriber_id: UUID
+    provenance: ConversationOnlyLinkProvenance
+    already_linked: bool
+
+
+def link_conversation_only(
+    db: Session, command: LinkConversationOnlyCommand
+) -> ConversationOnlyLink:
+    """Link only this conversation; never create a reusable contact route.
+
+    The sender proved knowledge of the account (confirmed its name) or is the
+    reseller that owns it, which is enough to help in *this* conversation but
+    not enough to bind the sender endpoint to the Customer for every future
+    conversation.  So, unlike ``link_conversation_contact``, this creates no
+    ``InboxContactLink`` and performs no historical repair.  It is flush-only
+    and runs inside the calling owner command.
+    """
+
+    if not owner_command_active(db):
+        raise ContactLinkError(
+            "Contact links require an active owner command.",
+            suffix="owner_command_required",
+        )
+    conversation = db.scalars(
+        select(InboxConversation)
+        .where(
+            InboxConversation.id == command.conversation_id,
+            InboxConversation.is_active.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if conversation is None:
+        raise ConversationContactLinkError("Conversation not found.")
+    subscriber = db.get(Subscriber, command.subscriber_id, populate_existing=True)
+    if subscriber is None or not subscriber.is_active:
+        raise ContactLinkError("Choose an active Customer.")
+    if (
+        conversation.subscriber_id is not None
+        and conversation.subscriber_id != subscriber.id
+    ):
+        raise ContactLinkError(
+            "This conversation is already linked to another Customer. Use the "
+            "reviewed identity correction workflow.",
+            suffix="stale_contact_link",
+        )
+    metadata = dict(conversation.metadata_ or {})
+    is_staff_review = (
+        command.provenance is ConversationOnlyLinkProvenance.staff_reviewed_claim
+    )
+    review = command.staff_review
+    if is_staff_review != (review is not None) or (
+        not is_staff_review and command.ai_session_id is None
+    ):
+        raise ContactLinkError("Conversation-only link evidence is required.")
+    if review is not None:
+        ai_intake = dict(metadata.get("ai_intake") or {})
+        claim = ReviewableAccountClaim.from_conversation(conversation)
+        previous_link = dict(metadata.get(CONVERSATION_ONLY_LINK_KEY) or {})
+        expected_claim_id = str(review.claim_id) if review else None
+        replayed = (
+            conversation.subscriber_id == subscriber.id
+            and conversation_only_link_provenance(conversation) is command.provenance
+            and previous_link.get("claim_id") == expected_claim_id
+        )
+        if not replayed and (
+            conversation.subscriber_id is not None
+            or claim is None
+            or claim.claim_id != review.claim_id
+            or claim.subscriber_id != subscriber.id
+        ):
+            raise ContactLinkError(
+                "The claimed account changed. Reload the conversation and review it again.",
+                suffix="stale_contact_link",
+            )
+        ai_intake["claimed_account"] = None
+        metadata["ai_intake"] = ai_intake
+
+    if conversation.subscriber_id == subscriber.id:
+        return ConversationOnlyLink(
+            conversation_id=conversation.id,
+            subscriber_id=subscriber.id,
+            provenance=conversation_only_link_provenance(conversation)
+            or command.provenance,
+            already_linked=True,
+        )
+
+    decision_source = (
+        "staff_reviewed_account_claim"
+        if is_staff_review
+        else "ai_intake_identity_confirmation"
+    )
+    ai_session_id = str(command.ai_session_id) if command.ai_session_id else None
+    contact_resolution = dict(metadata.get("contact_resolution") or {})
+    if (
+        command.provenance
+        is ConversationOnlyLinkProvenance.reseller_represented_customer
+    ):
+        recorded_reseller_id = str(contact_resolution.get("reseller_id") or "")
+        if (
+            command.reseller_id is None
+            or recorded_reseller_id != str(command.reseller_id)
+            or subscriber.reseller_id != command.reseller_id
+        ):
+            raise ContactLinkError(
+                "The Customer does not belong to the reseller on this conversation.",
+                suffix="stale_contact_route",
+            )
+
+    conversation.subscriber_id = subscriber.id
+    contact_resolution.update(
+        {
+            "status": command.provenance.value,
+            "subscriber_id": str(subscriber.id),
+            "reseller_id": (
+                str(subscriber.reseller_id) if subscriber.reseller_id else None
+            ),
+            "decision_source": decision_source,
+            "ai_session_id": ai_session_id,
+        }
+    )
+    metadata["contact_resolution"] = contact_resolution
+    metadata[CONVERSATION_ONLY_LINK_KEY] = {
+        "provenance": command.provenance.value,
+        "subscriber_id": str(subscriber.id),
+        "reseller_id": (
+            str(command.reseller_id) if command.reseller_id is not None else None
+        ),
+        "ai_session_id": ai_session_id,
+        "claim_id": str(review.claim_id) if review else None,
+        "decided_at": datetime.now(UTC).isoformat(),
+    }
+    conversation.metadata_ = metadata
+    db.flush()
+    stage_audit_event(
+        db,
+        action="inbox_contact_identity_decided",
+        entity_type="inbox_conversation",
+        entity_id=str(conversation.id),
+        actor=AuditActor(
+            actor_type=AuditActorType.user if review else AuditActorType.service,
+            actor_id=str(review.actor_person_id)
+            if review
+            else "communications.team_inbox_contact_resolution",
+        ),
+        metadata={
+            "decision_source": decision_source,
+            "provenance": command.provenance.value,
+            "selected_customer_id": str(subscriber.id),
+            "ai_session_id": ai_session_id,
+            "claim_id": str(review.claim_id) if review else None,
+            "contact_route_created": False,
+        },
+    )
+    emit_event(
+        db,
+        EventType.custom,
+        {
+            "name": "team_inbox.conversation_only_link_created.v1",
+            "conversation_id": str(conversation.id),
+            "subscriber_id": str(subscriber.id),
+            "provenance": command.provenance.value,
+        },
+        actor=command.context.actor,
+    )
+    return ConversationOnlyLink(
+        conversation_id=conversation.id,
+        subscriber_id=subscriber.id,
+        provenance=command.provenance,
+        already_linked=False,
+    )
+
+
 def bind_contact_link_party_contact_point(
     db: Session,
     *,
@@ -2551,6 +2841,8 @@ def link_conversation_contact(
         }
     )
     metadata["contact_resolution"] = contact_resolution
+    # A reviewed staff link supersedes any chat-only decision on this thread.
+    metadata.pop(CONVERSATION_ONLY_LINK_KEY, None)
     existing_manual_link = metadata.get("manual_contact_link")
     if not (
         same_target

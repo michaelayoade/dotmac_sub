@@ -399,3 +399,27 @@ def test_webhook_adapters_do_not_copy_raw_provider_payloads() -> None:
         assert "record_provider_observation" not in source
     receiver = (ROOT / "app/services/team_inbox_channel_receive.py").read_text()
     assert "receive_whatsapp_webhook_batch_committed" in receiver
+
+
+def test_claimed_account_drawer_uses_conversation_only_owner() -> None:
+    drawer = (ROOT / "templates/admin/inbox/_contact_drawer.html").read_text(
+        encoding="utf-8"
+    )
+    adapter = (ROOT / "app/web/admin/inbox.py").read_text(encoding="utf-8")
+    owner = (ROOT / "app/services/team_inbox_commands.py").read_text(encoding="utf-8")
+    claim_form = drawer.split("{% if reviewable_account_claim", 1)[1].split(
+        "</form>", 1
+    )[0]
+    claim_route = adapter.split("def team_inbox_claimed_account_link(", 1)[1].split(
+        "@router.post(", 1
+    )[0]
+    claim_command = owner.split("def review_claimed_account(", 1)[1].split(
+        "def link_represented_customer(", 1
+    )[0]
+
+    assert '/claimed-account-link"' in claim_form
+    assert 'name="claim_id"' in claim_form
+    assert '/contact-link"' not in claim_form
+    assert "team_inbox_commands.review_claimed_account(" in claim_route
+    assert "team_inbox_contact_links.link_conversation_only(" in claim_command
+    assert "team_inbox_contact_links.link_conversation_contact(" not in claim_command

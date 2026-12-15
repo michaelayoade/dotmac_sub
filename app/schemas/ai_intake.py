@@ -45,6 +45,19 @@ def normalize_clarification_questions(value: object) -> tuple[str, str]:
     return (questions[0], questions[1])
 
 
+#: Admin-authored approved ISP information and prospect guide are each bounded
+#: on their own; the composition context carries both together, so its bound
+#: is their sum plus the joining heading, and neither can crowd out the other.
+APPROVED_ISP_INFORMATION_MAX_CHARS = 4000
+PROSPECT_GUIDE_MAX_CHARS = 4000
+PROSPECT_GUIDE_HEADING = "\n\nProspect guide:\n"
+COMPOSITION_APPROVED_INFORMATION_MAX_CHARS = (
+    APPROVED_ISP_INFORMATION_MAX_CHARS
+    + len(PROSPECT_GUIDE_HEADING)
+    + PROSPECT_GUIDE_MAX_CHARS
+)
+
+
 class AiIntakeIntent(StrEnum):
     technical_support = "technical_support"
     billing_issue = "billing_issue"
@@ -471,6 +484,32 @@ class AiIntakeMonitoringContext(BaseModel):
     onts: tuple[AiIntakeOntContext, ...] = ()
 
 
+class AiIntakePortalGuideLink(BaseModel):
+    """One approved portal page the reply may point to, with its steps."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    title: str = Field(min_length=1, max_length=120)
+    link: str = Field(min_length=1, max_length=300)
+    steps: tuple[Annotated[str, Field(max_length=240)], ...] = Field(
+        default=(), max_length=6
+    )
+
+
+class AiIntakeConnectionDiagnosisContext(BaseModel):
+    """Customer-safe connection diagnosis from the portal health projection.
+
+    This is the only source of a cause or an outage the reply may state.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    headline: str | None = Field(default=None, max_length=160)
+    message: str | None = Field(default=None, max_length=400)
+    advice: str | None = Field(default=None, max_length=400)
+    area_outage: bool = False
+
+
 class AiIntakePlaybookStepContext(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -496,7 +535,13 @@ class AiCustomerResponseCompositionRequest(BaseModel):
     monitoring: AiIntakeMonitoringContext | None = None
     playbook_step: AiIntakePlaybookStepContext
     business_tone: str = Field(min_length=1, max_length=1000)
-    approved_isp_information: str | None = Field(default=None, max_length=4000)
+    approved_isp_information: str | None = Field(
+        default=None, max_length=COMPOSITION_APPROVED_INFORMATION_MAX_CHARS
+    )
+    portal_guide: tuple[AiIntakePortalGuideLink, ...] = Field(default=(), max_length=3)
+    connection_diagnosis: tuple[AiIntakeConnectionDiagnosisContext, ...] = Field(
+        default=(), max_length=4
+    )
     affect: AiIntakeAffectAssessment = Field(default_factory=AiIntakeAffectAssessment)
     acknowledgement_required: bool = False
     issue_acknowledgement_required: bool = False

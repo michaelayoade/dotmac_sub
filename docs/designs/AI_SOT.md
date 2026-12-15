@@ -126,6 +126,120 @@ from attributes into the corresponding API schemas. It preserves the selected
 policy values and never drops those fields to work around validation failures.
 Both list and upsert responses use this same boundary.
 
+### Canonical policy and its runtime projection
+
+When a scope is managed from the Team Inbox policy editor, the versioned
+`AiIntakePolicy` / `AiIntakePolicyVersion` pair is authoritative and the
+scope's `AiIntakeConfig` row is its projection, marked
+`compatibility_source = CANONICAL_POLICY_COMPATIBILITY_SOURCE`.
+
+- **One writer.** Only policy activation and disable write a projected row.
+  `ai_intake.upsert_config` (the `/intake-configs` API) refuses it with
+  `ai.intake.config_owned_by_policy`; it still writes scopes no policy
+  manages. Inbound resolution reads the projection and never writes back to
+  the policy.
+- **Fallback team is versioned.** A draft records its fallback team under
+  `VERSION_FALLBACK_TEAM_KEY` in the version metadata. Saving a draft changes
+  live routing only for a policy that has never been activated; activation
+  validates the version's team and applies it to the policy and projection.
+  Versions drafted before this rule carry no key and inherit the policy's
+  team. The editor and preview show the edited version's team.
+- **Removals are explicit.** The form submits the complete set of channel
+  overrides, which replaces the stored set. An empty identifier selection is
+  refused rather than read as "keep the previous identifiers". Troubleshooting
+  rules removed in the editor are submitted as an empty list and stored as
+  such.
+- **The owner enforces the bounds.** `ai.conversation_intake_sessions`
+  refuses a draft whose escalation rules fall outside
+  `ESCALATION_RULE_BOUNDS` (the same ranges the form offers) or whose channel
+  overrides name an unsupported channel or a setting outside
+  `CHANNEL_OVERRIDE_KEYS`. Activation repeats both checks for drafts saved
+  earlier and requires every troubleshooting rule's destination team to be
+  active.
+- **Stale edits are refused.** Each draft save increments
+  `metadata.draft_revision`. The editor submits the draft id and revision it
+  loaded; a save against a draft that has since been saved again, or
+  replaced, is refused instead of overwriting the newer save.
+- **Saved settings take effect.** A disabled intent definition neither
+  dictates questions nor narrows tools. A troubleshooting rule's own handoff
+  wording takes precedence over the global handoff message, and its
+  destination team becomes the routing department team. Handoff and
+  direct-question templates are sent up to the 1200 characters the form
+  accepts. When a short customer message asks whether it is talking to an AI
+  or a person, the engine sends the configured `direct_ai_question` or
+  `direct_human_question` template, which is not treated as a request
+  for staff; an explicit request to talk to someone still hands off.
+- **Approved information and the prospect guide are bounded separately**
+  (4000 characters each), so a long approved text cannot push the prospect
+  guide out of the composition context.
+- **Preview classifies like live traffic.** `ai_intake.classify_preview_message`
+  runs the live classifier prompt, parser and confidence threshold under the
+  draft's own instructions, clarification questions and mappings, writing
+  nothing. If the classifier is unavailable the preview falls back to keyword
+  rules and reports `classification_source = "offline_rules"`.
+- **Session turn budget.** A new session's `max_turns` is the activated
+  version's `max_clarification_turns + 1`, the meaning the legacy projection
+  already gave it; it bounds classifier retries. The conversation turn limit
+  remains `conversation_policy.max_turns`.
+- **Troubleshooting rules have one shape.** The editor submits the rules as
+  one JSON list. `ai.conversation_intake_sessions` normalizes every save to
+  the shape the engine evaluates and refuses any rule the engine can't run:
+  older fact, intent and category conditions and action objects are converted;
+  unknown conditions, actions, tools or fact keys are refused. The editor
+  offers only the conditions and actions the engine supports. It loads the
+  saved rules, or `DEFAULT_TROUBLESHOOTING_RULES` when none are saved, so a
+  form save no longer drops them.
+- **Intent definitions reach the runtime.** An enabled intent's description
+  and examples are sent to the classifier as redacted operator guidance
+  (description up to 300 characters; up to five examples of 160 characters;
+  activation refuses more). An intent with `handoff.enabled` hands off once
+  classified. Priority and category were never read and are no longer saved;
+  the data-cleanup `eligible_channels` list was removed for the same reason.
+- **Profile-completion team is projected.** The data-cleanup support team is
+  written to the projection's `data_cleaning_support_team_id`, and activation
+  requires it to be active. The workflow itself stays off.
+- **Engine-only settings are labelled.** When the conversational engine is
+  off, the editor names, on each tab, the settings that have no effect.
+- **Former code defaults are versioned settings.** These live in
+  `conversation_policy` (or `conversation_templates`) and are edited in the
+  policy editor. `ai.conversation_intake_sessions` normalizes and bounds every
+  value a save supplies (`normalize_behaviour_settings`), and activation checks
+  them again for drafts saved earlier. The code values are only the defaults.
+  - *Question wording* (`fact_questions`). Each fact's question and purpose;
+    wording equal to the default is not stored.
+  - *Question plans* (`inquiry_plans`). This switch is opt-in:
+    - Off: the key is absent and the built-in plans apply.
+    - On: an empty list is refused.
+  - *Playbooks* (`playbooks`). Steps share the rule shape with an optional
+    condition. A step can be switched off, and a handoff step routes to its
+    team. Saving from the editor retires `first_line_playbooks`.
+  - *Tool failures that hand off* (`tool_failure_handoff_statuses`).
+  - *Numbered category menu* (`allow_category_menu_clarification`).
+  - *Identify the account first* (`require_identity_before_tools`).
+  - *Identifier order* (`permitted_identifiers` order).
+  - *Account lookups per conversation* (`identity_lookup_limit`): 1 to
+    `IDENTITY_LOOKUP_LIMIT_MAX`, which is 3. The cap bounds account
+    enumeration.
+  - *Earlier messages the classifier reads* (`classifier_history_messages`):
+    1 to 12. Projected to the runtime config, it applies with the engine on or
+    off. Composition still sees six messages.
+  - *Extra handoff phrases* (`additional_handoff_phrases`). These extend the
+    built-in triggers and never replace them.
+  - *Resolved message* (`conversation_templates.resolved_message`).
+  - *Portal guide* (`portal_guide`): on/off, the opening sentence, and each
+    entry's title, steps and on/off. Paths stay in `ai_intake_portal_guide`,
+    where the route test checks them.
+  - *Data-cleanup attempts*: 1 or 2.
+
+  A `None` value in a draft command removes a setting. Checkbox-backed
+  settings are applied only when the editor sends `behaviour_settings_present`,
+  so a client that does not know them leaves the saved values alone. Safety
+  and correctness rules stay in code: protected prompt instructions,
+  redaction, identity stages, the intent list, and the price, link and
+  diagnosis checks.
+
+Enforced by `tests/test_ai_intake_policy_configuration.py`.
+
 `app.services.ai_intake` owns typed message understanding and customer-response
 composition. Eligibility remains provider-free. The session processor sends the
 persisted selected inbound to the existing gateway once for classification and
@@ -153,7 +267,15 @@ canonical response purpose. An unrelated action or unknown purpose still fails
 validation, and accepted responses still pass the full safety validator. Safe
 response reasons distinguish provider unavailability, parse
 failure, schema failure, and invalid purpose without retaining raw model output.
-The response-composition template version is `ai-intake-response/2`.
+The response-composition template version is `ai-intake-response/3`. Version 3
+adds two typed, backend-selected inputs: `portal_guide` (approved portal links
+and steps) and `connection_diagnosis` (the customer-safe headline, message,
+advice and `area_outage` flag from `ui.portal_account_health_projection`). The
+validator rejects any link that is not in the approved guide or approved
+instruction (`unapproved_link`), any currency amount (`unsupported_amount`: the
+portal shows balances and invoices, the assistant never states them), an outage
+unless a diagnosis reports `area_outage` or approved information mentions it,
+and a stated cause when no diagnosis was supplied.
 Internal notes are excluded. Customer content and obvious credentials are
 redacted before gateway calls; raw prompts and unredacted content are not stored
 in intake metadata.
@@ -292,10 +414,22 @@ Captioned media with usable text follows normal intake.
 
 The approved tool catalogue is backend-owned. Current tools are:
 
-- `customer_lookup`: read-only lookup by a policy-permitted Portal/account ID,
-  registered email or registered phone. It returns only support-relevant
-  subscriber fields and explicit statuses: `found`, `not_found`, `ambiguous`,
-  `unavailable` or `unauthorized`.
+- `customer_lookup`: read-only lookup of an *unverified claim* by a
+  policy-permitted Portal/account ID, registered email or registered phone,
+  answered by `communications.team_inbox_contact_resolution`
+  (`find_claimed_account`). It returns the claimed account's identifiers,
+  status and display name, and explicit statuses: `found`, `not_found`,
+  `ambiguous`, `not_reseller_customer`, `unavailable` or `unauthorized`. The
+  display name is used only for the confirmation prompt; it is never stored in
+  tool history or given to a model.
+- `subscriber_monitoring` also returns `connection_diagnosis`: the customer-safe
+  diagnosis per current subscription from
+  `ui.portal_account_health_projection`. It is the only source of a cause or
+  outage the reply may state. A diagnosis is given to response composition
+  only while it is fresh: its `checked_at` must carry a timezone and be at
+  most five minutes old (`CONNECTION_DIAGNOSIS_MAX_AGE`). A stale or undated
+  diagnosis is left out, so a later turn never repeats an outage that has
+  since cleared.
 - `subscriber_monitoring`: read-only wrapper over the existing customer network
   context and ONT/RADIUS status projections. It reports bounded factual service
   state, live-session and equipment status where available. An unavailable
@@ -311,13 +445,88 @@ declared `permitted_identifiers` order is authoritative: it is preserved
 exactly, de-duplicated by first occurrence, and unsupported values are dropped
 without reordering the remaining ones. The engine never imposes a canonical
 order over a declared one. When a policy declares no identifiers, the default
-order is registered phone, then registered email, then Portal/account ID. AI
-intake asks the next identifier only when the previous one is absent or did not
-identify the account, and identification lookup attempts identifiers in that
-same declared order, so prompting and lookup can never disagree. The UI cannot
+order is Portal/account ID, then registered phone, then registered email (the
+settings page shows and saves them in that order). Prompting and lookup use the
+same declared order, so they can never disagree. The UI cannot
 create arbitrary tools or executable conditions. If a customer explicitly asks
 for a human, AI intake records `human_requested=true`, stops troubleshooting and
 requests handoff while preserving already collected facts.
+
+### Identifying an unlinked sender
+
+When a conversation is not linked to a Customer and the need is about an
+existing account, both engines run the same `identity_step`:
+
+1. The sender is classified from the trusted channel resolution
+   (`classify_conversation_sender`): a linked Customer, a reseller endpoint, a
+   shared number (ambiguous endpoint) or unknown.
+2. One question asks for the first permitted identifier and offers the others
+   in the same sentence. Resellers and shared numbers may use the Portal ID
+   only, because one phone number covers several Customers.
+3. Each supplied identifier is looked up as an unverified claim; at most two
+   lookups are made per conversation. Not found gives one retry, then a
+   handoff.
+4. For a reseller, the claim is accepted only when the Customer belongs to that
+   reseller (otherwise `reseller_customer_mismatch` handoff). For anyone else,
+   the assistant states the account's full name and asks "Is this your
+   account?". This confirmation is sent exactly as written: it never passes
+   through response composition, and its body is replaced by a neutral
+   placeholder whenever conversation history is given to a model. A live
+   answer applies only to the current persisted claim and outbound confirmation
+   message, after Team Inbox records the send. Earlier messages stay in the
+   transcript and cannot confirm the claim. A standalone "yes" or an explicit
+   ownership affirmation confirms it. A standalone "no" allows one retry.
+   Acknowledgments and qualified answers are unclear and get one clarification.
+5. On confirmation the engine calls the typed `AccountLinker` port
+   (`ConfirmedAccountLinkRequest` -> `AccountLinkOutcome`) supplied by the AI
+   intake owner, which asks
+   `communications.team_inbox_contact_resolution.link_conversation_only` to
+   link this conversation only. The account is treated as identified, and
+   account data (monitoring, diagnosis, status) is read, only after that link
+   succeeds. A refused link, or a live turn with no linker, drops the claim and
+   hands off without reading account data; only simulation accepts the claim
+   in memory. No `InboxContactLink` is created and no other conversation is
+   touched.
+6. The decision is stored in its own conversation metadata field,
+   `conversation_only_link` (`provenance` `customer_confirmed_in_chat` or
+   `reseller_represented_customer`, `subscriber_id`, `reseller_id`,
+   `ai_session_id`, `decided_at`), not in `contact_resolution`, which every
+   inbound receiver rewrites. `conversation_only_link_provenance` reports it
+   only while it names the conversation's current Customer; a staff contact
+   link removes it. NCC profile cleanup is never offered while it is present,
+   and the contact drawer labels the conversation as a chat-only link.
+
+Identity prompts do not count towards the policy turn limit. A handoff note
+lists only identifiers that exist, the claimed account marked as not verified,
+and the identity status. Authorized staff can review the claim and select
+"Link this conversation only". The command rechecks the claim ID and customer
+under the conversation lock. It uses distinct staff-review provenance and does
+not create a contact route or repair other conversations. Each turn refreshes
+the linked customer and status. A changed or cleared link invalidates old
+monitoring, troubleshooting, and claim evidence. The model's conversation
+history starts at the first inbound processed under the corrected account.
+An identified account that is `blocked` or `suspended` is
+routed by `team_inbox_routing.resolve_account_status_routing_decision`: the
+highest-priority active `billing_issue` AI route for the channel, regardless of
+classifier confidence, before portal guidance or technical resolution (reason `account_status_route`), else the fallback team,
+then the channel team (reason `account_status_fallback`).
+
+The model never receives the sender's phone number, email address or the
+account name; it sees only the confirmed Portal ID's presence, the account
+status, billing/network tool results and the approved guides.
+
+### Portal guidance and prospects
+
+Billing and access needs that the portal answers (invoices, renewals, plan
+changes, login, account information) get one reply pointing to the right portal
+page with its steps, before any identification (`portal_guidance_step`, once
+per conversation). Links come only from `app/services/ai_intake_portal_guide.py`,
+whose paths are checked against the registered routes; the manager reviews its
+wording. Resellers get reseller-portal pages.
+
+Prospects (new connection, coverage) are never asked for an identifier. The
+policy's `conversation_policy.prospect_guide`, written by the manager on the
+settings page, is added to the approved information for those intents only.
 
 Policy versions may define bounded first-line/action playbooks and
 `conversation_policy.inquiry_plans`. An inquiry plan matches an intent and

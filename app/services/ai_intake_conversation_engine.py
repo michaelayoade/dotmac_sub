@@ -6,14 +6,18 @@ owner for routing, queueing, assignment, outbound delivery, and human takeover.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from string import Template
 from typing import Any
+from uuid import UUID, uuid4
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.ai_intake import AiIntakePolicyVersion, AiIntakeSession
@@ -40,13 +44,19 @@ from app.services.customer_identity_normalization import (
 )
 from app.services.network import support_monitoring
 from app.services.team_inbox_support_identity import (
+    ClaimedAccountQuery,
+    ClaimedAccountStatus,
+    ConversationSenderKind,
     CustomerIdentifierKind,
     CustomerIdentityQuery,
     CustomerIdentityStatus,
     SupportReadContext,
+    classify_conversation_sender,
+    find_claimed_account,
     resolve_customer_identity,
 )
 
+logger = logging.getLogger(__name__)
 STATE_KEY = "conversation_state"
 EVENTS_KEY = "conversation_events"
 CUSTOMER_IDENTIFIER_REQUEST = "customer_identifier"
@@ -89,6 +99,22 @@ GREETING_ONLY_RE = re.compile(
     r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))(?:\s+there)?[!.?]*$",
     re.I,
 )
+BARE_PORTAL_ID_RE = re.compile(
+    r"^\s*#?(?=[A-Z0-9_-]*\d)([A-Z0-9][A-Z0-9_-]{2,31})\s*[.!]?\s*$",
+    re.I,
+)
+CONFIRM_YES_RE = re.compile(
+    r"\s*(?:(?:yes|yeah|yea|yep|yup)(?:,?\s+(?:that(?:'s| is) (?:me|mine|my account)|"
+    r"it(?:'s| is) (?:me|mine)|it is))?|y|correct|confirmed|"
+    r"that(?:'s| is) (?:me|mine|my account)|it(?:'s| is) (?:me|mine))[.!]?\s*",
+    re.I,
+)
+CONFIRM_NO_RE = re.compile(
+    r"\s*(?:(?:no|nope|nah|n)(?:,?\s+(?:it is not|it isn['’]t|not mine))?|"
+    r"not (?:me|mine|my account|correct|right)|wrong|incorrect|"
+    r"that(?:'s| is) not (?:me|mine|my account|right|correct))[.!]?\s*",
+    re.I,
+)
 PORTAL_RE = re.compile(
     r"\b(?:portal(?:\s+id)?|customer\s+id|account\s+(?:id|number)|acct)\s*"
     r"(?:is|=|[:#-])?\s*([A-Z0-9][A-Z0-9_-]{2,31})\b",
@@ -99,6 +125,37 @@ HUMAN_RE = re.compile(
     r"speak\s+(?:to|with)\s+someone|talk\s+(?:to|with)\s+someone)\b",
     re.I,
 )
+# A customer asking what they are talking to is a question about the responder,
+# not a request for staff. Explicit transfer wording still wins (see
+# EXPLICIT_HUMAN_TRANSFER_RE) so "can I talk to a person?" keeps handing off.
+AUTOMATION_QUESTION_RE = re.compile(
+    r"\b(?:are\s+(?:you|u)|is\s+this|am\s+i\s+(?:talking|chatting|speaking)\s+"
+    r"(?:to|with))\s+(?:an?\s+)?(?:ai|a\.i\.?|bot|robot|chat\s*bot|machine|"
+    r"automated|computer)\b",
+    re.I,
+)
+HUMAN_IDENTITY_QUESTION_RE = re.compile(
+    r"\b(?:are\s+(?:you|u)|is\s+this|am\s+i\s+(?:talking|chatting|speaking)\s+"
+    r"(?:to|with))\s+(?:an?\s+)?(?:real\s+)?(?:human|person|staff|agent)\b",
+    re.I,
+)
+EXPLICIT_HUMAN_TRANSFER_RE = re.compile(
+    r"\b(?:speak|talk|chat|connect|transfer|put)\s+(?:me\s+)?(?:to|with|through)\b|"
+    r"\b(?:i\s+)?(?:want|need|prefer)\s+(?:a|an|to\s+(?:speak|talk))\b",
+    re.I,
+)
+AUTOMATION_QUESTION_MAX_CHARS = 160
+AUTOMATION_QUESTION_REPLY_PURPOSE = "automation_question_answer"
+CHANNEL_OVERRIDE_KEYS: tuple[str, ...] = (
+    "business_tone",
+    "approved_isp_information",
+    "troubleshooting_rules",
+    "playbooks",
+    "first_line_playbooks",
+    "inquiry_plans",
+    "handoff",
+)
+HANDOFF_MESSAGE_MAX_CHARS = 1200
 SPEED_TEST_RE = re.compile(
     r"\b(?:(?P<down>\d+(?:\.\d+)?)\s*(?:mbps|mb/s)\s*(?:down(?:load)?)?)"
     r"(?:\s*(?:and|,|/)\s*(?P<up>\d+(?:\.\d+)?)\s*(?:mbps|mb/s)\s*"
@@ -121,6 +178,8 @@ APPROVED_HANDOFF_SUMMARY_VARIABLES = frozenset(
         "tool_results",
         "escalation_reason",
         "destination_team",
+        "claimed_account",
+        "identity_status",
     }
 )
 SUPPORTED_RULE_CONDITIONS = frozenset(
@@ -157,10 +216,84 @@ SUPPORTED_IDENTIFIER_TYPES: frozenset[str] = frozenset(
     }
 )
 DEFAULT_IDENTIFIER_REQUEST_ORDER: tuple[str, ...] = (
+    "portal_id",
     "registered_phone",
     "registered_email",
-    "portal_id",
 )
+# A sender may look up at most this many typed identifiers per conversation.
+# The policy may lower or raise it within IDENTITY_LOOKUP_LIMIT_MAX: each
+# lookup tests a claimed identifier, so the cap bounds account enumeration.
+IDENTITY_LOOKUP_LIMIT = 2
+IDENTITY_LOOKUP_LIMIT_MAX = 3
+DEFAULT_RESOLVED_MESSAGE = (
+    "Thanks. I have recorded this as resolved from the details provided."
+)
+RESOLVED_MESSAGE_MAX_CHARS = 800
+FACT_QUESTION_MAX_CHARS = 300
+FACT_PURPOSE_MAX_CHARS = 500
+HANDOFF_PHRASES_MAX_COUNT = 20
+HANDOFF_PHRASE_MIN_CHARS = 3
+HANDOFF_PHRASE_MAX_CHARS = 60
+IDENTITY_STAGE_NOT_STARTED = "not_started"
+IDENTITY_STAGE_AWAITING_IDENTIFIER = "awaiting_identifier"
+IDENTITY_STAGE_AWAITING_CONFIRMATION = "awaiting_confirmation"
+IDENTITY_STAGE_CONFIRMED = "confirmed"
+IDENTITY_STAGES = frozenset(
+    {
+        IDENTITY_STAGE_NOT_STARTED,
+        IDENTITY_STAGE_AWAITING_IDENTIFIER,
+        IDENTITY_STAGE_AWAITING_CONFIRMATION,
+        IDENTITY_STAGE_CONFIRMED,
+    }
+)
+# Link provenance requested by the engine and applied by the contact-resolution
+# owner (``team_inbox_contact_links.link_conversation_only``).
+LINK_PROVENANCE_CUSTOMER_CONFIRMED = "customer_confirmed_in_chat"
+LINK_PROVENANCE_RESELLER_REPRESENTED = "reseller_represented_customer"
+
+
+class AccountLinkProvenance(StrEnum):
+    """Why the engine asks for a conversation-only link."""
+
+    customer_confirmed_in_chat = LINK_PROVENANCE_CUSTOMER_CONFIRMED
+    reseller_represented_customer = LINK_PROVENANCE_RESELLER_REPRESENTED
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmedAccountLinkRequest:
+    """The account the sender confirmed, to be linked before any account read.
+
+    ``reseller_id`` is the reseller recorded for the trusted sender endpoint,
+    never a value taken from the claimed account.
+    """
+
+    subscriber_id: UUID
+    provenance: AccountLinkProvenance
+    reseller_id: UUID | None = None
+
+
+class AccountLinkOutcome(StrEnum):
+    linked = "linked"
+    rejected = "rejected"
+
+
+# Supplied by the AI intake owner, which alone may ask the contact-resolution
+# owner for the link.  The engine reads no account data until it returns
+# ``linked``.
+AccountLinker = Callable[[ConfirmedAccountLinkRequest], AccountLinkOutcome]
+# Decision purpose for a reply that contains the account name: it is sent
+# exactly as written and is never shown to a model.
+ACCOUNT_NAME_CONFIRMATION_PURPOSE = "account_name_confirmation"
+_IDENTIFIER_KIND_BY_FIELD: dict[str, CustomerIdentifierKind] = {
+    "portal_id": CustomerIdentifierKind.account_number,
+    "registered_phone": CustomerIdentifierKind.phone,
+    "registered_email": CustomerIdentifierKind.email,
+}
+_IDENTIFIER_LABELS: dict[str, str] = {
+    "portal_id": "Portal ID",
+    "registered_phone": "registered phone number",
+    "registered_email": "registered email address",
+}
 PLAYBOOK_POLICY_KEYS: tuple[str, ...] = ("first_line_playbooks", "playbooks")
 
 # These are semantic policy defaults, not primary response copy. Activated policy
@@ -223,12 +356,9 @@ SAFE_FALLBACK_QUESTION_COPY: dict[str, str] = {
 def _default_fact(
     key: str, priority: int, *, required: bool = True
 ) -> dict[str, object]:
-    return {
-        "key": key,
-        "purpose": DEFAULT_FACT_PURPOSES[key],
-        "priority": priority,
-        "required": required,
-    }
+    if key not in DEFAULT_FACT_PURPOSES:
+        raise KeyError(key)
+    return {"key": key, "priority": priority, "required": required}
 
 
 DEFAULT_INQUIRY_PLANS: tuple[dict[str, object], ...] = (
@@ -482,9 +612,8 @@ class ConversationalState:
     classifier_retries_exhausted: bool = False
     subscriber_id: str | None = None
     contact_identity: dict[str, object] = field(default_factory=dict)
+    # The confirmed account's portal/account ID only; never a typed claim.
     portal_id: str | None = None
-    registered_email: str | None = None
-    registered_phone: str | None = None
     service_account_identity: dict[str, object] = field(default_factory=dict)
     collected_facts: dict[str, object] = field(default_factory=dict)
     missing_facts: list[str] = field(default_factory=list)
@@ -522,6 +651,17 @@ class ConversationalState:
     response_validator_result: str | None = None
     response_validator_reason: str | None = None
     last_response_source: str | None = None
+    sender_kind: str | None = None
+    sender_reseller_id: str | None = None
+    identity_stage: str = IDENTITY_STAGE_NOT_STARTED
+    identity_lookup_count: int = 0
+    identity_denial_count: int = 0
+    identity_unclear_count: int = 0
+    identity_reply_retry_count: int = 0
+    identity_turn_count: int = 0
+    claimed_account: dict[str, object] = field(default_factory=dict)
+    identity_link_request: dict[str, object] = field(default_factory=dict)
+    identity_outcome: str | None = None
 
     @classmethod
     def load(
@@ -581,8 +721,6 @@ class ConversationalState:
                 subscriber_id=_text_or_none(raw.get("subscriber_id")),
                 contact_identity=_dict(raw.get("contact_identity")),
                 portal_id=_text_or_none(raw.get("portal_id")),
-                registered_email=_text_or_none(raw.get("registered_email")),
-                registered_phone=_text_or_none(raw.get("registered_phone")),
                 service_account_identity=_dict(raw.get("service_account_identity")),
                 collected_facts=_dict(raw.get("collected_facts")),
                 missing_facts=list(_list(raw.get("missing_facts"))),
@@ -638,6 +776,31 @@ class ConversationalState:
                     raw.get("response_validator_reason")
                 ),
                 last_response_source=_text_or_none(raw.get("last_response_source")),
+                sender_kind=_text_or_none(raw.get("sender_kind")),
+                sender_reseller_id=_text_or_none(raw.get("sender_reseller_id")),
+                identity_stage=(
+                    str(raw.get("identity_stage"))
+                    if raw.get("identity_stage") in IDENTITY_STAGES
+                    else IDENTITY_STAGE_NOT_STARTED
+                ),
+                identity_lookup_count=_bounded_int(
+                    raw.get("identity_lookup_count"), default=0, low=0, high=10
+                ),
+                identity_denial_count=_bounded_int(
+                    raw.get("identity_denial_count"), default=0, low=0, high=10
+                ),
+                identity_unclear_count=_bounded_int(
+                    raw.get("identity_unclear_count"), default=0, low=0, high=10
+                ),
+                identity_reply_retry_count=_bounded_int(
+                    raw.get("identity_reply_retry_count"), default=0, low=0, high=10
+                ),
+                identity_turn_count=_bounded_int(
+                    raw.get("identity_turn_count"), default=0, low=0, high=20
+                ),
+                claimed_account=_dict(raw.get("claimed_account")),
+                identity_link_request=_dict(raw.get("identity_link_request")),
+                identity_outcome=_text_or_none(raw.get("identity_outcome")),
             )
         return cls(
             conversation_id=str(conversation.id),
@@ -680,8 +843,6 @@ class ConversationalState:
             "subscriber_id": self.subscriber_id,
             "contact_identity": self.contact_identity,
             "portal_id": self.portal_id,
-            "registered_email": self.registered_email,
-            "registered_phone": self.registered_phone,
             "service_account_identity": self.service_account_identity,
             "collected_facts": self.collected_facts,
             "missing_facts": self.missing_facts,
@@ -721,6 +882,17 @@ class ConversationalState:
             "response_validator_result": self.response_validator_result,
             "response_validator_reason": self.response_validator_reason,
             "last_response_source": self.last_response_source,
+            "sender_kind": self.sender_kind,
+            "sender_reseller_id": self.sender_reseller_id,
+            "identity_stage": self.identity_stage,
+            "identity_lookup_count": self.identity_lookup_count,
+            "identity_denial_count": self.identity_denial_count,
+            "identity_unclear_count": self.identity_unclear_count,
+            "identity_reply_retry_count": self.identity_reply_retry_count,
+            "identity_turn_count": self.identity_turn_count,
+            "claimed_account": self.claimed_account,
+            "identity_link_request": self.identity_link_request,
+            "identity_outcome": self.identity_outcome,
         }
 
 
@@ -737,12 +909,21 @@ TOOL_CATALOG: dict[str, ToolDescriptor] = {
     "customer_lookup": ToolDescriptor(
         key="customer_lookup",
         display_name="Customer lookup",
-        description="Find a subscriber by an approved customer identifier.",
+        description=(
+            "Resolve one identifier the sender typed to at most one active "
+            "Customer, as an unverified claim the sender must confirm."
+        ),
         input_schema={
             "identifier_type": "portal_id|registered_email|registered_phone",
             "identifier_value": "string",
+            "reseller_id": "uuid|null",
         },
-        output_schema={"status": "found|not_found|ambiguous|unavailable|unauthorized"},
+        output_schema={
+            "status": (
+                "found|not_found|ambiguous|not_reseller_customer|"
+                "unavailable|unauthorized"
+            )
+        },
         permission_requirements=("support:ticket:read",),
         timeout_seconds=5,
         read_only=True,
@@ -778,6 +959,8 @@ def run_conversational_turn(
     classifier_attempt: AiClassifierAttempt | None = None,
     now: datetime | None = None,
     tool_mode: str = "live_read_only",
+    account_linker: AccountLinker | None = None,
+    confirmation_reply_eligible: bool = False,
 ) -> ConversationEngineDecision:
     state = ConversationalState.load(conversation=conversation, session=session)
     _reset_turn_planner_evidence(state)
@@ -785,13 +968,17 @@ def run_conversational_turn(
     now = now or datetime.now(UTC)
     state.turn_count += 1
     _append_statement(state, latest_body)
+    human_requested_before_turn = state.human_requested
     resolved_classifier_attempt = _resolve_classifier_attempt(
         classification=classification,
         classifier_attempt=classifier_attempt,
         retry_limit=max(0, min(session.max_turns - 1, 5)),
     )
     _merge_classifier_attempt(state, resolved_classifier_attempt)
-    facts = extract_facts(latest_body)
+    facts = extract_facts(
+        latest_body,
+        handoff_phrases=_handoff_phrases(policy),
+    )
     _merge_facts(state, facts)
     _merge_affect(state, detect_affect(latest_body, state=state), fresh_signal=True)
     _merge_classification(state, classification)
@@ -807,6 +994,20 @@ def run_conversational_turn(
 
     if state.current_intent != state.previous_intent and state.previous_intent:
         _record_event(session, "intent_changed", now, state=state)
+
+    refresh_linked_account(state, conversation, db, tool_mode=tool_mode)
+    billing_decision = account_status_handoff(state, policy)
+    if billing_decision is not None:
+        return billing_decision
+
+    automation_decision = automation_question_decision(
+        state,
+        policy,
+        latest_body=latest_body,
+        human_requested_before_turn=human_requested_before_turn,
+    )
+    if automation_decision is not None:
+        return automation_decision
 
     if state.human_requested:
         return _handoff_decision(
@@ -828,105 +1029,47 @@ def run_conversational_turn(
             now=now,
         )
 
-    _merge_contact_from_conversation(state, conversation, db)
+    guidance_decision = portal_guidance_step(
+        db, state=state, conversation=conversation, policy=policy
+    )
+    if guidance_decision is not None:
+        return guidance_decision
 
-    _identify_customer(
+    prior_subscriber_id = state.subscriber_id
+    identity_decision = identity_step(
         db,
         state=state,
-        conversation=conversation,
         policy=policy,
+        conversation=conversation,
+        latest_body=latest_body,
+        latest_facts=latest_facts,
         tool_mode=tool_mode,
+        now=now,
+        account_linker=account_linker,
+        confirmation_reply_eligible=confirmation_reply_eligible,
     )
+    if identity_decision is not None:
+        return identity_decision
+    if (
+        prior_subscriber_id != state.subscriber_id
+        and conversation.subscriber_id is not None
+    ):
+        refresh_linked_account(state, conversation, db, tool_mode=tool_mode)
+    billing_decision = account_status_handoff(state, policy)
+    if billing_decision is not None:
+        return billing_decision
 
     max_turns = _bounded_int(
         policy.get("max_turns"), default=session.max_turns, low=1, high=10
     )
-    if state.turn_count > max_turns:
-        if _should_retry_missing_identifier_response(state, policy, facts):
-            requested = _requested_identifier_label(state, policy)
-            state.missing_facts = _with_unique(state.missing_facts, requested)
-            state.already_requested_fields = _with_unique(
-                state.already_requested_fields, requested
-            )
-            state.clarification_count += 1
-            _record_missing_identifier_retry(state)
-            return ConversationEngineDecision(
-                action="respond",
-                state=state,
-                response_text=_identifier_retry_question(requested),
-                metadata={
-                    "reason": "identifier_reply_missing_value",
-                    "question_key": requested,
-                    "expected_fact": requested,
-                    "question_purpose": _identifier_question_purpose(requested),
-                    "priority_source": "playbook",
-                    "acknowledgement_required": state.acknowledgement_required,
-                    "next_action": "ask_question",
-                    "response_source": "template",
-                },
-            )
+    if _support_turn_count(state) > max_turns:
         return _handoff_decision(
             policy,
             state,
             reason="turn_limit",
             response=_handoff_response(
                 policy,
-                default=_turn_limit_handoff_response(state, policy),
-            ),
-        )
-
-    if _requires_identity_before_tools(state, policy):
-        requested_identifier = _next_identifier_to_request(state, policy)
-        if requested_identifier is not None:
-            question = _record_question(
-                state,
-                key=requested_identifier,
-                expected_fact=requested_identifier,
-                prompt=_identifier_question(requested_identifier),
-                purpose=_identifier_question_purpose(requested_identifier),
-                priority=1000,
-                priority_source="playbook",
-                required=True,
-                now=now,
-            )
-            state.candidate_question_keys = [question.key]
-            state.effective_question_order = [
-                {
-                    "key": question.key,
-                    "priority": question.priority,
-                    "source": question.priority_source,
-                    "required": question.required,
-                }
-            ]
-            return ConversationEngineDecision(
-                action="respond",
-                state=state,
-                response_text=question.prompt,
-                metadata={
-                    "reason": "missing_customer_identifier",
-                    "question_key": question.key,
-                    "expected_fact": question.expected_fact,
-                    "question_purpose": question.purpose,
-                    "question_priority": question.priority,
-                    "priority_source": question.priority_source,
-                    "question_required": question.required,
-                    "candidate_question_keys": list(state.candidate_question_keys),
-                    "effective_question_order": list(state.effective_question_order),
-                    "acknowledgement_required": state.acknowledgement_required,
-                    "next_action": "ask_question",
-                    "response_source": "template",
-                },
-            )
-        return _handoff_decision(
-            policy,
-            state,
-            reason="customer_unidentified",
-            response=_handoff_response(
-                policy,
-                default=(
-                    "I could not safely identify the account from the details "
-                    "provided. I will pass this to the support team."
-                ),
+                default="I will pass the details I have collected to the support team.",
             ),
         )
 
@@ -1126,7 +1269,20 @@ def tool_catalogue_snapshot() -> list[dict[str, object]]:
     ]
 
 
-def extract_facts(text: str) -> dict[str, object]:
+def handoff_phrase_matches(text: str, phrases: Sequence[str]) -> bool:
+    """True when an operator-added handoff phrase occurs as whole words."""
+
+    value = " ".join(str(text or "").lower().split())
+    for phrase in phrases:
+        clean = " ".join(str(phrase or "").lower().split())
+        if clean and re.search(rf"(?<!\w){re.escape(clean)}(?!\w)", value):
+            return True
+    return False
+
+
+def extract_facts(
+    text: str, *, handoff_phrases: Sequence[str] = ()
+) -> dict[str, object]:
     value = str(text or "")
     lowered = value.lower()
     facts: dict[str, object] = {}
@@ -1139,7 +1295,7 @@ def extract_facts(text: str) -> dict[str, object]:
     portal = PORTAL_RE.search(value)
     if portal:
         facts["portal_id"] = portal.group(1).strip()
-    if HUMAN_RE.search(value):
+    if HUMAN_RE.search(value) or handoff_phrase_matches(value, handoff_phrases):
         facts["human_requested"] = True
     if CONNECTIVITY_DOWN_RE.search(value):
         facts["connectivity_problem"] = True
@@ -1432,8 +1588,9 @@ def _simulated_tool_result(key: str, inputs: dict[str, object]) -> dict[str, obj
         return {
             "status": "found",
             "subscriber_id": "00000000-0000-0000-0000-000000000001",
-            "display_name": "Preview customer",
+            "account_name": "Preview customer",
             "account_number": identifier_value,
+            "reseller_id": inputs.get("reseller_id") or None,
             "subscriber_status": "preview",
             "simulated": True,
         }
@@ -1466,39 +1623,46 @@ def _customer_lookup(
     *,
     conversation: InboxConversation | None,
 ) -> dict[str, object]:
-    """Verify an identifier only against the trusted Inbox-linked subscriber."""
+    """Resolve a typed identifier to an unverified account claim.
+
+    The result is a claim only.  The conversation is linked later, by the
+    contact-resolution owner, and only after the sender confirms the account
+    name or the reseller ownership check below passes.
+    """
     if conversation is None:
         return {"status": "unavailable", "reason": "trusted_context_required"}
     identifier_type = str(inputs.get("identifier_type") or "").strip()
     identifier_value = str(inputs.get("identifier_value") or "").strip()
     if not identifier_type or not identifier_value:
         return {"status": "unavailable", "reason": "missing_identifier"}
-    identifier_kind = {
-        "registered_email": CustomerIdentifierKind.email,
-        "registered_phone": CustomerIdentifierKind.phone,
-        "portal_id": CustomerIdentifierKind.account_number,
-    }.get(identifier_type)
+    identifier_kind = _IDENTIFIER_KIND_BY_FIELD.get(identifier_type)
     if identifier_kind is None:
         return {"status": "unauthorized", "reason": "identifier_not_permitted"}
     try:
-        result = resolve_customer_identity(
+        result = find_claimed_account(
             db,
-            CustomerIdentityQuery(
+            ClaimedAccountQuery(
                 context=_support_read_context(conversation),
                 identifier_kind=identifier_kind,
                 identifier_value=identifier_value,
+                reseller_id=coerce_uuid(inputs.get("reseller_id")),
             ),
         )
+    except SQLAlchemyError:
+        raise
     except Exception:
         return {"status": "unavailable", "reason": "lookup_failed"}
-    if result.status is not CustomerIdentityStatus.found or result.customer is None:
+    if result.status is not ClaimedAccountStatus.found or result.account is None:
         return {"status": result.status.value}
     return {
         "status": result.status.value,
-        "subscriber_id": str(result.customer.subscriber_id),
-        "display_name": result.customer.display_name,
-        "account_number": result.customer.account_number,
-        "subscriber_status": result.customer.status,
+        "subscriber_id": str(result.account.subscriber_id),
+        "account_name": result.account.account_name,
+        "account_number": result.account.account_number,
+        "reseller_id": (
+            str(result.account.reseller_id) if result.account.reseller_id else None
+        ),
+        "subscriber_status": result.account.subscriber_status,
     }
 
 
@@ -1539,7 +1703,83 @@ def _subscriber_monitoring(db: Session, inputs: dict[str, object]) -> dict[str, 
             }
             for observation in projection.onts
         ]
+    diagnoses = _connection_diagnoses(db, subscriber_id)
+    if diagnoses:
+        result["connection_diagnosis"] = diagnoses
     return result
+
+
+def _connection_diagnoses(
+    db: Session, subscriber_id: object
+) -> list[dict[str, object]]:
+    """The portal's own customer-safe diagnosis for each active service.
+
+    This is the only source the assistant may use to explain the cause of a
+    fault, so the chat can never say more than, or differ from, the portal.
+    """
+
+    from app.services import portal_account_health
+
+    resolved = coerce_uuid(subscriber_id)
+    if resolved is None:
+        return []
+    try:
+        diagnoses = portal_account_health.project_support_connection_diagnosis(
+            db, resolved
+        )
+    except SQLAlchemyError:
+        # A database failure invalidates the owner transaction; it must reach
+        # the owner command rather than become a missing diagnosis.
+        raise
+    except Exception:
+        logger.warning(
+            "ai intake connection diagnosis unavailable",
+            extra={
+                "event": "ai_intake_connection_diagnosis_unavailable",
+                "subscriber_id": str(resolved),
+            },
+        )
+        return []
+    return [
+        {
+            "state": item.state,
+            "headline": item.headline,
+            "message": item.message,
+            "advice": item.advice,
+            "area_outage": item.area_outage,
+            "checked_at": item.checked_at.isoformat(),
+        }
+        for item in diagnoses
+    ]
+
+
+#: Rules a version runs when it has never saved any. The policy editor shows
+#: them, so saving the editor keeps them unless the admin removes them.
+DEFAULT_TROUBLESHOOTING_RULES: tuple[dict[str, object], ...] = (
+    {
+        "condition": {"fact": "los_red", "equals": True},
+        "action": "handoff",
+        "reason": "red_los",
+        "response": (
+            "Thanks for confirming. A red LOS light usually needs "
+            "technical support, so I will pass this to the team now."
+        ),
+    },
+)
+#: Facts the deterministic extractor records that a rule condition may test,
+#: in addition to the classifier fact keys in SAFE_FALLBACK_QUESTION_COPY.
+EXTRACTED_CONDITION_FACT_KEYS: tuple[str, ...] = (
+    "connectivity_problem",
+    "connectivity_state",
+    "slow_internet",
+    "los_red",
+    "router_restarted",
+    "speed_test_download_mbps",
+    "speed_test_upload_mbps",
+    "account_status_problem",
+    "billing_dispute",
+    "organization_account",
+)
 
 
 def _policy(
@@ -1550,6 +1790,10 @@ def _policy(
     conversation_templates = _dict(metadata.get("conversation_templates"))
     standard_handoff = str(conversation_templates.get("standard_handoff") or "").strip()
     policy["tools"] = metadata.get("tools") or policy.get("tools") or {}
+    policy["direct_question_templates"] = {
+        key: str(conversation_templates.get(key) or "").strip()
+        for key in ("direct_ai_question", "direct_human_question")
+    }
     policy["intent_definitions"] = (
         (version.intent_definitions if version is not None else None)
         or metadata.get("intent_definitions")
@@ -1578,15 +1822,7 @@ def _policy(
     if channel:
         overrides = _dict(metadata.get("channel_overrides"))
         channel_override = _dict(overrides.get(channel))
-        for key in (
-            "business_tone",
-            "approved_isp_information",
-            "troubleshooting_rules",
-            "playbooks",
-            "first_line_playbooks",
-            "inquiry_plans",
-            "handoff",
-        ):
+        for key in CHANNEL_OVERRIDE_KEYS:
             if key in channel_override:
                 policy[key] = channel_override[key]
     policy["permitted_identifiers"] = (
@@ -1607,39 +1843,130 @@ def _policy(
     }
     if "troubleshooting_rules" not in policy:
         policy["troubleshooting_rules"] = [
-            {
-                "condition": {"fact": "los_red", "equals": True},
-                "action": "handoff",
-                "reason": "red_los",
-                "response": (
-                    "Thanks for confirming. A red LOS light usually needs "
-                    "technical support, so I will pass this to the team now."
-                ),
-            }
+            dict(rule) for rule in DEFAULT_TROUBLESHOOTING_RULES
         ]
+    policy["resolved_message"] = (
+        " ".join(str(conversation_templates.get("resolved_message") or "").split())[
+            :RESOLVED_MESSAGE_MAX_CHARS
+        ]
+        or DEFAULT_RESOLVED_MESSAGE
+    )
+    policy["fact_questions"] = normalized_fact_questions(policy.get("fact_questions"))
+    policy["identity_lookup_limit"] = _bounded_int(
+        policy.get("identity_lookup_limit"),
+        default=IDENTITY_LOOKUP_LIMIT,
+        low=1,
+        high=IDENTITY_LOOKUP_LIMIT_MAX,
+    )
+    policy["additional_handoff_phrases"] = list(
+        normalized_handoff_phrases(policy.get("additional_handoff_phrases"))
+    )
     return policy
 
 
-def _merge_contact_from_conversation(
-    state: ConversationalState, conversation: InboxConversation, db: Session
+def normalized_fact_questions(raw: object) -> dict[str, dict[str, str]]:
+    """Operator wording per fact key, bounded; unknown keys are dropped."""
+
+    if not isinstance(raw, Mapping):
+        return {}
+    result: dict[str, dict[str, str]] = {}
+    for key, value in raw.items():
+        fact_key = str(key or "").strip()
+        if fact_key not in SAFE_FALLBACK_QUESTION_COPY or not isinstance(
+            value, Mapping
+        ):
+            continue
+        entry = {
+            "question": " ".join(str(value.get("question") or "").split())[
+                :FACT_QUESTION_MAX_CHARS
+            ],
+            "purpose": " ".join(str(value.get("purpose") or "").split())[
+                :FACT_PURPOSE_MAX_CHARS
+            ],
+        }
+        if entry["question"] or entry["purpose"]:
+            result[fact_key] = entry
+    return result
+
+
+def normalized_handoff_phrases(raw: object) -> tuple[str, ...]:
+    phrases: list[str] = []
+    for item in _list(raw):
+        clean = " ".join(str(item or "").lower().split())
+        if (
+            HANDOFF_PHRASE_MIN_CHARS <= len(clean) <= HANDOFF_PHRASE_MAX_CHARS
+            and clean not in phrases
+        ):
+            phrases.append(clean)
+    return tuple(phrases[:HANDOFF_PHRASES_MAX_COUNT])
+
+
+def fact_question(policy: Mapping[str, object], key: str) -> str:
+    """The wording used when the question can't be composed: policy first."""
+
+    configured = _dict(_dict(policy.get("fact_questions")).get(key))
+    return str(configured.get("question") or "") or SAFE_FALLBACK_QUESTION_COPY.get(
+        key, ""
+    )
+
+
+def fact_purpose(policy: Mapping[str, object], key: str) -> str:
+    """What the question must establish: policy first, then the default."""
+
+    configured = _dict(_dict(policy.get("fact_questions")).get(key))
+    return str(configured.get("purpose") or "") or DEFAULT_FACT_PURPOSES.get(key, "")
+
+
+def _handoff_phrases(policy: Mapping[str, object]) -> tuple[str, ...]:
+    return normalized_handoff_phrases(policy.get("additional_handoff_phrases"))
+
+
+def _identity_lookup_limit(policy: Mapping[str, object]) -> int:
+    return _bounded_int(
+        policy.get("identity_lookup_limit"),
+        default=IDENTITY_LOOKUP_LIMIT,
+        low=1,
+        high=IDENTITY_LOOKUP_LIMIT_MAX,
+    )
+
+
+def refresh_linked_account(
+    state: ConversationalState,
+    conversation: InboxConversation,
+    db: Session,
+    *,
+    tool_mode: str = "live_read_only",
 ) -> None:
-    if state.subscriber_id and state.service_account_identity:
+    # Simulations use only the account already supplied by their fixture.
+    if tool_mode == "simulation":
+        if state.subscriber_id is None and conversation.subscriber_id is not None:
+            state.subscriber_id = str(conversation.subscriber_id)
         return
-    try:
-        result = resolve_customer_identity(
-            db,
-            CustomerIdentityQuery(
-                context=_support_read_context(conversation),
-                identifier_kind=CustomerIdentifierKind.inbox_linked,
-            ),
-        )
-    except Exception:
-        return
-    if result.status is not CustomerIdentityStatus.found or result.customer is None:
-        return
+    result = resolve_customer_identity(
+        db,
+        CustomerIdentityQuery(
+            context=_support_read_context(conversation),
+            identifier_kind=CustomerIdentifierKind.inbox_linked,
+        ),
+    )
     customer = result.customer
-    state.subscriber_id = str(customer.subscriber_id)
-    state.portal_id = state.portal_id or customer.account_number
+    current_id = str(customer.subscriber_id) if customer else None
+    if state.subscriber_id != current_id or (
+        current_id is None and state.monitoring_results
+    ):
+        state.monitoring_results.clear()
+        state.tool_executions.clear()
+        state.tool_errors.clear()
+        state.troubleshooting_completed.clear()
+        state.claimed_account.clear()
+        state.identity_link_request.clear()
+        state.identity_stage = IDENTITY_STAGE_NOT_STARTED
+        state.identity_outcome = None
+    state.subscriber_id = current_id
+    state.portal_id = customer.account_number if customer else None
+    if result.status is not CustomerIdentityStatus.found or customer is None:
+        state.service_account_identity.clear()
+        return
     state.service_account_identity = {
         "subscriber_id": state.subscriber_id,
         "display_name": customer.display_name,
@@ -1658,13 +1985,9 @@ def _support_read_context(conversation: InboxConversation) -> SupportReadContext
 
 def _merge_facts(state: ConversationalState, facts: dict[str, object]) -> None:
     for key, value in facts.items():
-        if key == "registered_email" and value:
-            state.registered_email = str(value)
-        elif key == "registered_phone" and value:
-            state.registered_phone = str(value)
-        elif key == "portal_id" and value:
-            state.portal_id = str(value)
-        elif key == "human_requested":
+        if key in _IDENTIFIER_KIND_BY_FIELD:
+            continue
+        if key == "human_requested":
             if value:
                 state.human_requested = True
         else:
@@ -1943,8 +2266,9 @@ def _canonical_fact_key(field: str) -> str:
 
 def _fact_is_known(state: ConversationalState, field: str) -> bool:
     key = _canonical_fact_key(field)
-    if key in {"portal_id", "registered_email", "registered_phone"}:
-        return bool(getattr(state, key))
+    if key in _IDENTIFIER_KIND_BY_FIELD:
+        # Identifiers are satisfied by a confirmed account, not by typed text.
+        return bool(state.subscriber_id)
     value = state.collected_facts.get(key)
     return value not in (None, "", "unknown")
 
@@ -2112,7 +2436,7 @@ def _question_candidates(
         for index, raw in enumerate(raw_facts):
             item = _dict(raw)
             key = _canonical_fact_key(str(item.get("key") or item.get("field") or ""))
-            purpose = str(item.get("purpose") or DEFAULT_FACT_PURPOSES.get(key) or "")
+            purpose = str(item.get("purpose") or fact_purpose(policy, key) or "")
             if not key or not purpose or key not in SAFE_FALLBACK_QUESTION_COPY:
                 continue
             when = item.get("when")
@@ -2135,7 +2459,7 @@ def _question_candidates(
                     priority_source=source,
                     required=bool(item.get("required", True)),
                     fallback_prompt=str(
-                        item.get("fallback_prompt") or SAFE_FALLBACK_QUESTION_COPY[key]
+                        item.get("fallback_prompt") or fact_question(policy, key)
                     )[:800],
                 )
             )
@@ -2148,7 +2472,7 @@ def _question_candidates(
 
     # Backward-compatible policy versions keep their declared required-field
     # order. This path is lower authority than inquiry_plans and above defaults.
-    for raw in _list(policy.get("intent_definitions")):
+    for raw in _enabled_intent_definitions(policy):
         definition = _dict(raw)
         if str(definition.get("intent") or definition.get("key") or "") != str(
             state.current_intent or ""
@@ -2163,11 +2487,11 @@ def _question_candidates(
                 QuestionCandidate(
                     key=key,
                     expected_fact=key,
-                    purpose=DEFAULT_FACT_PURPOSES[key],
+                    purpose=fact_purpose(policy, key),
                     priority=max(1, len(required_fields) - index),
                     priority_source="required_fields",
                     required=True,
-                    fallback_prompt=SAFE_FALLBACK_QUESTION_COPY[key],
+                    fallback_prompt=fact_question(policy, key),
                 )
             )
         if candidates:
@@ -2276,58 +2600,590 @@ def _next_useful_question(
     return None
 
 
-def _identify_customer(
+def identity_step(
     db: Session,
     *,
     state: ConversationalState,
-    conversation: InboxConversation,
     policy: dict[str, object],
+    conversation: InboxConversation,
+    latest_body: str,
+    latest_facts: Mapping[str, object],
     tool_mode: str,
-) -> None:
-    if state.subscriber_id:
-        return
-    if not _tool_allowed_for_state(policy, "customer_lookup", state):
-        if any(
-            _identifier_value(state, identifier_type)
-            for identifier_type in _permitted_identifiers(policy)
-        ):
-            _record_tool_result(
+    now: datetime,
+    account_linker: AccountLinker | None = None,
+    confirmation_reply_eligible: bool = False,
+) -> ConversationEngineDecision | None:
+    """Identify an unlinked sender whose need is about an existing account.
+
+    Returns a decision while identification is in progress or has failed, and
+    ``None`` when no identification is needed or it has just completed, so the
+    caller continues the support flow in the same turn.
+
+    Flow (shared by both engines):
+
+    * ask once for the first permitted identifier, offering the others;
+    * look each typed identifier up as an unverified claim (at most
+      ``identity_lookup_limit`` lookups per conversation, default
+      ``IDENTITY_LOOKUP_LIMIT``, never above ``IDENTITY_LOOKUP_LIMIT_MAX``);
+    * a reseller sender gets the Customer only if the reseller owns it, and
+      may identify it by Portal ID only;
+    * any other sender must confirm the account name;
+    * the conversation-only link is made through ``account_linker`` *before*
+      the account is treated as identified, so no account data (monitoring,
+      diagnosis) is read for an account whose link is refused;
+    * everything else ends in a handoff carrying only identifiers that exist.
+    """
+
+    _classify_sender(db, state, conversation)
+    if state.subscriber_id or not _requires_identity_before_tools(state, policy):
+        return None
+    if state.identity_stage in {
+        IDENTITY_STAGE_AWAITING_IDENTIFIER,
+        IDENTITY_STAGE_AWAITING_CONFIRMATION,
+    }:
+        # The sender is answering an identity prompt; this turn is not a
+        # support turn and does not count towards the policy turn limit.
+        state.identity_turn_count += 1
+    reseller_sender = state.sender_kind == ConversationSenderKind.reseller.value
+    identifiers = _claimable_identifiers(state, policy)
+    if not identifiers:
+        return _identity_handoff(
+            policy, state, reason="customer_identifier_not_permitted"
+        )
+    supplied = _supplied_identifier(state, latest_facts, latest_body, identifiers)
+
+    if state.identity_stage == IDENTITY_STAGE_AWAITING_CONFIRMATION:
+        if not confirmation_reply_eligible and tool_mode != "simulation":
+            return _confirmation_decision(state, now=now)
+        answer = _confirmation_answer(latest_body)
+        if answer is True:
+            return _link_claimed_account(
                 state,
-                "customer_lookup",
-                {
-                    "status": "unauthorized",
-                    "reason": "tool_not_allowed_for_state",
-                },
-                latency_ms=0,
+                policy,
+                provenance=AccountLinkProvenance.customer_confirmed_in_chat,
+                account_linker=account_linker,
+                tool_mode=tool_mode,
             )
-        return
-    for identifier_type in _permitted_identifiers(policy):
-        value = _identifier_value(state, identifier_type)
-        if not value:
-            continue
+        if answer is False:
+            state.identity_denial_count += 1
+            state.claimed_account = {}
+            state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
+            if supplied is None:
+                if (
+                    state.identity_denial_count >= 2
+                    or state.identity_lookup_count >= _identity_lookup_limit(policy)
+                ):
+                    return _identity_handoff(
+                        policy, state, reason="customer_account_not_confirmed"
+                    )
+                return _identity_question(
+                    state,
+                    text=_identifier_after_denial_question(identifiers),
+                    reason="customer_account_denied",
+                    now=now,
+                )
+        elif supplied is None:
+            state.identity_unclear_count += 1
+            if state.identity_unclear_count >= 2:
+                return _identity_handoff(
+                    policy, state, reason="customer_confirmation_unclear"
+                )
+            return _confirmation_decision(state, now=now)
+        else:
+            # A new identifier instead of yes/no replaces the claim.
+            state.claimed_account = {}
+            state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
+
+    if supplied is not None:
+        if state.identity_lookup_count >= _identity_lookup_limit(policy):
+            return _identity_handoff(policy, state, reason="customer_unidentified")
+        identifier_type, identifier_value = supplied
         result, latency_ms = _execute_timed_tool(
             db,
             "customer_lookup",
             {
                 "identifier_type": identifier_type,
-                "identifier_value": value,
+                "identifier_value": identifier_value,
                 "conversation_id": str(conversation.id),
+                "reseller_id": state.sender_reseller_id if reseller_sender else None,
             },
             policy=policy,
             conversation=conversation,
             tool_mode=tool_mode,
         )
         _record_tool_result(state, "customer_lookup", result, latency_ms=latency_ms)
-        if result.get("status") == "found":
-            state.subscriber_id = str(result["subscriber_id"])
-            state.service_account_identity = {
-                "subscriber_id": state.subscriber_id,
-                "display_name": result.get("display_name"),
-                "subscriber_status": result.get("subscriber_status"),
+        state.identity_lookup_count += 1
+        status = str(result.get("status") or "")
+        logger.info(
+            "ai intake customer lookup completed",
+            extra={
+                "event": "ai_intake_customer_lookup_completed",
+                "conversation_id": str(conversation.id),
+                "identifier_type": identifier_type,
+                "status": status,
+                "lookup_count": state.identity_lookup_count,
+                "sender_kind": state.sender_kind,
+            },
+        )
+        if status == ClaimedAccountStatus.found.value and result.get("subscriber_id"):
+            state.claimed_account = {
+                "claim_id": str(uuid4()),
+                "subscriber_id": str(result["subscriber_id"]),
+                "account_number": _text_or_none(result.get("account_number")),
+                "account_name": _text_or_none(result.get("account_name")),
+                "reseller_id": _text_or_none(result.get("reseller_id")),
+                "subscriber_status": _text_or_none(result.get("subscriber_status")),
+                "identifier_type": identifier_type,
             }
-            return
-        if result.get("status") in {"ambiguous", "unavailable", "unauthorized"}:
-            return
+            if reseller_sender:
+                return _link_claimed_account(
+                    state,
+                    policy,
+                    provenance=AccountLinkProvenance.reseller_represented_customer,
+                    account_linker=account_linker,
+                    tool_mode=tool_mode,
+                )
+            state.identity_stage = IDENTITY_STAGE_AWAITING_CONFIRMATION
+            return _confirmation_decision(state, now=now)
+        if status == ClaimedAccountStatus.not_reseller_customer.value:
+            return _identity_handoff(policy, state, reason="reseller_customer_mismatch")
+        if status in {
+            ClaimedAccountStatus.not_found.value,
+            ClaimedAccountStatus.ambiguous.value,
+        }:
+            if state.identity_lookup_count >= _identity_lookup_limit(policy):
+                return _identity_handoff(policy, state, reason="customer_unidentified")
+            state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
+            return _identity_question(
+                state,
+                text=_identifier_not_found_question(identifiers),
+                reason="customer_identifier_not_found",
+                now=now,
+            )
+        return _identity_handoff(policy, state, reason="customer_lookup_unavailable")
+
+    if state.identity_stage == IDENTITY_STAGE_NOT_STARTED:
+        state.identity_stage = IDENTITY_STAGE_AWAITING_IDENTIFIER
+        return _identity_question(
+            state,
+            text=_identifier_request_question(state, identifiers),
+            reason="missing_customer_identifier",
+            now=now,
+        )
+    state.identity_reply_retry_count += 1
+    if state.identity_reply_retry_count > 1:
+        return _identity_handoff(policy, state, reason="customer_unidentified")
+    return _identity_question(
+        state,
+        text=_identifier_retry_question(identifiers),
+        reason="identifier_reply_missing_value",
+        now=now,
+    )
+
+
+# Needs answered by pointing to the portal, before any identification: the
+# portal itself shows the balance, invoices and plan, so the assistant never
+# needs the account for them.  Disputes (payment not reflected, payment
+# confirmation) still go to an agent with the account identified.
+PORTAL_GUIDANCE_CATEGORIES = frozenset(
+    {
+        "invoice_request",
+        "login_problem",
+        "renewal_request",
+        "plan_change_request",
+        "account_information",
+        "subscription_expired",
+        "other_billing_issue",
+    }
+)
+PORTAL_GUIDANCE_INTENTS = frozenset(
+    {"billing_issue", "subscription_renewal", "plan_change", "account_access"}
+)
+PORTAL_GUIDANCE_GIVEN_FACT = "portal_guidance_given"
+
+
+def portal_guidance_step(
+    db: Session | None,
+    *,
+    state: ConversationalState,
+    conversation: InboxConversation,
+    policy: Mapping[str, object] | None = None,
+) -> ConversationEngineDecision | None:
+    """Point the sender to the right portal page once for a portal need.
+
+    If the sender still needs help afterwards, the normal flow continues
+    (identification, then an agent) on the next turn.
+    """
+
+    from app.services import ai_intake_portal_guide
+
+    guide_settings = ai_intake_portal_guide.portal_guide_settings(
+        _dict((policy or {}).get("portal_guide"))
+    )
+    if not guide_settings.enabled:
+        return None
+    if state.collected_facts.get(PORTAL_GUIDANCE_GIVEN_FACT):
+        return None
+    if state.collected_facts.get("account_status_problem") or state.collected_facts.get(
+        "billing_dispute"
+    ):
+        # A complaint about the account's status or a disputed charge needs an
+        # agent with the account identified, not a portal link.
+        return None
+    category = str(state.category or "")
+    intent = str(state.current_intent or "")
+    if category not in PORTAL_GUIDANCE_CATEGORIES and not (
+        category in {"", "unknown"} and intent in PORTAL_GUIDANCE_INTENTS
+    ):
+        return None
+    _classify_sender(db, state, conversation)
+    audience = (
+        ai_intake_portal_guide.PortalAudience.reseller
+        if state.sender_kind == ConversationSenderKind.reseller.value
+        else ai_intake_portal_guide.PortalAudience.customer
+    )
+    entries = ai_intake_portal_guide.guide_entries(
+        audience, intent=intent, category=category, settings=guide_settings
+    )
+    if not entries:
+        return None
+    origin = _portal_origin(db, audience)
+    guide = [
+        {
+            "title": entry.title,
+            "link": ai_intake_portal_guide.absolute_link(origin, entry.path),
+            "steps": list(entry.steps),
+        }
+        for entry in entries
+    ]
+    state.collected_facts[PORTAL_GUIDANCE_GIVEN_FACT] = True
+    first = guide[0]
+    text = f"{guide_settings.intro} {first['title']}: {first['link']}. " + " ".join(
+        first["steps"]
+    )
+    return ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text=text[:800],
+        metadata={
+            "reason": "portal_guidance",
+            "next_action": "provide_guidance",
+            "response_source": "template",
+            "portal_guide_audience": audience.value,
+            "portal_guide": guide,
+            "acknowledgement_required": state.acknowledgement_required,
+        },
+    )
+
+
+def _portal_origin(db: Session | None, audience: object) -> str:
+    from app.services import ai_intake_portal_guide, email
+
+    try:
+        if audience is ai_intake_portal_guide.PortalAudience.reseller:
+            return str(email._get_app_url(db, next_login_path="/reseller/dashboard"))
+        return str(email.customer_portal_origin(db))
+    except Exception:
+        return ""
+
+
+def _classify_sender(
+    db: Session | None,
+    state: ConversationalState,
+    conversation: InboxConversation,
+) -> None:
+    """Record who the trusted channel endpoint says is writing."""
+
+    if db is None:
+        state.sender_kind = state.sender_kind or ConversationSenderKind.unknown.value
+        return
+    try:
+        sender = classify_conversation_sender(db, _support_read_context(conversation))
+    except SQLAlchemyError:
+        raise
+    except Exception:
+        state.sender_kind = state.sender_kind or ConversationSenderKind.unknown.value
+        return
+    state.sender_kind = sender.kind.value
+    state.sender_reseller_id = str(sender.reseller_id) if sender.reseller_id else None
+
+
+def _claimable_identifiers(
+    state: ConversationalState, policy: dict[str, object]
+) -> tuple[str, ...]:
+    """Permitted identifiers in policy order; Portal ID only for shared senders.
+
+    A reseller's or shared number covers several Customers, so a phone number
+    or email cannot tell them apart: only the Portal ID can.
+    """
+
+    permitted = _permitted_identifiers(policy)
+    if state.sender_kind in {
+        ConversationSenderKind.reseller.value,
+        ConversationSenderKind.shared_number.value,
+    }:
+        return tuple(item for item in permitted if item == "portal_id")
+    return permitted
+
+
+def _supplied_identifier(
+    state: ConversationalState,
+    latest_facts: Mapping[str, object],
+    latest_body: str,
+    identifiers: tuple[str, ...],
+) -> tuple[str, str] | None:
+    """The first permitted identifier in the latest message, in policy order."""
+
+    for identifier_type in identifiers:
+        value = str(latest_facts.get(identifier_type) or "").strip()
+        if value:
+            return identifier_type, value[:255]
+    if "portal_id" in identifiers and state.identity_stage in {
+        IDENTITY_STAGE_AWAITING_IDENTIFIER,
+        IDENTITY_STAGE_AWAITING_CONFIRMATION,
+    }:
+        bare = BARE_PORTAL_ID_RE.match(latest_body or "")
+        if bare is not None:
+            return "portal_id", bare.group(1)
+    return None
+
+
+def _confirmation_answer(text: str) -> bool | None:
+    """Return True for yes, False for no, None when the reply is unclear."""
+
+    yes = CONFIRM_YES_RE.fullmatch(text or "") is not None
+    no = CONFIRM_NO_RE.fullmatch(text or "") is not None
+    if yes == no:
+        return None
+    return yes
+
+
+def _link_claimed_account(
+    state: ConversationalState,
+    policy: dict[str, object],
+    *,
+    provenance: AccountLinkProvenance,
+    account_linker: AccountLinker | None,
+    tool_mode: str,
+) -> ConversationEngineDecision | None:
+    """Link the confirmed account, then (only then) treat it as identified.
+
+    Returns ``None`` to continue the support flow in the same turn, or a
+    handoff when the link cannot be made.  Without a linker only a simulated
+    preview may continue; a live turn never reads an unlinked account.
+    """
+
+    subscriber_id = coerce_uuid(state.claimed_account.get("subscriber_id"))
+    if subscriber_id is None:
+        state.claimed_account = {}
+        return _identity_handoff(policy, state, reason="customer_lookup_unavailable")
+    if account_linker is None:
+        if tool_mode == "simulation":
+            _accept_claimed_account(state, provenance.value)
+            return None
+        return _identity_handoff(policy, state, reason="conversation_link_unavailable")
+    outcome = account_linker(
+        ConfirmedAccountLinkRequest(
+            subscriber_id=subscriber_id,
+            provenance=provenance,
+            reseller_id=(
+                coerce_uuid(state.sender_reseller_id)
+                if provenance is AccountLinkProvenance.reseller_represented_customer
+                else None
+            ),
+        )
+    )
+    if outcome is not AccountLinkOutcome.linked:
+        state.claimed_account = {}
+        state.identity_link_request = {}
+        return _identity_handoff(policy, state, reason="conversation_link_rejected")
+    _accept_claimed_account(state, provenance.value)
+    state.identity_link_request = {**state.identity_link_request, "applied": True}
+    return None
+
+
+def _accept_claimed_account(state: ConversationalState, provenance: str) -> None:
+    """Treat the claim as the conversation's account and request the link."""
+
+    claim = state.claimed_account
+    subscriber_id = str(claim.get("subscriber_id") or "")
+    state.subscriber_id = subscriber_id
+    state.portal_id = _text_or_none(claim.get("account_number"))
+    state.service_account_identity = {
+        "subscriber_id": subscriber_id,
+        "display_name": claim.get("account_name"),
+        "subscriber_status": claim.get("subscriber_status"),
+    }
+    state.identity_stage = IDENTITY_STAGE_CONFIRMED
+    state.identity_outcome = provenance
+    state.identity_link_request = {
+        "provenance": provenance,
+        "subscriber_id": subscriber_id,
+        "reseller_id": claim.get("reseller_id"),
+        "applied": False,
+    }
+
+
+def _support_turn_count(state: ConversationalState) -> int:
+    """Turns spent on the support need itself, excluding identity prompts."""
+
+    return max(0, state.turn_count - state.identity_turn_count)
+
+
+def _identity_question(
+    state: ConversationalState,
+    *,
+    text: str,
+    reason: str,
+    now: datetime,
+) -> ConversationEngineDecision:
+    question = _record_question(
+        state,
+        key=CUSTOMER_IDENTIFIER_REQUEST,
+        expected_fact=CUSTOMER_IDENTIFIER_REQUEST,
+        prompt=text,
+        purpose=(
+            "Ask for one account identifier so the account can be found, without "
+            "requesting a password, PIN, OTP, token, or payment credential."
+        ),
+        priority=1000,
+        priority_source="playbook",
+        required=True,
+        now=now,
+    )
+    state.candidate_question_keys = [question.key]
+    state.effective_question_order = [
+        {
+            "key": question.key,
+            "priority": question.priority,
+            "source": question.priority_source,
+            "required": question.required,
+        }
+    ]
+    return ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text=question.prompt,
+        metadata={
+            "reason": reason,
+            "question_key": question.key,
+            "expected_fact": question.expected_fact,
+            "question_purpose": question.purpose,
+            "question_priority": question.priority,
+            "priority_source": question.priority_source,
+            "question_required": question.required,
+            "candidate_question_keys": list(state.candidate_question_keys),
+            "effective_question_order": list(state.effective_question_order),
+            "acknowledgement_required": state.acknowledgement_required,
+            "next_action": "ask_question",
+            "response_source": "template",
+        },
+    )
+
+
+def _confirmation_decision(
+    state: ConversationalState, *, now: datetime
+) -> ConversationEngineDecision:
+    """Ask the sender to confirm the account name, sent exactly as written.
+
+    The reply contains the account name, so it is marked for verbatim
+    delivery: it is never given to a model to rephrase and never replayed to a
+    model as conversation history.
+    """
+
+    if not state.claimed_account.get("claim_id"):
+        state.claimed_account["claim_id"] = str(uuid4())
+    name = str(state.claimed_account.get("account_name") or "this account")
+    text = (
+        f"I found an account under the name {name}. Is this your account? "
+        "Please reply yes or no."
+    )
+    question = _record_question(
+        state,
+        key="account_confirmation",
+        expected_fact="account_confirmation",
+        prompt=text,
+        purpose="Confirm that the account found belongs to the sender.",
+        priority=1000,
+        priority_source="playbook",
+        required=True,
+        now=now,
+    )
+    return ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text=question.prompt,
+        metadata={
+            "reason": "customer_account_confirmation",
+            "question_key": question.key,
+            "expected_fact": question.expected_fact,
+            "question_purpose": ACCOUNT_NAME_CONFIRMATION_PURPOSE,
+            "verbatim_reply_purpose": ACCOUNT_NAME_CONFIRMATION_PURPOSE,
+            "next_action": "ask_question",
+            "response_source": "template",
+        },
+    )
+
+
+def _identity_handoff(
+    policy: dict[str, object], state: ConversationalState, *, reason: str
+) -> ConversationEngineDecision:
+    state.identity_outcome = reason
+    return _handoff_decision(
+        policy,
+        state,
+        reason=reason,
+        response=_handoff_response(
+            policy,
+            default=(
+                "I couldn't confirm the account, so I'm passing you to a member "
+                "of the team who can help."
+            ),
+        ),
+    )
+
+
+def _identifier_phrase(identifiers: tuple[str, ...]) -> str:
+    labels = [_IDENTIFIER_LABELS[item] for item in identifiers]
+    if len(labels) == 1:
+        return labels[0]
+    return ", ".join(labels[:-1]) + f" or {labels[-1]}"
+
+
+def _identifier_request_question(
+    state: ConversationalState, identifiers: tuple[str, ...]
+) -> str:
+    if state.sender_kind == ConversationSenderKind.reseller.value:
+        return "Please send the Portal ID of the customer account you are asking about."
+    first = _IDENTIFIER_LABELS[identifiers[0]]
+    if len(identifiers) == 1:
+        return f"To check this for you, please send your {first}."
+    others = _identifier_phrase(identifiers[1:])
+    return (
+        f"To check this for you, please send your {first}. If you don't have it, "
+        f"your {others} works too."
+    )
+
+
+def _identifier_retry_question(identifiers: tuple[str, ...]) -> str:
+    return (
+        f"I still need your {_identifier_phrase(identifiers)} to find the account. "
+        "Please send one of those details."
+    )
+
+
+def _identifier_not_found_question(identifiers: tuple[str, ...]) -> str:
+    return (
+        "I couldn't find an account with that. Please check it and send your "
+        f"{_identifier_phrase(identifiers)} again."
+    )
+
+
+def _identifier_after_denial_question(identifiers: tuple[str, ...]) -> str:
+    return (
+        "No problem. Please check the details and send your "
+        f"{_identifier_phrase(identifiers)} again."
+    )
 
 
 def _record_tool_result(
@@ -2340,7 +3196,9 @@ def _record_tool_result(
     result_payload: dict[str, object] = {
         item_key: item_value
         for item_key, item_value in result.items()
-        if item_key not in {"email", "phone"}
+        # Contact details and the account name are never kept in tool
+        # history; the claim lives only in ``state.claimed_account``.
+        if item_key not in {"email", "phone", "account_name"}
     }
     entry: dict[str, object] = {
         "tool": key,
@@ -2364,64 +3222,6 @@ def _requires_identity_before_tools(
         and not state.subscriber_id
         and bool(policy.get("require_identity_before_tools", True))
         and _tool_allowed_for_state(policy, "customer_lookup", state)
-    )
-
-
-def _should_retry_missing_identifier_response(
-    state: ConversationalState,
-    policy: dict[str, object],
-    latest_facts: dict[str, object],
-) -> bool:
-    if not _requires_identity_before_tools(state, policy):
-        return False
-    if _latest_reply_supplied_identifier(latest_facts, policy):
-        return False
-    if not _identifier_was_requested(state, policy):
-        return False
-    return _missing_identifier_retry_count(state) < 1
-
-
-def _latest_reply_supplied_identifier(
-    latest_facts: dict[str, object], policy: dict[str, object]
-) -> bool:
-    return any(
-        latest_facts.get(identifier) for identifier in _permitted_identifiers(policy)
-    )
-
-
-def _identifier_was_requested(
-    state: ConversationalState, policy: dict[str, object]
-) -> bool:
-    requested = set(state.already_requested_fields)
-    if CUSTOMER_IDENTIFIER_REQUEST in requested:
-        return True
-    return any(identifier in requested for identifier in _permitted_identifiers(policy))
-
-
-def _requested_identifier_label(
-    state: ConversationalState, policy: dict[str, object]
-) -> str:
-    for identifier in _permitted_identifiers(policy):
-        if identifier in state.already_requested_fields:
-            return identifier
-    if CUSTOMER_IDENTIFIER_REQUEST in state.already_requested_fields:
-        return _permitted_identifiers(policy)[0]
-    return _permitted_identifiers(policy)[0]
-
-
-def _missing_identifier_retry_count(state: ConversationalState) -> int:
-    value = state.collected_facts.get("missing_identifier_retry_count")
-    if not isinstance(value, int | str):
-        return 0
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _record_missing_identifier_retry(state: ConversationalState) -> None:
-    state.collected_facts["missing_identifier_retry_count"] = (
-        _missing_identifier_retry_count(state) + 1
     )
 
 
@@ -2476,7 +3276,7 @@ def _configured_playbook_decision(
             continue
         playbook_key = _playbook_key(playbook)
         for index, raw_step in enumerate(steps):
-            if not isinstance(raw_step, dict):
+            if not isinstance(raw_step, dict) or raw_step.get("enabled") is False:
                 continue
             condition = raw_step.get("condition")
             if isinstance(condition, dict) and not _condition_matches(state, condition):
@@ -2549,11 +3349,11 @@ def _configured_playbook_decision(
                 response = str(
                     raw_step.get("fallback_response")
                     or raw_step.get("response")
-                    or _field_question(field)
+                    or _field_question(policy, field)
                 )
                 purpose = str(
                     raw_step.get("question_purpose")
-                    or DEFAULT_FACT_PURPOSES.get(_canonical_fact_key(field))
+                    or fact_purpose(policy, _canonical_fact_key(field))
                     or "Obtain the policy-required fact without assuming its value."
                 )[:500]
                 priority = _bounded_int(
@@ -2605,8 +3405,7 @@ def _configured_playbook_decision(
                 return ConversationEngineDecision(
                     action="resolved",
                     state=state,
-                    response_text=response
-                    or "Thanks. I have recorded this as resolved from the details provided.",
+                    response_text=response or _resolved_message(policy),
                     metadata={
                         "reason": str(raw_step.get("reason") or "playbook_resolved"),
                         "playbook": playbook_key,
@@ -2616,16 +3415,19 @@ def _configured_playbook_decision(
                     },
                 )
             if action == "handoff":
+                destination_team_id = _text_or_none(raw_step.get("destination_team_id"))
+                if destination_team_id:
+                    state.destination_team_id = destination_team_id
+                step_response = " ".join(str(raw_step.get("response") or "").split())
                 return _handoff_decision(
                     policy,
                     state,
                     reason=str(raw_step.get("reason") or "playbook_handoff"),
-                    response=_handoff_response(
+                    response=step_response[:HANDOFF_MESSAGE_MAX_CHARS]
+                    if step_response
+                    else _handoff_response(
                         policy,
-                        default=str(
-                            raw_step.get("response")
-                            or "I will pass this to the support team for investigation."
-                        ),
+                        default="I will pass this to the support team for investigation.",
                     ),
                 )
     return None
@@ -2690,13 +3492,17 @@ def _playbook_response(
     return text[:800]
 
 
-def _field_question(field: str) -> str:
+def _field_question(policy: Mapping[str, object], field: str) -> str:
     if field in SUPPORTED_IDENTIFIER_TYPES:
-        return _identifier_question(field)
-    return SAFE_FALLBACK_QUESTION_COPY.get(
-        _canonical_fact_key(field),
-        "Please share that detail so I can continue safely.",
+        return f"Please send your {_IDENTIFIER_LABELS[field]}."
+    return (
+        fact_question(policy, _canonical_fact_key(field))
+        or "Please share that detail so I can continue safely."
     )
+
+
+def _resolved_message(policy: Mapping[str, object]) -> str:
+    return str(policy.get("resolved_message") or "") or DEFAULT_RESOLVED_MESSAGE
 
 
 def _configured_troubleshooting_decision(
@@ -2767,11 +3573,11 @@ def _configured_troubleshooting_decision(
                 response = str(
                     raw.get("fallback_response")
                     or raw.get("response")
-                    or _field_question(field)
+                    or _field_question(policy, field)
                 )
                 purpose = str(
                     raw.get("question_purpose")
-                    or DEFAULT_FACT_PURPOSES.get(_canonical_fact_key(field))
+                    or fact_purpose(policy, _canonical_fact_key(field))
                     or "Obtain the policy-required fact without assuming its value."
                 )[:500]
                 question = _record_question(
@@ -2819,8 +3625,7 @@ def _configured_troubleshooting_decision(
             return ConversationEngineDecision(
                 action="resolved",
                 state=state,
-                response_text=response
-                or "Thanks. I have recorded this as resolved from the details provided.",
+                response_text=response or _resolved_message(policy),
                 metadata={
                     "reason": "troubleshooting_resolved",
                     "acknowledgement_required": state.acknowledgement_required,
@@ -2829,16 +3634,19 @@ def _configured_troubleshooting_decision(
                 },
             )
         if action == "handoff":
+            destination_team_id = _text_or_none(raw.get("destination_team_id"))
+            if destination_team_id:
+                state.destination_team_id = destination_team_id
+            rule_response = " ".join(str(raw.get("response") or "").split())
             return _handoff_decision(
                 policy,
                 state,
                 reason=str(raw.get("reason") or "troubleshooting_rule"),
-                response=_handoff_response(
+                response=rule_response[:HANDOFF_MESSAGE_MAX_CHARS]
+                if rule_response
+                else _handoff_response(
                     policy,
-                    default=str(
-                        raw.get("response")
-                        or "I will pass this to the support team for investigation."
-                    ),
+                    default="I will pass this to the support team for investigation.",
                 ),
             )
     return None
@@ -2934,8 +3742,10 @@ def _condition_matches(
 
 
 def _field_value(state: ConversationalState, field: str) -> object:
-    if field in {"portal_id", "registered_email", "registered_phone"}:
-        return getattr(state, field)
+    if field == "portal_id":
+        return state.portal_id
+    if field in _IDENTIFIER_KIND_BY_FIELD:
+        return None
     return state.collected_facts.get(field)
 
 
@@ -2943,6 +3753,10 @@ def _compare_value(value: object, condition: dict[str, object]) -> bool:
     expected = condition.get("value", condition.get("equals"))
     operator = str(condition.get("operator") or "equals").strip()
     if operator in {"is", "equals", "=="}:
+        if isinstance(value, bool) or isinstance(expected, bool):
+            # Facts such as router_powered are booleans; the editor stores
+            # the expected value as text ("true" / "false").
+            return str(value).strip().lower() == str(expected).strip().lower()
         return str(value or "").strip() == str(expected or "").strip()
     if operator == "contains":
         return str(expected or "").strip().lower() in str(value or "").lower()
@@ -2973,11 +3787,98 @@ def _compare_number(value: int, condition: dict[str, object]) -> bool:
 def _should_handoff_after_classification(
     state: ConversationalState, policy: dict[str, object]
 ) -> bool:
-    if not bool(policy.get("handoff_after_classification", False)):
-        return False
     if state.classification_requires_follow_up:
         return False
-    return bool(state.current_intent and state.confidence is not None)
+    if not (state.current_intent and state.confidence is not None):
+        return False
+    if bool(policy.get("handoff_after_classification", False)):
+        return True
+    return _intent_hands_off(policy, state.current_intent)
+
+
+def _intent_hands_off(policy: Mapping[str, object], intent: str) -> bool:
+    """An enabled intent definition marked "hand off" skips AI troubleshooting."""
+
+    for raw in _enabled_intent_definitions(policy):
+        definition = _dict(raw)
+        if str(definition.get("intent") or definition.get("key") or "") != intent:
+            continue
+        handoff = definition.get("handoff")
+        if isinstance(handoff, Mapping):
+            return bool(handoff.get("enabled"))
+        return bool(handoff)
+    return False
+
+
+def automation_question_kind(text: str) -> str | None:
+    """Which configured direct-question reply a message asks for, if any.
+
+    Only a short message that is itself the question qualifies; a question
+    embedded in a support report is left to the normal flow, and an explicit
+    request to be transferred is a human request, not a question.
+    """
+
+    value = " ".join(str(text or "").split())
+    if not value or len(value) > AUTOMATION_QUESTION_MAX_CHARS:
+        return None
+    if EXPLICIT_HUMAN_TRANSFER_RE.search(value):
+        return None
+    if AUTOMATION_QUESTION_RE.search(value):
+        return "direct_ai_question"
+    if HUMAN_IDENTITY_QUESTION_RE.search(value):
+        return "direct_human_question"
+    return None
+
+
+def automation_question_decision(
+    state: ConversationalState,
+    policy: dict[str, object],
+    *,
+    latest_body: str,
+    human_requested_before_turn: bool,
+) -> ConversationEngineDecision | None:
+    if human_requested_before_turn:
+        return None
+    kind = automation_question_kind(latest_body)
+    if kind is None:
+        return None
+    templates = _dict(policy.get("direct_question_templates"))
+    response = " ".join(str(templates.get(kind) or "").split())
+    if not response:
+        return None
+    state.human_requested = False
+    return ConversationEngineDecision(
+        action="respond",
+        state=state,
+        response_text=response[:HANDOFF_MESSAGE_MAX_CHARS],
+        metadata={
+            "reason": kind,
+            "acknowledgement_required": state.acknowledgement_required,
+            "next_action": "answer_automation_question",
+            "response_source": "policy_template",
+            "verbatim_reply_purpose": AUTOMATION_QUESTION_REPLY_PURPOSE,
+        },
+    )
+
+
+def account_status_requires_billing(state: ConversationalState) -> bool:
+    status = str(state.service_account_identity.get("subscriber_status") or "")
+    return bool(state.subscriber_id) and status in {"blocked", "suspended"}
+
+
+def account_status_handoff(
+    state: ConversationalState, policy: dict[str, object]
+) -> ConversationEngineDecision | None:
+    if not account_status_requires_billing(state):
+        return None
+    return _handoff_decision(
+        policy,
+        state,
+        reason="account_status_billing",
+        response=_handoff_response(
+            policy, default="I'll pass this to our billing team so they can help."
+        ),
+    )
 
 
 def _handoff_decision(
@@ -3010,7 +3911,7 @@ def _handoff_decision(
 def _handoff_response(policy: dict[str, object], *, default: str) -> str:
     configured = _dict(policy.get("handoff")).get("customer_message")
     text = str(configured or "").strip()
-    return text[:800] if text else default
+    return text[:HANDOFF_MESSAGE_MAX_CHARS] if text else default
 
 
 def _summary_values(
@@ -3063,6 +3964,8 @@ def _summary_values(
     return {
         "customer": customer,
         "account": account,
+        "claimed_account": _claimed_account_summary(state),
+        "identity_status": _identity_status_summary(state),
         "portal_id": state.portal_id or "",
         "channel": channel,
         "issue": str(issue or ""),
@@ -3078,11 +3981,51 @@ def _summary_values(
     }
 
 
+_IDENTITY_STATUS_LABELS: dict[str, str] = {
+    LINK_PROVENANCE_CUSTOMER_CONFIRMED: "Linked: customer confirmed the account name in chat",
+    LINK_PROVENANCE_RESELLER_REPRESENTED: "Linked: represented by the reseller that owns it",
+    "customer_account_not_confirmed": "Not verified: customer did not confirm the account",
+    "customer_confirmation_unclear": "Not verified: confirmation answer was unclear",
+    "customer_unidentified": "Not verified: no account found for the details given",
+    "reseller_customer_mismatch": "Not verified: account is not one of this reseller's customers",
+    "customer_identifier_not_permitted": "Not verified: no permitted identifier for this sender",
+    "customer_lookup_unavailable": "Not verified: account lookup was unavailable",
+}
+
+
+def _identity_status_summary(state: ConversationalState) -> str:
+    if not state.identity_outcome:
+        return ""
+    return _IDENTITY_STATUS_LABELS.get(
+        state.identity_outcome, f"Not verified: {state.identity_outcome}"
+    )
+
+
+def _claimed_account_summary(state: ConversationalState) -> str:
+    """An account the sender claimed but did not confirm; only real accounts."""
+
+    claim = state.claimed_account
+    if state.subscriber_id or not claim.get("subscriber_id"):
+        return ""
+    parts = [
+        str(claim.get("account_number") or "").strip(),
+        str(claim.get("account_name") or "").strip(),
+        (
+            f"status {claim.get('subscriber_status')}"
+            if claim.get("subscriber_status")
+            else ""
+        ),
+    ]
+    return ", ".join(part for part in parts if part)
+
+
 def _default_handoff_summary(values: dict[str, str]) -> str:
     sections = [
         ("AI Intake Summary", "AI Intake Summary"),
         ("Customer", values["customer"]),
         ("Account / Portal ID", values["account"] or values["portal_id"]),
+        ("Identity", values["identity_status"]),
+        ("Claimed account (not verified)", values["claimed_account"]),
         ("Channel", values["channel"]),
         ("Issue", values["issue"]),
         ("Detected intent", values["intent"]),
@@ -3124,97 +4067,16 @@ def _strip_empty_summary_lines(text: str) -> str:
     return "\n".join(lines)
 
 
-def _identifier_question(identifier_type: str) -> str:
-    if identifier_type == "portal_id":
-        return "Please send your Portal ID or account number so I can identify the service."
-    if identifier_type == "registered_email":
-        return "Please send the registered email on the account so I can identify it."
-    if identifier_type == "registered_phone":
-        return "Please send the registered phone number on the account."
-    if identifier_type == CUSTOMER_IDENTIFIER_REQUEST:
-        return (
-            "Please send the registered phone number, registered email, or "
-            "Portal ID on the account."
-        )
-    return "Please share that detail so I can continue checking this."
-
-
-def _identifier_question_purpose(identifier_type: str) -> str:
-    labels = {
-        "portal_id": "Portal or account ID",
-        "registered_email": "registered email address",
-        "registered_phone": "registered phone number",
-        CUSTOMER_IDENTIFIER_REQUEST: "one policy-permitted account identifier",
-    }
-    label = labels.get(identifier_type, "policy-permitted account identifier")
-    return (
-        f"Request the customer's {label} so the account can be identified, without "
-        "requesting a password, PIN, OTP, token, or payment credential."
-    )
-
-
-def _identifier_retry_question(identifier_type: str) -> str:
-    if identifier_type == CUSTOMER_IDENTIFIER_REQUEST:
-        return (
-            "I still need the registered phone number, registered email, or "
-            "Portal ID on the account. Please send one of those details."
-        )
-    if identifier_type == "portal_id":
-        return "I still need the Portal ID or account number for the service."
-    if identifier_type == "registered_email":
-        return "I still need the registered email on the account."
-    if identifier_type == "registered_phone":
-        return "I still need the registered phone number on the account."
-    return "I still need that detail so I can continue checking this."
-
-
-def _turn_limit_handoff_response(
-    state: ConversationalState, policy: dict[str, object]
-) -> str:
-    if _requires_identity_before_tools(state, policy) and not state.subscriber_id:
-        return (
-            "I could not safely identify the account from the details provided. "
-            "I will pass this to the support team."
-        )
-    return "I will pass the details I have collected to the support team."
-
-
-def _next_identifier_to_request(
-    state: ConversationalState, policy: dict[str, object]
-) -> str | None:
-    for identifier in _permitted_identifiers(policy):
-        if _identifier_supplied(state, identifier):
-            continue
-        if identifier in state.already_requested_fields:
-            continue
-        return identifier
-    return None
-
-
-def _identifier_value(state: ConversationalState, identifier_type: str) -> str | None:
-    if identifier_type == "portal_id":
-        return state.portal_id
-    if identifier_type == "registered_email":
-        return state.registered_email
-    if identifier_type == "registered_phone":
-        return state.registered_phone
-    return None
-
-
-def _identifier_supplied(state: ConversationalState, identifier_type: str) -> bool:
-    return bool(_identifier_value(state, identifier_type))
-
-
 def _permitted_identifiers(policy: dict[str, object]) -> tuple[str, ...]:
-    """Return the identifier request order the policy declared.
+    """Return the identifier order the policy declared.
 
     The declared order is authoritative and is the single source consumed by
-    both prompting (`_next_identifier_to_request`) and identification lookup
-    (`_identify_customer`). Values are kept in declaration order,
-    de-duplicated by first occurrence, and unsupported values are dropped
-    without reordering the valid ones. The engine never imposes a canonical
-    order over a declared one; when no order is configured the historical
-    default applies.
+    both the identifier question (`_identifier_request_question`) and the
+    choice of which typed identifier to look up (`_supplied_identifier`).
+    Values are kept in declaration order, de-duplicated by first occurrence,
+    and unsupported values are dropped without reordering the valid ones. The
+    engine never imposes a canonical order over a declared one; when no order
+    is configured the default (Portal ID, phone, email) applies.
     """
     raw = policy.get("permitted_identifiers")
     if isinstance(raw, str):
@@ -3245,7 +4107,7 @@ def _tool_enabled_for_intent(
 ) -> bool:
     if not _tool_enabled(policy, key):
         return False
-    for raw in _list(policy.get("intent_definitions")):
+    for raw in _enabled_intent_definitions(policy):
         definition = _dict(raw)
         definition_intent = str(
             definition.get("intent") or definition.get("key") or ""
@@ -3266,7 +4128,7 @@ def _tool_allowed_for_state(
     if plan is None and _has_explicit_inquiry_policy(policy):
         return False
     if plan is None and source == "default_policy":
-        for raw in _list(policy.get("intent_definitions")):
+        for raw in _enabled_intent_definitions(policy):
             definition = _dict(raw)
             if str(definition.get("intent") or definition.get("key") or "") != str(
                 state.current_intent or ""
@@ -3341,6 +4203,20 @@ def _dict_list(value: object) -> list[dict[str, object]]:
     if not isinstance(value, list):
         return []
     return [dict(item) for item in value if isinstance(item, dict)]
+
+
+def _enabled_intent_definitions(policy: Mapping[str, object]) -> list[object]:
+    """Intent definitions that take effect at runtime.
+
+    A definition the admin switched off is kept on the version but neither
+    dictates questions nor narrows tools.
+    """
+
+    return [
+        raw
+        for raw in _list(policy.get("intent_definitions"))
+        if not (isinstance(raw, Mapping) and raw.get("enabled") is False)
+    ]
 
 
 def _list(value: object) -> list[Any]:

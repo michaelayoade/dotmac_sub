@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Literal
@@ -1366,6 +1367,14 @@ def team_inbox_contact_context(
             "can_manage_leads": can(request, "crm:lead:write"),
             "can_link_customer": can(request, "support:ticket:update")
             and can(request, "support:inbox:contact_link"),
+            "conversation_only_link": (
+                team_inbox_contact_links.resolve_conversation_only_link(
+                    db, conversation_id
+                )
+            ),
+            "reviewable_account_claim": team_inbox_contact_links.resolve_reviewable_account_claim(
+                db, conversation_id=conversation_id
+            ),
             "contact_context": contact_context,
             "customer_history_brief": customer_history_brief,
             "lead_intake_invitations": lead_intake.invitation_for_conversation(
@@ -3256,6 +3265,54 @@ def team_inbox_contact_link(
 
 
 @router.post(
+    "/{conversation_id}/claimed-account-link",
+    dependencies=[
+        Depends(require_permission("support:ticket:update")),
+        Depends(require_permission("support:inbox:contact_link")),
+    ],
+)
+def team_inbox_claimed_account_link(
+    conversation_id: UUID,
+    request: Request,
+    subscriber_id: UUID = Form(...),
+    claim_id: UUID = Form(...),
+    db: Session = Depends(get_db),
+):
+    actor_person_id = _actor_uuid_from_request(request)
+    if actor_person_id is None:
+        return _detail_redirect(
+            conversation_id, status="error", message="Agent identity is required."
+        )
+    _prepare_mutation(db)
+    try:
+        team_inbox_commands.review_claimed_account(
+            db,
+            command=team_inbox_commands.ReviewClaimedAccountCommand(
+                context=CommandContext.system(
+                    actor=f"person:{actor_person_id}",
+                    scope="team-inbox:claimed-account-link",
+                    reason="reviewed account claim for this conversation",
+                ),
+                conversation_id=conversation_id,
+                subscriber_id=subscriber_id,
+                review=team_inbox_contact_links.ClaimedAccountReview(
+                    claim_id=claim_id, actor_person_id=actor_person_id
+                ),
+            ),
+        )
+    except (
+        team_inbox_commands.InboxCommandError,
+        team_inbox_contact_links.ContactLinkError,
+    ) as exc:
+        return _detail_redirect(conversation_id, status="error", message=str(exc))
+    return _detail_redirect(
+        conversation_id,
+        status="success",
+        message="Customer linked to this conversation only.",
+    )
+
+
+@router.post(
     "/{conversation_id}/represented-customer",
     dependencies=[Depends(require_permission("support:ticket:update"))],
 )
@@ -4181,6 +4238,121 @@ def _mailbox_routes_redirect(*, status: str, message: str) -> RedirectResponse:
     return response
 
 
+@dataclass(frozen=True, slots=True)
+class _AiBehaviourSettingsForm:
+    """Raw editor fields for the behaviour settings; the owner validates them."""
+
+    present: bool
+    allow_category_menu_clarification: bool
+    require_identity_before_tools: bool
+    tool_failure_handoff: tuple[str, ...]
+    identity_lookup_limit: int | None
+    classifier_history_messages: int | None
+    additional_handoff_phrases: str | None
+    fact_question_key: tuple[str, ...]
+    fact_question_text: tuple[str, ...]
+    fact_question_purpose: tuple[str, ...]
+    inquiry_plans_enabled: bool
+    inquiry_plans_json: str | None
+    playbooks_json: str | None
+    portal_guide_enabled: bool
+    portal_guide_intro: str | None
+    portal_guide_key: tuple[str, ...]
+    portal_guide_title: tuple[str, ...]
+    portal_guide_steps: tuple[str, ...]
+    portal_guide_entry_enabled: tuple[str, ...]
+
+
+def _form_json_list(raw: str | None, *, label: str) -> list[object] | None:
+    if not str(raw or "").strip():
+        return None
+    value = json.loads(str(raw))
+    if not isinstance(value, list):
+        raise ValueError(f"{label} must be a JSON list.")
+    return value
+
+
+def _ai_behaviour_settings_from_form(
+    form: _AiBehaviourSettingsForm,
+) -> dict[str, object]:
+    """Map editor fields onto conversation_policy keys.
+
+    A key is only included when the editor sent it, so a client that does not
+    know a setting leaves the saved value alone. ``None`` removes a setting.
+    """
+
+    settings: dict[str, object] = {}
+    if form.present:
+        settings["allow_category_menu_clarification"] = bool(
+            form.allow_category_menu_clarification
+        )
+        settings["require_identity_before_tools"] = bool(
+            form.require_identity_before_tools
+        )
+        failure_handoffs: dict[str, list[str]] = {}
+        for item in form.tool_failure_handoff:
+            tool, _, status = str(item).partition(":")
+            if tool.strip() and status.strip():
+                failure_handoffs.setdefault(tool.strip(), []).append(status.strip())
+        settings["tool_failure_handoff_statuses"] = failure_handoffs
+    if form.identity_lookup_limit is not None:
+        settings["identity_lookup_limit"] = form.identity_lookup_limit
+    if form.classifier_history_messages is not None:
+        settings["classifier_history_messages"] = form.classifier_history_messages
+    if form.additional_handoff_phrases is not None:
+        settings["additional_handoff_phrases"] = [
+            line.strip()
+            for line in form.additional_handoff_phrases.splitlines()
+            if line.strip()
+        ]
+    if form.fact_question_key:
+        settings["fact_questions"] = {
+            key: {
+                "question": form.fact_question_text[index]
+                if index < len(form.fact_question_text)
+                else "",
+                "purpose": form.fact_question_purpose[index]
+                if index < len(form.fact_question_purpose)
+                else "",
+            }
+            for index, key in enumerate(form.fact_question_key)
+            if key.strip()
+        }
+    if form.inquiry_plans_json is not None:
+        settings["inquiry_plans"] = (
+            _form_json_list(form.inquiry_plans_json, label="Question plans") or []
+            if form.inquiry_plans_enabled
+            else None
+        )
+    if form.playbooks_json is not None:
+        settings["playbooks"] = (
+            _form_json_list(form.playbooks_json, label="Playbooks") or []
+        )
+        settings["first_line_playbooks"] = None
+    if form.portal_guide_key:
+        enabled_keys = set(form.portal_guide_entry_enabled)
+        settings["portal_guide"] = {
+            "enabled": bool(form.portal_guide_enabled),
+            "intro": form.portal_guide_intro or "",
+            "entries": {
+                key: {
+                    "title": form.portal_guide_title[index]
+                    if index < len(form.portal_guide_title)
+                    else "",
+                    "steps": (
+                        form.portal_guide_steps[index]
+                        if index < len(form.portal_guide_steps)
+                        else ""
+                    ).splitlines(),
+                    "enabled": key in enabled_keys,
+                }
+                for index, key in enumerate(form.portal_guide_key)
+                if key.strip()
+            },
+        }
+    return settings
+
+
 @settings_router.post(
     "/ai-intake-policy/draft",
     dependencies=[Depends(require_permission("support:ticket:update"))],
@@ -4202,6 +4374,7 @@ def team_inbox_ai_intake_policy_draft_update(
     request_portal_id: bool = Form(default=True),
     request_registered_email: bool = Form(default=True),
     request_registered_phone: bool = Form(default=True),
+    identifier_order: str | None = Form(default=None),
     enable_customer_lookup_tool: bool = Form(default=True),
     enable_subscriber_monitoring_tool: bool = Form(default=False),
     max_conversation_turns: int = Form(default=6),
@@ -4213,25 +4386,15 @@ def team_inbox_ai_intake_policy_draft_update(
     intent_key: list[str] = Form(default=[]),
     intent_display_name: list[str] = Form(default=[]),
     intent_description: list[str] = Form(default=[]),
-    intent_category: list[str] = Form(default=[]),
     intent_examples: list[str] = Form(default=[]),
     intent_enabled: list[str] = Form(default=[]),
-    intent_priority: list[int] = Form(default=[]),
     intent_route_team_id: list[str] = Form(default=[]),
     intent_allowed_tools: list[str] = Form(default=[]),
     intent_required_fields: list[str] = Form(default=[]),
     intent_handoff: list[str] = Form(default=[]),
-    rule_condition_type: list[str] = Form(default=[]),
-    rule_condition_value: list[str] = Form(default=[]),
-    rule_condition_operator: list[str] = Form(default=[]),
-    rule_action: list[str] = Form(default=[]),
-    rule_tool: list[str] = Form(default=[]),
-    rule_guidance: list[str] = Form(default=[]),
-    rule_destination_team_id: list[str] = Form(default=[]),
-    rule_enabled: list[str] = Form(default=[]),
     fallback_team_id: str | None = Form(default=None),
     data_cleaning_support_team_id: str | None = Form(default=None),
-    display_name: str | None = Form(default="Dotmac Support"),
+    display_name: str | None = Form(default=None),
     welcome_message: str | None = Form(default=None),
     greeting_only_message: str | None = Form(default=None),
     standard_handoff_message: str | None = Form(default=None),
@@ -4242,6 +4405,7 @@ def team_inbox_ai_intake_policy_draft_update(
     generic_clarification_question: str = Form(default=""),
     customer_type_clarification_question: str = Form(default=""),
     business_tone: str | None = Form(default=None),
+    prospect_guide: str | None = Form(default=None),
     approved_isp_information: str | None = Form(default=None),
     queue_initial_template: str | None = Form(default=None),
     queue_position_update_template: str | None = Form(default=None),
@@ -4253,15 +4417,47 @@ def team_inbox_ai_intake_policy_draft_update(
     data_cleanup_prompt: str | None = Form(default=None),
     data_cleanup_gender_choices_json: str | None = Form(default=None),
     data_cleanup_dob_formats: str | None = Form(default=None),
+    data_cleanup_max_attempts: int = Form(default=2),
+    behaviour_settings_present: bool = Form(default=False),
+    allow_category_menu_clarification: bool = Form(default=False),
+    require_identity_before_tools: bool = Form(default=False),
+    tool_failure_handoff: list[str] = Form(default=[]),
+    identity_lookup_limit: int | None = Form(default=None),
+    classifier_history_messages: int | None = Form(default=None),
+    additional_handoff_phrases: str | None = Form(default=None),
+    resolved_message: str | None = Form(default=None),
+    fact_question_key: list[str] = Form(default=[]),
+    fact_question_text: list[str] = Form(default=[]),
+    fact_question_purpose: list[str] = Form(default=[]),
+    inquiry_plans_enabled: bool = Form(default=False),
+    inquiry_plans_json: str | None = Form(default=None),
+    playbooks_json: str | None = Form(default=None),
+    portal_guide_enabled: bool = Form(default=False),
+    portal_guide_intro: str | None = Form(default=None),
+    portal_guide_key: list[str] = Form(default=[]),
+    portal_guide_title: list[str] = Form(default=[]),
+    portal_guide_steps: list[str] = Form(default=[]),
+    portal_guide_entry_enabled: list[str] = Form(default=[]),
     instructions: str | None = Form(default=None),
     department_mappings_json: str | None = Form(default=None),
     replace_existing_draft: bool = Form(default=True),
+    expected_draft_version_id: str | None = Form(default=None),
+    expected_draft_revision: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
     actor_person_id = _actor_uuid_from_request(request)
     if actor_person_id is None:
         return _routes_redirect(status="error", message="Agent identity is required.")
     try:
+        expected_draft_uuid = _uuid_form_value(expected_draft_version_id)
+        expected_draft = (
+            ai_conversation_intake.AiPolicyDraftRevision(
+                version_id=expected_draft_uuid,
+                revision=int(str(expected_draft_revision or "0").strip() or 0),
+            )
+            if expected_draft_uuid is not None
+            else None
+        )
         visual_intents: list[dict[str, object]] = []
         visual_mappings: list[dict[str, object]] = []
         for index, key in enumerate(intent_key):
@@ -4270,14 +4466,6 @@ def team_inbox_ai_intake_policy_draft_update(
                 continue
             route_team_id = (
                 intent_route_team_id[index] if index < len(intent_route_team_id) else ""
-            )
-            priority = (
-                int(intent_priority[index]) if index < len(intent_priority) else index
-            )
-            category = (
-                intent_category[index].strip()
-                if index < len(intent_category) and intent_category[index].strip()
-                else clean_key
             )
             examples = [
                 item.strip()
@@ -4319,10 +4507,8 @@ def team_inbox_ai_intake_policy_draft_update(
                     "description": intent_description[index].strip()
                     if index < len(intent_description)
                     else "",
-                    "category": category,
                     "examples": examples,
                     "enabled": enabled,
-                    "priority": priority,
                     "allowed_tools": tools,
                     "required_fields": required_fields,
                     "handoff": {"enabled": handoff_enabled},
@@ -4392,26 +4578,29 @@ def team_inbox_ai_intake_policy_draft_update(
         data_cleanup_policy = {
             "production_collection_enabled": False,
             "prompt": data_cleanup_prompt or "",
-            "max_attempts": 2,
+            "max_attempts": max(1, min(int(data_cleanup_max_attempts), 2)),
             "gender_choices": gender_choices,
             "dob_formats": dob_formats,
-            "eligible_channels": [
-                "whatsapp",
-                "facebook_messenger",
-                "instagram_dm",
-            ],
             "support_team_id": str(_uuid_form_value(data_cleaning_support_team_id))
             if _uuid_form_value(data_cleaning_support_team_id)
             else None,
         }
+        identifier_enabled = {
+            "portal_id": request_portal_id,
+            "registered_phone": request_registered_phone,
+            "registered_email": request_registered_email,
+        }
+        requested_order = [
+            item.strip()
+            for item in str(identifier_order or "").split(",")
+            if item.strip() in identifier_enabled
+        ]
         permitted_identifiers = tuple(
             item
-            for item, enabled in (
-                ("registered_phone", request_registered_phone),
-                ("registered_email", request_registered_email),
-                ("portal_id", request_portal_id),
+            for item in dict.fromkeys(
+                [*requested_order, "portal_id", "registered_phone", "registered_email"]
             )
-            if enabled
+            if identifier_enabled[item]
         )
         tool_config = {
             "customer_lookup": {"enabled": bool(enable_customer_lookup_tool)},
@@ -4419,76 +4608,10 @@ def team_inbox_ai_intake_policy_draft_update(
                 "enabled": bool(enable_subscriber_monitoring_tool)
             },
         }
-        visual_rules: list[dict[str, object]] = []
-        for index, condition_type in enumerate(rule_condition_type):
-            clean_type = str(condition_type or "").strip()
-            if not clean_type:
-                continue
-            enabled = (
-                rule_enabled[index] if index < len(rule_enabled) else "true"
-            ) == "true"
-            condition_value = (
-                rule_condition_value[index].strip()
-                if index < len(rule_condition_value)
-                else ""
-            )
-            operator = (
-                rule_condition_operator[index].strip()
-                if index < len(rule_condition_operator)
-                else "equals"
-            )
-            condition: dict[str, object] = {"type": clean_type, "operator": operator}
-            if clean_type == "intent":
-                condition["intent"] = condition_value
-            elif clean_type == "category":
-                condition["category"] = condition_value
-            elif clean_type == "customer_identified":
-                condition["customer_identified"] = condition_value == "true"
-            elif clean_type == "human_requested":
-                condition["human_requested"] = condition_value == "true"
-            elif clean_type == "turn_count":
-                condition["turn_count"] = int(condition_value or "0")
-            elif clean_type == "monitoring_status":
-                condition["monitoring_status"] = condition_value
-            elif clean_type in {"radius_status", "ont_status"}:
-                condition["value"] = condition_value
-            elif clean_type.startswith("field:"):
-                condition["type"] = "field_value"
-                condition["field"] = clean_type.removeprefix("field:")
-                condition["value"] = condition_value
-            else:
-                condition["type"] = "field_value"
-                condition["field"] = clean_type
-                condition["value"] = condition_value
-            visual_rules.append(
-                {
-                    "condition": condition,
-                    "action": rule_action[index].strip()
-                    if index < len(rule_action)
-                    else "",
-                    "tool": rule_tool[index].strip() if index < len(rule_tool) else "",
-                    "response": rule_guidance[index].strip()
-                    if index < len(rule_guidance)
-                    else "",
-                    "destination_team_id": str(
-                        _uuid_form_value(
-                            rule_destination_team_id[index]
-                            if index < len(rule_destination_team_id)
-                            else None
-                        )
-                        or ""
-                    ),
-                    "enabled": enabled,
-                }
-            )
         troubleshooting_rules = (
-            visual_rules
-            if visual_rules
-            else (
-                json.loads(troubleshooting_rules_json)
-                if troubleshooting_rules_json
-                else None
-            )
+            json.loads(str(troubleshooting_rules_json))
+            if str(troubleshooting_rules_json or "").strip()
+            else None
         )
         if troubleshooting_rules is not None and not isinstance(
             troubleshooting_rules, list
@@ -4502,13 +4625,14 @@ def team_inbox_ai_intake_policy_draft_update(
             "direct_ai_question": direct_ai_question_message or "",
             "direct_human_question": direct_human_question_message or "",
         }
+        if resolved_message is not None:
+            conversation_templates["resolved_message"] = resolved_message
         channel_overrides = (
             json.loads(channel_overrides_json) if channel_overrides_json else {}
         )
         if channel_overrides and not isinstance(channel_overrides, dict):
             raise ValueError("Channel overrides must be a JSON object.")
         conversation_policy = {
-            "require_identity_before_tools": True,
             "handoff_after_classification": bool(handoff_after_classification),
             "max_turns": max(1, min(int(max_conversation_turns), 10)),
             "handoff": {
@@ -4521,6 +4645,34 @@ def team_inbox_ai_intake_policy_draft_update(
         }
         if troubleshooting_rules is not None:
             conversation_policy["troubleshooting_rules"] = troubleshooting_rules
+        conversation_policy["prospect_guide"] = (prospect_guide or "").strip()[
+            : ai_conversation_intake.PROSPECT_GUIDE_MAX_CHARS
+        ]
+        conversation_policy.update(
+            _ai_behaviour_settings_from_form(
+                _AiBehaviourSettingsForm(
+                    present=behaviour_settings_present,
+                    allow_category_menu_clarification=allow_category_menu_clarification,
+                    require_identity_before_tools=require_identity_before_tools,
+                    tool_failure_handoff=tuple(tool_failure_handoff),
+                    identity_lookup_limit=identity_lookup_limit,
+                    classifier_history_messages=classifier_history_messages,
+                    additional_handoff_phrases=additional_handoff_phrases,
+                    fact_question_key=tuple(fact_question_key),
+                    fact_question_text=tuple(fact_question_text),
+                    fact_question_purpose=tuple(fact_question_purpose),
+                    inquiry_plans_enabled=inquiry_plans_enabled,
+                    inquiry_plans_json=inquiry_plans_json,
+                    playbooks_json=playbooks_json,
+                    portal_guide_enabled=portal_guide_enabled,
+                    portal_guide_intro=portal_guide_intro,
+                    portal_guide_key=tuple(portal_guide_key),
+                    portal_guide_title=tuple(portal_guide_title),
+                    portal_guide_steps=tuple(portal_guide_steps),
+                    portal_guide_entry_enabled=tuple(portal_guide_entry_enabled),
+                )
+            )
+        )
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         return _routes_redirect(status="error", message=str(exc))
 
@@ -4567,6 +4719,7 @@ def team_inbox_ai_intake_policy_draft_update(
                 conversation_templates=conversation_templates,
                 channel_overrides=channel_overrides,
                 replace_existing_draft=replace_existing_draft,
+                expected_draft=expected_draft,
             ),
         )
     except DomainError as exc:

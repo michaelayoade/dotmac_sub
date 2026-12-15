@@ -738,7 +738,7 @@ def _recent_intake_context(
         db.query(InboxMessage)
         .filter(InboxMessage.conversation_id == conversation_id)
         .order_by(InboxMessage.created_at.desc())
-        .limit(ai_intake.MAX_RECENT_MESSAGES)
+        .limit(ai_intake.CLASSIFIER_HISTORY_MAX_MESSAGES)
         .all()
     )
     context: list[AiIntakeContextMessage] = []

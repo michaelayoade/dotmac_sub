@@ -592,3 +592,57 @@ def build_portal_account_health(
         customer_primary_action_url=_customer_action_url(primary_action),
         as_of=evaluated_at,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SupportConnectionDiagnosis:
+    """The customer-safe diagnosis the portal shows, for support consumers.
+
+    It carries exactly the portal's customer copy (headline, message, advice)
+    and the area-outage overlay, so a support assistant explaining a fault can
+    never say more, or something different, than the Customer's own portal.
+    """
+
+    state: str
+    headline: str
+    message: str
+    advice: str | None
+    area_outage: bool
+    checked_at: datetime
+
+
+def project_support_connection_diagnosis(
+    db: Session,
+    account_id: UUID,
+    *,
+    as_of: datetime | None = None,
+) -> tuple[SupportConnectionDiagnosis, ...]:
+    """Return the portal diagnosis for each active service of one account.
+
+    Inactive services and unavailable assessments are omitted rather than
+    invented; an empty result means no diagnosis is available.
+    """
+
+    evaluated_at = as_of or datetime.now(UTC)
+    cohort = resolve_operational_subscription_cohort(
+        db,
+        subscriber_id=coerce_uuid(account_id),
+        as_of=evaluated_at,
+    )
+    diagnoses: list[SupportConnectionDiagnosis] = []
+    for subscription in cohort.subscriptions:
+        value = _connection_diagnosis(db, subscription)
+        diagnosis = value.value if value.is_present else None
+        if not isinstance(diagnosis, PortalConnectionDiagnosis):
+            continue
+        diagnoses.append(
+            SupportConnectionDiagnosis(
+                state=diagnosis.state,
+                headline=diagnosis.headline,
+                message=diagnosis.message,
+                advice=diagnosis.advice,
+                area_outage=diagnosis.area_outage,
+                checked_at=diagnosis.checked_at,
+            )
+        )
+    return tuple(diagnoses)

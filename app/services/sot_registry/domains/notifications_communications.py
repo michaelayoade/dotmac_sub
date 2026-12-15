@@ -3223,6 +3223,8 @@ DOMAIN = DomainSOT(
                 "exact provider-scoped Party identity evidence",
                 "Inbox-origin Lead endpoint identity repair",
                 "reviewed Inbox identity correction requests",
+                "unverified claimed-account lookup for support identification",
+                "conversation-only confirmed or staff-reviewed Customer association",
             ),
             depends_on=(
                 "party.registry",
@@ -3266,6 +3268,14 @@ DOMAIN = DomainSOT(
                     ),
                     (
                         "reviewed Inbox identity correction requests",
+                        OwnerRole.COMMAND_WRITER,
+                    ),
+                    (
+                        "unverified claimed-account lookup for support identification",
+                        OwnerRole.RESOLVER,
+                    ),
+                    (
+                        "conversation-only confirmed or staff-reviewed Customer association",
                         OwnerRole.COMMAND_WRITER,
                     ),
                 ),
@@ -3319,13 +3329,16 @@ DOMAIN = DomainSOT(
                         "Normalize the exact channel endpoint, acquire its PostgreSQL "
                         "transaction advisory lock, then lock the conversation, active "
                         "contact route, selected target, and eligible historical "
-                        "conversations in stable order."
+                        "conversations in stable order. Conversation-only associations "
+                        "refresh the locked conversation and compare the current claim "
+                        "before a staff review is applied."
                     ),
                     idempotency=(
                         "An active route already pointing at the selected target is reused; "
                         "only missing conversation projections are repaired. A reviewed "
                         "different target preserves the old inactive row and creates one "
-                        "replacement guarded by active-route uniqueness."
+                        "replacement guarded by active-route uniqueness. Conversation-only "
+                        "reviews replay by the claim ID and preserve existing link evidence."
                     ),
                     retries=(
                         "Retry only the complete owner or coordinator command after rollback. "
@@ -3344,11 +3357,13 @@ DOMAIN = DomainSOT(
                     "team_inbox.identity_correction_cleared.v1",
                     "team_inbox.identity_correction_resolved_existing.v1",
                     "team_inbox.incorrect_party_contact_removed.v1",
+                    "team_inbox.conversation_only_link_created.v1",
                 ),
                 projections=(
                     "InboxContactLink canonical contact-point projection",
                     "bounded lazy Customer link options",
                     "conversation-scoped represented Customer association",
+                    "conversation-only confirmed or staff-reviewed Customer association",
                     "exact sender match review and open administrator correction worklist",
                 ),
                 design_refs=(
@@ -3362,6 +3377,7 @@ DOMAIN = DomainSOT(
                     "tests/test_team_inbox_contact_links.py",
                     "tests/test_team_inbox_admin_contact_links.py",
                     "tests/test_repair_team_inbox_subscriber_links.py",
+                    "tests/test_team_inbox_conversation_only_link.py",
                     "tests/architecture/test_team_inbox_sot_contracts.py",
                 ),
             ),
@@ -4242,7 +4258,8 @@ DOMAIN = DomainSOT(
                         kind=AuthorityKind.DERIVED_PROJECTION,
                         source=(
                             "Reviewed subscriber/reseller/contact-point outcome or "
-                            "conversation-scoped represented Customer association."
+                            "conversation-scoped represented Customer association or "
+                            "staff review of the exact active conversation-only AI claim."
                         ),
                     ),
                     AuthorityInput(
