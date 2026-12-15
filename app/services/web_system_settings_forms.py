@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
 
@@ -62,6 +62,7 @@ def update_hub_section(
 class RegisteredSettingsUpdateCommand:
     specs: tuple[settings_spec.SettingSpec, ...]
     values: Mapping[str, object]
+    expected_value_fingerprint: str | None = None
 
 
 def update_registered_settings(
@@ -77,6 +78,15 @@ def update_registered_settings(
     )
     if errors:
         return HubSettingsUpdateResult(errors=errors)
+    if command.expected_value_fingerprint is not None:
+        if len(updates) != 1:
+            return HubSettingsUpdateResult(errors=("Expected one setting update.",))
+        updates = (
+            replace(
+                updates[0],
+                expected_value_fingerprint=command.expected_value_fingerprint,
+            ),
+        )
     changed: list[domain_settings.AdminSettingWrite] = []
     for update in updates:
         spec = settings_spec.get_spec(update.domain, update.key)

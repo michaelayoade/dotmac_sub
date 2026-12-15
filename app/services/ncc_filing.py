@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.ncc_reporting import NccFilingProfileVersion, NccFilingTicketReview
-from app.services import ncc_complaints_report, ncc_workbook
+from app.services import ncc_complaints_report, ncc_sla_policy, ncc_workbook
 from app.services.audit_adapter import AuditActor, stage_audit_event
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
@@ -498,7 +498,11 @@ def _preview(db: Session, *, version: Version, week: date) -> Preview:
         version=version,
         week=week,
         filing=project_filing(
-            inputs, profile=version.profile, mapping=version.mapping, reviews=reviews
+            inputs,
+            profile=version.profile,
+            mapping=version.mapping,
+            reviews=reviews,
+            sla_configuration=ncc_sla_policy.get_configuration(db),
         ),
         reviews=reviews,
     )
@@ -606,6 +610,7 @@ def filing_for_report(
         profile=version.profile,
         mapping=version.mapping,
         reviews=_reviews(db, inputs=inputs),
+        sla_configuration=ncc_sla_policy.get_configuration(db),
     )
     return ReportFiling(
         filing.to_csv(), len(filing.rows), filing.blocked, row.id, filing

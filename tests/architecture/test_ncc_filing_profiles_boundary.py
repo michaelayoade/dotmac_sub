@@ -39,3 +39,29 @@ def test_ncc_filing_surfaces_use_the_same_projection():
     report = Path("app/services/ncc_complaints_report.py").read_text(encoding="utf-8")
     assert "query_conversation_intake(" in report
     assert "from app.models.team_inbox import" not in report
+
+
+def test_ncc_resolution_sla_has_one_registered_setting_and_shared_projection():
+    from app.models.domain_settings import SettingDomain
+    from app.services import settings_spec
+
+    spec = settings_spec.get_spec(
+        SettingDomain("reporting"), "ncc_resolution_sla_rules"
+    )
+    assert spec is not None and spec.owner_command_only
+    filing = service_relationship("compliance.ncc_filing_profiles")
+    report = service_relationship("compliance.ncc_complaints_reporting")
+    for owner in (filing, report):
+        assert owner.contract is not None
+        assert "control.settings_spec" in owner.depends_on
+        assert any(
+            item.name == "NCC report SLA setting"
+            and item.owner == "control.settings_spec"
+            for item in owner.contract.authoritative_inputs
+        )
+    assert "ncc_sla_policy.get_configuration(db)" in Path(
+        "app/services/ncc_filing.py"
+    ).read_text(encoding="utf-8")
+    assert "ncc_sla_policy.get_configuration(db)" in Path(
+        "app/services/ncc_complaints_report.py"
+    ).read_text(encoding="utf-8")
