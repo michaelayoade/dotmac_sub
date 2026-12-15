@@ -60,6 +60,24 @@ def test_system_router_registers_control_plane_read_route():
     assert route.methods == {"GET"}
 
 
+def test_ncc_sla_settings_link_and_routes(db_session):
+    context = web_system_settings_hub.build_settings_hub_context(db_session)
+    operations = next(
+        category for category in context["categories"] if category["id"] == "operations"
+    )
+    assert any(
+        link["url"] == "/admin/system/settings-hub/ncc-sla"
+        for link in operations["links"]
+    )
+    methods = {
+        method
+        for route in admin_system.router.routes
+        if isinstance(route, APIRoute) and route.path == "/system/settings-hub/ncc-sla"
+        for method in route.methods or ()
+    }
+    assert methods == {"GET", "POST"}
+
+
 def test_settings_hub_includes_canonical_email_link(db_session):
     context = web_system_settings_hub.build_settings_hub_context(db_session)
 

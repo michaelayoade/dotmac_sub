@@ -1631,6 +1631,23 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ),
     ),
     _guide(
+        "ncc-report-sla-settings",
+        "Settings",
+        "Set NCC report resolution deadlines",
+        "System administrators and compliance staff with settings access",
+        "Choose the deadline used to mark resolved NCC complaints as within SLA.",
+        ("/admin/system/settings-hub/ncc-sla",),
+        "Open Settings Hub, choose Operations, then open NCC report SLA settings. Review the NCC codes and names imported on the filing mappings page.",
+        "For each category, choose ticket due date or custom hours from ticket creation.",
+        "For each subcategory, choose inherit category, ticket due date, or its own custom hours. Save the rules.",
+        "Open the NCC report and check the SLA result for resolved complaints mapped to those codes. Check a new CSV or pack if needed.",
+        notes=(
+            "A rule applies to a category or subcategory, never to just one ticket. The filing mapping chooses each ticket's NCC code.",
+            "Saved rules affect newly generated NCC outputs. An already queued weekly CSV keeps its original contents.",
+            "If another administrator changed the rules while this page was open, reload before saving.",
+        ),
+    ),
+    _guide(
         "walled-garden",
         "Settings",
         "Manage walled-garden allowed resources",
@@ -2836,6 +2853,22 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         ),
         _action("investigate-setting", "Investigate setting behavior", 3),
     ),
+    "ncc-report-sla-settings": (
+        _action("review-ncc-sla", "Review NCC codes and rules", 0),
+        _action(
+            "set-ncc-category-sla",
+            "Set category deadlines",
+            1,
+            permission="system:settings:write",
+        ),
+        _action(
+            "set-ncc-subcategory-sla",
+            "Set subcategory deadlines",
+            2,
+            permission="system:settings:write",
+        ),
+        _action("check-ncc-sla-report", "Check new NCC outputs", 3),
+    ),
     "walled-garden": (
         _action("review-walled-garden", "Review allowed resources", 0),
         _action(
@@ -3065,6 +3098,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
         "Settings",
         (
             "settings",
+            "ncc-report-sla-settings",
             "ticket-settings",
             "walled-garden",
             "customer-connection-types",

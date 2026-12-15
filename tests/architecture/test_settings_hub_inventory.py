@@ -26,10 +26,16 @@ from app.services.settings_hub_catalog import (
 from scripts.architecture.settings_hub_inventory import (
     build_register,
     declared_settings,
+    expression,
     source_fingerprint,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_open_setting_domain_literal_is_counted_by_source_census() -> None:
+    expression_node = ast.parse('SettingDomain("reporting")', mode="eval").body
+    assert expression(expression_node) == "reporting"
 
 
 def test_fingerprint_ignores_checkout_line_endings_but_detects_content(
