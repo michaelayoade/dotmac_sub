@@ -513,7 +513,9 @@ def _merge_facts(runtime: _GraphRuntime):
             latest_facts=latest_facts,
             now=runtime.now,
         )
-        engine.refresh_linked_account(dotmac_state, runtime.conversation, runtime.db)
+        engine.refresh_linked_account(
+            dotmac_state, runtime.conversation, runtime.db, tool_mode=runtime.tool_mode
+        )
         billing_decision = engine.account_status_handoff(dotmac_state, _policy(state))
         if billing_decision is not None:
             return _set_existing_decision(state, billing_decision, node="merge_facts")
@@ -665,7 +667,10 @@ def _determine_missing_information(runtime: _GraphRuntime):
             and runtime.conversation.subscriber_id is not None
         ):
             engine.refresh_linked_account(
-                dotmac_state, runtime.conversation, runtime.db
+                dotmac_state,
+                runtime.conversation,
+                runtime.db,
+                tool_mode=runtime.tool_mode,
             )
         billing_decision = engine.account_status_handoff(dotmac_state, policy)
         if billing_decision is not None:

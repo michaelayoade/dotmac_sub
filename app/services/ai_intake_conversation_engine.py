@@ -995,7 +995,7 @@ def run_conversational_turn(
     if state.current_intent != state.previous_intent and state.previous_intent:
         _record_event(session, "intent_changed", now, state=state)
 
-    refresh_linked_account(state, conversation, db)
+    refresh_linked_account(state, conversation, db, tool_mode=tool_mode)
     billing_decision = account_status_handoff(state, policy)
     if billing_decision is not None:
         return billing_decision
@@ -1054,7 +1054,7 @@ def run_conversational_turn(
         prior_subscriber_id != state.subscriber_id
         and conversation.subscriber_id is not None
     ):
-        refresh_linked_account(state, conversation, db)
+        refresh_linked_account(state, conversation, db, tool_mode=tool_mode)
     billing_decision = account_status_handoff(state, policy)
     if billing_decision is not None:
         return billing_decision
@@ -1931,8 +1931,15 @@ def _identity_lookup_limit(policy: Mapping[str, object]) -> int:
 
 
 def refresh_linked_account(
-    state: ConversationalState, conversation: InboxConversation, db: Session
+    state: ConversationalState,
+    conversation: InboxConversation,
+    db: Session,
+    *,
+    tool_mode: str = "live_read_only",
 ) -> None:
+    # Simulations keep their fixture identity and never resolve live Customers.
+    if tool_mode == "simulation":
+        return
     result = resolve_customer_identity(
         db,
         CustomerIdentityQuery(
