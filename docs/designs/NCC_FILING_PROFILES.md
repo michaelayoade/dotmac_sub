@@ -65,6 +65,9 @@ the rule to a complaint, without an edit on each ticket. A missing ticket due
 date gives a blank result when that deadline source is selected. The page,
 manual CSV, regulatory pack, and scheduled weekly CSV read the same rule for
 new projections. Queued weekly artifacts retain their original bytes.
+The regulatory pack selects the published mapping effective in each complaint's
+week, so a pack spanning several weeks uses each week's mapped NCC issue before
+looking up its category or subcategory SLA rule.
 
 The feature lives in the Selfcare host lineage. It opens sessions through
 Selfcare's owner-command session adapter. The native business owner keeps

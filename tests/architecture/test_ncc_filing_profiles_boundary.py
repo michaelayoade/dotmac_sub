@@ -31,6 +31,9 @@ def test_ncc_filing_surfaces_use_the_same_projection():
     delivery = Path("app/services/ncc_report_email.py").read_text(encoding="utf-8")
     assert route.count("ncc_filing.filing_for_report(") == 2
     assert "ncc_filing.filing_for_report(" in delivery
+    pack = Path("app/services/ncc_regulatory_pack.py").read_text(encoding="utf-8")
+    assert "ncc_filing.report_for_pack(" in pack
+    assert "ncc_complaints_report.build_report(" not in pack
     assert "run.filing_profile_id = filing.version_id" in delivery
     assert "ncc_filing.publish_mapping(" in route
     assert "execute_owner_command(" not in route

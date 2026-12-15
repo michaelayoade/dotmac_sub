@@ -57,6 +57,26 @@ class Issue(FrozenModel):
     sla_hours: tuple[str, ...]
 
 
+def resolve_issue(
+    *,
+    profile: Profile,
+    mapping: Mapping,
+    facts: ReportFacts,
+    verified: VerifiedFacts | None,
+) -> Issue | None:
+    """Select the NCC issue from the same mapping for filing and pack views."""
+    issue_input = (
+        facts.ticket_type
+        if mapping.issue_source is IssueSource.ticket_type
+        else facts.recorded_code
+    )
+    target_code = mapping.issues.get(issue_input, "")
+    if not target_code and mapping.issue_source is IssueSource.recorded_code:
+        target_code = issue_input
+    chosen = verified.issue_code if verified and verified.issue_code else target_code
+    return next((issue for issue in profile.issues if issue.code == chosen), None)
+
+
 class Profile(FrozenModel):
     fields: tuple[Field, ...]
     issues: tuple[Issue, ...]
@@ -573,7 +593,6 @@ def project_filing(
     sla_configuration: NccSlaConfiguration | None = None,
 ) -> Filing:
     sla_configuration = sla_configuration or NccSlaConfiguration({}, {})
-    by_code = {item.code: item for item in profile.issues}
     ticket_counts: dict[str, int] = {}
     for item in records:
         key = item.value("Ticket ID")
@@ -592,11 +611,8 @@ def project_filing(
             if mapping.issue_source is IssueSource.ticket_type
             else facts.recorded_code
         )
-        target_code = mapping.issues.get(issue_input, "")
-        if not target_code and mapping.issue_source is IssueSource.recorded_code:
-            target_code = issue_input
-        issue = by_code.get(
-            verified.issue_code if verified and verified.issue_code else target_code
+        issue = resolve_issue(
+            profile=profile, mapping=mapping, facts=facts, verified=verified
         )
         values.update(
             category=issue.category if issue else "",
