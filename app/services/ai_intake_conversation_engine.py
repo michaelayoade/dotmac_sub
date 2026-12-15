@@ -1937,8 +1937,10 @@ def refresh_linked_account(
     *,
     tool_mode: str = "live_read_only",
 ) -> None:
-    # Simulations keep their fixture identity and never resolve live Customers.
+    # Simulations use only the account already supplied by their fixture.
     if tool_mode == "simulation":
+        if state.subscriber_id is None and conversation.subscriber_id is not None:
+            state.subscriber_id = str(conversation.subscriber_id)
         return
     result = resolve_customer_identity(
         db,
