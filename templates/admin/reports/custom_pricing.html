@@ -1,47 +1,31 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
+{% extends "admin/reports/_record_report.html" %}
+{% from "components/ui/list_macros.html" import sort_header %}
 
-{% block title %}Custom Pricing - Admin{% endblock %}
+{% set heading = "Custom Pricing" %}
+{% set description = "Review explicit subscription unit prices and active add-ons." %}
+{% set entity = "subscriptions" %}
+{% set empty_message = "No active subscriptions have an explicit unit price." %}
+{% set export_permission = "reports:billing:export" %}
+{% set export_url = "/admin/reports/extended-export/custom-pricing" %}
+{% block report_summary %}
+{% if report %}
+<dl class="flex flex-wrap gap-x-8 gap-y-2">
+    <div><dt>Subscriptions with explicit prices</dt><dd>{{ report.page_meta.total_items }}</dd></div>
+    <div><dt>Active add-ons</dt><dd>{{ report.active_addon_count }}</dd></div>
+</dl>
+{% endif %}
+{% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "emerald") }}
-<div class="relative space-y-8">
-    {% call page_header(title="Custom Pricing", subtitle="Active unit-price overrides and subscription add-ons", icon=icon_chart_bar(), color="teal", color2="emerald") %}{% endcall %}
-    {% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/custom-pricing" %}{% include "admin/reports/_csv_export_button.html" %}
+{% block report_columns %}
+<th scope="col">Subscriber</th>
+<th scope="col">Plan</th>
+{{ sort_header(report.list_query, request.url.path, 'price', 'Unit price', entity=entity, th_class='report-number') }}
+<th scope="col">Status</th>
+{% endblock %}
 
-    <div class="grid gap-4 sm:grid-cols-2">
-        {{ stats_card("Price Overrides", total|default(0), icon_chart_bar(), color="teal", color2="emerald") }}
-        {{ stats_card("Active Add-ons", addon_count|default(0), icon_chart_bar(), color="emerald", color2="teal") }}
-    </div>
-
-    {% call card("Unit Price Overrides", color="teal") %}
-    {% if overrides %}
-    <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
-            <thead>
-                <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500">
-                    <th class="px-4 py-3">Subscriber</th>
-                    <th class="px-4 py-3">Plan</th>
-                    <th class="px-4 py-3 text-right">Unit Price</th>
-                    <th class="px-4 py-3">Status</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
-                {% for row in overrides %}
-                <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50">
-                    <td class="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white">{{ row.subscriber or "Unknown subscriber" }}</td>
-                    <td class="px-4 py-3 text-sm text-slate-600 dark:text-slate-300">{{ row.plan or "Unlinked plan" }}</td>
-                    <td class="px-4 py-3 text-right text-sm font-mono tabular-nums text-slate-900 dark:text-white">{{ "{:,.2f}".format(row.price|float) }}</td>
-                    <td class="px-4 py-3">{{ status_badge(row.status|replace('_', ' ')|title, row.status, size="sm") }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% else %}
-    {{ empty_state("No custom pricing", "Subscriptions with explicit unit prices will appear here.") }}
-    {% endif %}
-    {% endcall %}
-</div>
-{{ animation_styles() }}
+{% block report_cells %}
+<th scope="row">{{ row.subscriber or "—" }}</th>
+<td>{{ row.plan or "—" }}</td>
+<td class="report-number">{{ "{:,.2f}".format(row.price) if row.price is not none else "—" }}</td>
+<td>{{ row.status.value | replace('_', ' ') | capitalize }}</td>
 {% endblock %}

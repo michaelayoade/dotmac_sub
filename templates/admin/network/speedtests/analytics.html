@@ -1,9 +1,10 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/macros.html" import page_header %}
+{% from "components/ui/report_macros.html" import report_section_pagination with context %}
 
 {% block title %}Speed Test Analytics - Admin{% endblock %}
 
-{% block content %}
+{% block report_body %}
 
 <div class="relative space-y-8">
     {% call page_header(
@@ -25,7 +26,7 @@
                 <input type="number" name="days" min="1" max="365" value="{{ days }}" class="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
             </div>
             <button type="submit" class="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700">Apply</button>
-            <p class="text-sm text-slate-500 dark:text-slate-400">{{ total_results }} records in scope</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400">{{ "{:,}".format(total_results) }} tests analyzed{% if total_results == sample_limit %} (latest {{ "{:,}".format(sample_limit) }} in the selected window){% endif %}</p>
         </form>
     </div>
 
@@ -34,6 +35,7 @@
             <div class="border-b border-slate-200/60 px-5 py-4 dark:border-slate-700/60">
                 <h2 class="text-base font-semibold text-slate-900 dark:text-white">Average Speeds by Plan</h2>
             </div>
+            <div id="speedtest-plan" class="overflow-x-auto">
             <table class="min-w-full">
                 <thead>
                     <tr class="bg-slate-50/60 dark:bg-slate-800/40">
@@ -44,9 +46,9 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
-                    {% for row in by_plan[:15] %}
+                    {% for row in by_plan.rows %}
                     <tr>
-                        <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.plan }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.name }}</td>
                         <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.count }}</td>
                         <td class="px-4 py-3 text-sm font-semibold text-cyan-600 dark:text-cyan-400">{{ row.avg_download }} Mbps</td>
                         <td class="px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">{{ row.avg_upload }} Mbps</td>
@@ -56,12 +58,15 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
+            <div class="px-5">{{ report_section_pagination("Speed tests by plan", by_plan.meta, "plan_page", anchor="speedtest-plan") }}</div>
         </div>
 
         <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800 overflow-hidden">
             <div class="border-b border-slate-200/60 px-5 py-4 dark:border-slate-700/60">
                 <h2 class="text-base font-semibold text-slate-900 dark:text-white">Average Speeds by Location</h2>
             </div>
+            <div id="speedtest-location" class="overflow-x-auto">
             <table class="min-w-full">
                 <thead>
                     <tr class="bg-slate-50/60 dark:bg-slate-800/40">
@@ -72,9 +77,9 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
-                    {% for row in by_location[:15] %}
+                    {% for row in by_location.rows %}
                     <tr>
-                        <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.location }}</td>
+                        <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.name }}</td>
                         <td class="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">{{ row.count }}</td>
                         <td class="px-4 py-3 text-sm font-semibold text-cyan-600 dark:text-cyan-400">{{ row.avg_download }} Mbps</td>
                         <td class="px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400">{{ row.avg_upload }} Mbps</td>
@@ -84,6 +89,8 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
+            <div class="px-5">{{ report_section_pagination("Speed tests by location", by_location.meta, "location_page", anchor="speedtest-location") }}</div>
         </div>
     </div>
 
@@ -95,7 +102,7 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/js/vendor/chart.min.js"></script>
 <script>
 const hourlyData = {{ by_hour | tojson }};
 const labels = hourlyData.map((row) => `${String(row.hour).padStart(2, '0')}:00`);

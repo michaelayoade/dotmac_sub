@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import TypedDict
 
 from sqlalchemy.orm import Session, selectinload
 from starlette.requests import Request
@@ -22,6 +23,7 @@ from app.services import service_address as service_address_service
 from app.services import settings_spec
 from app.services.audit_helpers import log_audit_event
 from app.services.common import coerce_uuid, validate_enum
+from app.services.list_query import ListPage
 
 logger = logging.getLogger(__name__)
 DEFAULT_SPEEDTEST_SLA_RATIO = 0.8
@@ -305,20 +307,70 @@ def portal_page_data(
     }
 
 
-def analytics_page_data(db: Session, *, days: int = 30) -> dict[str, object]:
-    days = min(max(days, 1), 365)
+@dataclass(frozen=True, slots=True)
+class SpeedtestAnalyticsQuery:
+    days: int = 30
+    plan_page: int = 1
+    location_page: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class SpeedtestBreakdownRow:
+    name: str
+    count: int
+    avg_download: float
+    avg_upload: float
+
+
+class SpeedtestHourlyRow(TypedDict):
+    hour: int
+    count: int
+    avg_download: float
+    avg_upload: float
+
+
+class SpeedtestAnalyticsData(TypedDict):
+    days: int
+    total_results: int
+    sample_limit: int
+    by_plan: ListPage[SpeedtestBreakdownRow]
+    by_location: ListPage[SpeedtestBreakdownRow]
+    by_hour: list[SpeedtestHourlyRow]
+
+
+def _speedtest_breakdown_page(
+    counts: dict[str, dict[str, float]], *, page: int
+) -> ListPage[SpeedtestBreakdownRow]:
+    rows = [
+        SpeedtestBreakdownRow(
+            name=name,
+            count=int(values["count"]),
+            avg_download=round(values["download"] / values["count"], 2),
+            avg_upload=round(values["upload"] / values["count"], 2),
+        )
+        for name, values in sorted(
+            counts.items(), key=lambda item: (-item[1]["count"], item[0])
+        )
+    ]
+    return ListPage.from_rows(rows, page=page, per_page=15)
+
+
+def analytics_page_data(
+    db: Session, *, query: SpeedtestAnalyticsQuery
+) -> SpeedtestAnalyticsData:
+    days = min(max(query.days, 1), 365)
+    sample_limit = 5000
     since = datetime.now(UTC) - timedelta(days=days)
     results = (
         db.query(SpeedTestResult)
         .options(
             selectinload(SpeedTestResult.subscriber).selectinload(Subscriber.addresses),
             selectinload(SpeedTestResult.subscription).selectinload(Subscription.offer),
-            selectinload(SpeedTestResult.network_device),
             selectinload(SpeedTestResult.pop_site),
         )
         .filter(SpeedTestResult.tested_at >= since)
-        .order_by(SpeedTestResult.tested_at.desc())
-        .limit(5000)
+        .order_by(SpeedTestResult.tested_at.desc(), SpeedTestResult.id)
+        .limit(sample_limit)
         .all()
     )
 
@@ -359,29 +411,7 @@ def analytics_page_data(db: Session, *, days: int = 30) -> dict[str, object]:
         by_hour[hour]["upload"] += float(item.upload_mbps or 0)
         by_hour[hour]["count"] += 1
 
-    plan_rows = [
-        {
-            "plan": name,
-            "count": int(values["count"]),
-            "avg_download": round(values["download"] / max(1, values["count"]), 2),
-            "avg_upload": round(values["upload"] / max(1, values["count"]), 2),
-        }
-        for name, values in sorted(
-            by_plan.items(), key=lambda entry: entry[1]["count"], reverse=True
-        )
-    ]
-    location_rows = [
-        {
-            "location": name,
-            "count": int(values["count"]),
-            "avg_download": round(values["download"] / max(1, values["count"]), 2),
-            "avg_upload": round(values["upload"] / max(1, values["count"]), 2),
-        }
-        for name, values in sorted(
-            by_location.items(), key=lambda entry: entry[1]["count"], reverse=True
-        )
-    ]
-    hourly_rows = [
+    hourly_rows: list[SpeedtestHourlyRow] = [
         {
             "hour": hour,
             "count": int(by_hour[hour]["count"]),
@@ -398,8 +428,9 @@ def analytics_page_data(db: Session, *, days: int = 30) -> dict[str, object]:
     return {
         "days": days,
         "total_results": len(results),
-        "by_plan": plan_rows,
-        "by_location": location_rows,
+        "sample_limit": sample_limit,
+        "by_plan": _speedtest_breakdown_page(by_plan, page=query.plan_page),
+        "by_location": _speedtest_breakdown_page(by_location, page=query.location_page),
         "by_hour": hourly_rows,
     }
 

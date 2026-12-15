@@ -1392,21 +1392,23 @@ separated by currency.
     "invoice_rows": list[dict],                # canonical tax/gross fields
     "output_tax_totals": list[dict],           # one aggregate per currency
     "output_tax_invoice_count": int,
-    "output_tax_rows_truncated": bool,
+    "invoice_page": TaxReportSectionPage,
     "credit_note_rows": list[dict],
     "credit_note_tax_totals": list[dict],
     "credit_note_count": int,
-    "credit_note_rows_truncated": bool,
+    "credit_note_page": TaxReportSectionPage,
     "net_output_tax_totals": list[dict],       # invoiced - credit adjustments
     "wht_rows": list[dict],
     "wht_totals": list[dict],                  # gross/net/WHT/outstanding
     "wht_record_count": int,
-    "wht_rows_truncated": bool,
+    "wht_page": TaxReportSectionPage,
 }
 ```
 
 Templates must not sum currencies, reconstruct outstanding WHT from raw proof
 rows, omit issued credit-note adjustments, or label output tax as tax collected.
+The invoice, credit note, and withholding-tax tables page independently. The
+summary and authorized CSV cover the complete selected period.
 
 The report deliberately remains the canonical source-document tax-register
 projection. Dotmac ERP owns account mappings, balanced journals, tax
@@ -1844,9 +1846,12 @@ The configuration context additionally supplies:
 ### Reports
 
 #### `GET /admin/reports`
-**Template:** `admin/reports/index.html`
+Redirects to `/admin/reports/hub`, rendered by `admin/reports/hub.html`.
 
-Tabs: Network, Revenue, Subscribers, Churn, Technician
+The staff report pages extend `layouts/report.html` and compose the shared
+header, filter controls, report states, and pagination. Page bodies carry
+their own chart, summary, register, or operational content. See
+`docs/designs/ADMIN_REPORT_LAYOUT.md` for the query and export contracts.
 
 #### Network Report
 

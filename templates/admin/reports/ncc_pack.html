@@ -1,17 +1,16 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header with context %}
+
 
 {% block title %}NCC Regulatory Pack - Reports{% endblock %}
 
-{% block content %}
-{{ ambient_background("amber", "orange") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
-  {% call page_header(
+  {% call report_header(
       title="NCC Regulatory Pack",
-      subtitle="All three NCC returns assembled into one filing view",
-      color="amber",
-      color2="orange"
+      subtitle="All three NCC returns assembled into one filing view"
   ) %}{% endcall %}
 
   <div class="flex flex-wrap gap-2">

@@ -1,0 +1,66 @@
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_export, report_date_fields, report_filter_actions, report_message with context %}
+{% from "components/ui/list_macros.html" import list_pagination %}
+
+{% block title %}{{ heading }} - Admin{% endblock %}
+
+{% block report_body %}
+<div class="space-y-4">
+    {% call report_header(heading, description) %}
+        {% if report %}
+            {{ report_export(report.list_query.url(export_url), export_permission) }}
+        {% endif %}
+    {% endcall %}
+
+    {% if date_filter or search_filter %}
+    <form method="get" action="{{ request.url.path }}" class="report-filter">
+        {% if report %}
+        <input type="hidden" name="sort" value="{{ report.list_query.sort_by }}">
+        <input type="hidden" name="dir" value="{{ report.list_query.sort_dir }}">
+        <input type="hidden" name="per_page" value="{{ report.list_query.per_page }}">
+        {% endif %}
+        {% if search_filter %}
+        <label class="report-field" for="report-search">
+            Search plans
+            <input id="report-search" name="search" type="search" value="{{ search }}" autocomplete="off">
+        </label>
+        {% endif %}
+        {% if date_filter %}{{ report_date_fields(date_from, date_to) }}{% endif %}
+        {% if invoice_status_options %}
+        <label class="report-field" for="report-status">
+            Status
+            <select id="report-status" name="status">
+                <option value="">All statuses</option>
+                {% for status in invoice_status_options %}
+                <option value="{{ status.value }}"{% if status.value == status_filter %} selected{% endif %}>
+                    {{ status.value | replace("_", " ") | capitalize }}
+                </option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        {{ report_filter_actions(request.url.path) }}
+    </form>
+    {% endif %}
+    {% block report_summary %}{% endblock %}
+
+    {% if report_error %}
+        {{ report_message(report_error, unavailable=true) }}
+        {% if not date_filter and not search_filter %}<a class="report-button" href="{{ request.url.path }}">Retry</a>{% endif %}
+    {% elif report.rows %}
+        <div class="report-table-scroll">
+            <table class="report-table" aria-label="{{ heading }}">
+                <thead><tr>{% block report_columns %}{% endblock %}</tr></thead>
+                <tbody>
+                    {% for row in report.rows %}
+                    <tr>{% block report_cells scoped %}{% endblock %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {{ list_pagination(report.list_query, report.page_meta, request.url.path, entity=entity) }}
+    {% else %}
+        {{ report_message(empty_message) }}
+    {% endif %}
+</div>
+{% endblock %}

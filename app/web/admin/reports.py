@@ -3,11 +3,11 @@
 import csv
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from html import escape
 from io import StringIO
-from typing import Literal, TypedDict, cast
+from typing import Annotated, Literal, TypedDict, cast
 from urllib.parse import quote, quote_plus, urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -33,14 +33,16 @@ from app.models.catalog import SubscriptionStatus
 from app.models.sales import QuoteStatus
 from app.models.subscriber import AccountStatus
 from app.models.team_inbox import InboxConversation, InboxConversationStatus
-from app.services import crm_reporting as crm_reporting_service
 from app.services import (
+    admin_report_records,
     display_format,
     ncc_filing,
     ncc_workbook,
+    tax_accounting,
     team_inbox_assignment,
     team_inbox_outbound,
 )
+from app.services import crm_reporting as crm_reporting_service
 from app.services import ncc_complaints_report as ncc_complaints_service
 from app.services import ncc_regulatory_pack as ncc_pack_service
 from app.services import ncc_report_email as ncc_weekly_delivery_service
@@ -63,6 +65,7 @@ from app.services.auth_dependencies import (
 from app.services.billing import reporting as billing_reporting
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
+from app.services.list_query import ListPage, PageMeta
 from app.services.ncc_filing_profile import (
     MAX_WORKBOOK_BYTES,
     DateStyle,
@@ -910,6 +913,7 @@ def reports_regional_performance(
     date_to: str | None = None,
     region_id: str | None = None,
     view: str = "regions",
+    page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -939,6 +943,7 @@ def reports_regional_performance(
         "current_user": get_current_user(request),
         "sidebar_stats": get_sidebar_stats(db),
         "report": report_data,
+        "region_page": ListPage.from_rows(report_data.rows, page=page, per_page=15),
         "report_view": view,
         "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
     }
@@ -1002,6 +1007,8 @@ def reports_subscribers(
     status: AccountStatus | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=10, le=200),
+    plan_page: int = Query(default=1, ge=1),
+    region_page: int = Query(default=1, ge=1),
     eager: bool = False,
     db: Session = Depends(get_db),
 ):
@@ -1014,6 +1021,9 @@ def reports_subscribers(
             date_to=date_to,
             status=status,
         ),
+    )
+    eager = eager or any(
+        key in request.query_params for key in ("page", "plan_page", "region_page")
     )
 
     context: dict[str, object] = {
@@ -1039,6 +1049,8 @@ def reports_subscribers(
                 status=overview.status_filter or None,
                 page=page,
                 per_page=per_page,
+                plan_page=plan_page,
+                region_page=region_page,
             )
         )
         context["recent_activities"] = recent_customer_report_activity(db)
@@ -1057,6 +1069,8 @@ def reports_subscribers_content(
     status: AccountStatus | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=10, le=200),
+    plan_page: int = Query(default=1, ge=1),
+    region_page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
 ):
     report_data = web_reports_service.get_subscribers_report_data(
@@ -1066,6 +1080,8 @@ def reports_subscribers_content(
         status=status.value if status else None,
         page=page,
         per_page=per_page,
+        plan_page=plan_page,
+        region_page=region_page,
     )
     return templates.TemplateResponse(
         "admin/reports/_subscribers_details.html",
@@ -1169,6 +1185,7 @@ def reports_churn(
     status: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
+    reason_page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -1195,7 +1212,13 @@ def reports_churn(
         "retention_rate": report_data.retention_rate,
         "cancelled_count": report_data.cancelled_count,
         "suspended_count": report_data.suspended_count,
-        "churn_reasons": report_data.churn_reasons,
+        "churn_reasons": ListPage.from_rows(
+            sorted(
+                report_data.churn_reasons.items(), key=lambda item: (-item[1], item[0])
+            ),
+            page=reason_page,
+            per_page=10,
+        ),
         "recent_events": report_data.recent_events,
         "churn_chart": report_data.churn_chart,
         "period_filter": period,
@@ -1236,7 +1259,7 @@ def reports_churn_export(
 
 
 def _network_report_query(
-    *, date_from: str | None, date_to: str | None
+    *, date_from: str | None, date_to: str | None, activity_page: int | None
 ) -> web_reports_service.NetworkReportQuery:
     if bool(date_from) != bool(date_to):
         raise HTTPException(status_code=422, detail="Select both network report dates")
@@ -1247,7 +1270,9 @@ def _network_report_query(
             raise HTTPException(
                 status_code=422, detail="Start date must be on or before end date"
             )
-    return web_reports_service.NetworkReportQuery(date_from=start, date_to=end)
+    return web_reports_service.NetworkReportQuery(
+        date_from=start, date_to=end, activity_page=activity_page
+    )
 
 
 @router.get(
@@ -1260,10 +1285,15 @@ def reports_network(
     db: Session = Depends(get_db),
     date_from: str | None = None,
     date_to: str | None = None,
+    olt_page: Annotated[int, Query(ge=1)] = 1,
+    pool_page: Annotated[int, Query(ge=1)] = 1,
+    ont_page: Annotated[int, Query(ge=1)] = 1,
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
 
-    query = _network_report_query(date_from=date_from, date_to=date_to)
+    query = _network_report_query(
+        date_from=date_from, date_to=date_to, activity_page=ont_page
+    )
     report_data = web_reports_service.get_network_report_data(db=db, query=query)
 
     context = {
@@ -1286,9 +1316,12 @@ def reports_network(
         "available_fiber_strands": report_data.available_fiber_strands,
         "total_fdh": report_data.total_fdh,
         "splitter_capacity": report_data.splitter_capacity,
-        "olts": report_data.olts,
-        "ip_pools": report_data.pool_data,
+        "olts": ListPage.from_rows(report_data.olts, page=olt_page, per_page=10),
+        "ip_pools": ListPage.from_rows(
+            report_data.pool_data, page=pool_page, per_page=5
+        ),
         "recent_ont_activity": report_data.recent_ont_activity,
+        "activity_page": report_data.activity_page,
         "activity_total": report_data.activity_total,
         "activity_online": report_data.activity_online,
         "date_from": query.date_from.isoformat() if query.date_from else "",
@@ -1310,7 +1343,9 @@ def reports_network_export(
     date_to: str | None = None,
     db: Session = Depends(get_db),
 ):
-    query = _network_report_query(date_from=date_from, date_to=date_to)
+    query = _network_report_query(
+        date_from=date_from, date_to=date_to, activity_page=None
+    )
     report_data = web_reports_service.get_network_report_data(db=db, query=query)
     content = web_reports_service.build_network_export_csv(data=report_data)
     return Response(
@@ -1329,6 +1364,7 @@ def reports_technician(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -1347,7 +1383,9 @@ def reports_technician(
         "jobs_completed": report_data["jobs_completed"],
         "avg_completion_hours": report_data["avg_completion_hours"],
         "appointment_completion_rate": report_data["appointment_completion_rate"],
-        "technician_stats": report_data["technician_stats"],
+        "technician_page": ListPage.from_rows(
+            report_data["technician_stats"], page=page, per_page=10
+        ),
         "job_type_breakdown": report_data["job_type_breakdown"],
         "recent_completions": report_data["recent_completions"],
         "date_from": report_data["date_from"],
@@ -1420,6 +1458,9 @@ def reports_ticket_sla(
     date_to: str | None = None,
     open_only: bool = False,
     page: int = Query(default=1, ge=1),
+    team_page: Annotated[int, Query(ge=1)] = 1,
+    region_page: Annotated[int, Query(ge=1)] = 1,
+    trend_page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -1433,6 +1474,14 @@ def reports_ticket_sla(
             end_at=end_at,
         ),
     )
+    teams = ListPage.from_rows(
+        report_summary.by_service_team, page=team_page, per_page=10
+    )
+    regions = ListPage.from_rows(
+        report_summary.by_region, page=region_page, per_page=10
+    )
+    trend = ticket_sla_reports_service.trend_daily(db, start_at, end_at)
+    trend_rows = ListPage.from_rows(trend[::-1], page=trend_page, per_page=8)
     team_drilldown_urls = {
         item.key: _ticket_sla_drilldown_url(
             key=item.key,
@@ -1440,7 +1489,7 @@ def reports_ticket_sla(
             date_from=date_from,
             date_to=date_to,
         )
-        for item in report_summary.by_service_team
+        for item in teams.rows
     }
     region_drilldown_urls = {
         item.key: _ticket_sla_drilldown_url(
@@ -1449,7 +1498,7 @@ def reports_ticket_sla(
             date_from=date_from,
             date_to=date_to,
         )
-        for item in report_summary.by_region
+        for item in regions.rows
     }
     violation_page = ticket_sla_reports_service.violation_page(
         db,
@@ -1471,9 +1520,11 @@ def reports_ticket_sla(
         "date_to": date_to or "",
         "open_only": open_only,
         "summary": report_summary,
+        "teams": teams,
+        "regions": regions,
         "team_drilldown_urls": team_drilldown_urls,
         "region_drilldown_urls": region_drilldown_urls,
-        "trend": ticket_sla_reports_service.trend_daily(db, start_at, end_at),
+        "trend": trend_rows,
         "violations": violation_page.rows,
         "violation_page": violation_page,
         "recent_activities": recent_activity_for_paths(db, ["/admin/reports"]),
@@ -1603,6 +1654,7 @@ def reports_support_csat(
     source_channel: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=10, le=200),
+    trend_page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -1620,7 +1672,8 @@ def reports_support_csat(
         per_page=per_page,
     )
     total = support_csat_service.report_total(db, query)
-    rows = support_csat_service.report_rows(db, query)
+    row_page = PageMeta.from_count(page=page, per_page=per_page, total_items=total)
+    rows = support_csat_service.report_rows(db, replace(query, page=row_page.page))
     summary = support_csat_service.report_summary(db, query)
     trend = support_csat_service.report_trend(db, query)
     agent_options, team_options, channel_options = (
@@ -1640,14 +1693,14 @@ def reports_support_csat(
         "agent_person_id": agent_person_id or "",
         "service_team_id": service_team_id or "",
         "source_channel": source_channel or "",
-        "page": page,
+        "page": row_page.page,
         "per_page": per_page,
         "total": total,
-        "has_previous": page > 1,
-        "has_next": (page * per_page) < total,
+        "has_previous": row_page.has_previous,
+        "has_next": row_page.has_next,
         "rows": _csat_report_rows(rows),
         "summary": summary,
-        "trend": trend,
+        "trend": ListPage.from_rows(trend, page=trend_page, per_page=15),
         "agent_options": agent_options,
         "team_options": team_options,
         "channel_options": channel_options,
@@ -1986,6 +2039,7 @@ def reports_inbox_performance(
         "agent_search": (agent_search or "").strip(),
         "agent_page": effective_agent_page,
         "agent_total_pages": agent_total_pages,
+        "agent_total_count": agent_table_page.total_count,
         "team_count": len(team_rows),
         "open_count": sum(cast(int, row["open_count"]) for row in team_rows),
         "unassigned_open_count": sum(
@@ -2012,6 +2066,7 @@ def reports_inbox_performance_export(
     include_inactive: bool = False,
     date_from: str | None = None,
     date_to: str | None = None,
+    team_search: Annotated[str | None, Query(max_length=100)] = None,
     db: Session = Depends(get_db),
 ):
     _effective_from, _effective_to, start_at, end_at = _inbox_performance_period(
@@ -2023,6 +2078,7 @@ def reports_inbox_performance_export(
             period_start_at=start_at,
             period_end_at=end_at,
             include_inactive_teams=include_inactive,
+            search=team_search,
             limit=None,
         ),
         response_sla_seconds=response_sla_seconds,
@@ -2294,6 +2350,7 @@ def reports_inbox_escalations_export(
     response_sla_seconds: int = Query(default=900, ge=60, le=86400),
     queue_sla_seconds: int = Query(default=600, ge=60, le=86400),
     include_inactive: bool = False,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     db: Session = Depends(get_db),
 ):
     page = team_inbox_metrics_service.escalation_page(
@@ -2302,6 +2359,7 @@ def reports_inbox_escalations_export(
             response_sla_seconds=response_sla_seconds,
             queue_sla_seconds=queue_sla_seconds,
             include_inactive_teams=include_inactive,
+            search=search,
             limit=None,
         ),
     )
@@ -2374,6 +2432,102 @@ def _upcoming_charges_period(
         ) from exc
 
 
+_RECORD_REPORT_KINDS = {
+    web_reports_ext_service.ExtendedReportExportKind(record.value): record
+    for record in admin_report_records.RecordReport
+}
+
+
+def _record_report_query(
+    *,
+    report: admin_report_records.RecordReport,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
+    sort: str | None = None,
+    direction: str | None = None,
+) -> admin_report_records.RecordReportQuery:
+    try:
+        return admin_report_records.RecordReportQuery(
+            report=report,
+            dates=(
+                date.fromisoformat(date_from.strip())
+                if date_from and date_from.strip()
+                else None,
+                date.fromisoformat(date_to.strip())
+                if date_to and date_to.strip()
+                else None,
+            ),
+            status=InvoiceStatus(status) if status else None,
+            page=page,
+            per_page=per_page,
+            sort=sort,
+            direction=direction,
+        )
+    except ValueError as exc:
+        raise admin_report_records.InvalidRecordReportQuery(
+            "Choose valid dates and an available status."
+        ) from exc
+
+
+def _render_record_report(
+    request: Request,
+    db: Session,
+    *,
+    report: admin_report_records.RecordReport,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    status: str | None = None,
+    page: int,
+    per_page: int,
+    sort: str | None,
+    direction: str | None,
+) -> Response:
+    ctx = _base_context(request, db, f"reports-{report.value}", "", "")
+    ctx.update(
+        date_from=date_from or "",
+        date_to=date_to or "",
+        status_filter=status or "",
+        invoice_status_options=tuple(InvoiceStatus)
+        if report is admin_report_records.RecordReport.invoices
+        else (),
+    )
+    status_code = 200
+    try:
+        ctx["report"] = admin_report_records.read_page(
+            db,
+            query=_record_report_query(
+                report=report,
+                date_from=date_from,
+                date_to=date_to,
+                status=status,
+                page=page,
+                per_page=per_page,
+                sort=sort,
+                direction=direction,
+            ),
+        )
+    except admin_report_records.InvalidRecordReportQuery as exc:
+        ctx["report_error"] = exc.message
+        status_code = 400
+    except SQLAlchemyError:
+        logger.warning(
+            "Admin report data unavailable", extra={"report_kind": report.value}
+        )
+        ctx["report_error"] = (
+            "Report data is unavailable. Try applying the filters again."
+        )
+        status_code = 503
+    return templates.TemplateResponse(
+        request=request,
+        name=f"admin/reports/{report.value.replace('-', '_')}.html",
+        context=ctx,
+        status_code=status_code,
+    )
+
+
 @router.get(
     "/extended-export/{report_kind}",
     dependencies=[
@@ -2393,6 +2547,9 @@ def reports_extended_export(
     state: str = "all",
     band: str | None = None,
     include_funded: bool | None = None,
+    search: str | None = None,
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     db: Session = Depends(get_db),
 ):
     if not can(request, _EXTENDED_EXPORT_PERMISSIONS[report_kind]):
@@ -2401,27 +2558,69 @@ def reports_extended_export(
         export_year = int(year) if year else None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Select a valid year.") from exc
-    export = web_reports_ext_service.build_extended_report_export(
-        db=db,
-        query=web_reports_ext_service.ExtendedReportExportQuery(
-            kind=report_kind,
-            date_from=date_from,
-            date_to=date_to,
-            status=status,
-            year=export_year,
-            days=days,
-            mode=mode,
-            state=state,
-            band=band,
-            include_funded=include_funded,
-            period=(
-                _upcoming_charges_period(month, year)
-                if report_kind
-                is web_reports_ext_service.ExtendedReportExportKind.upcoming_charges
-                else None
+    try:
+        record = _RECORD_REPORT_KINDS.get(report_kind)
+        record_query = (
+            _record_report_query(
+                report=record,
+                date_from=date_from,
+                date_to=date_to,
+                status=status,
+                sort=sort,
+                direction=direction,
+            )
+            if record is not None
+            else None
+        )
+        export = web_reports_ext_service.build_extended_report_export(
+            db=db,
+            query=web_reports_ext_service.ExtendedReportExportQuery(
+                kind=report_kind,
+                date_from=date_from,
+                date_to=date_to,
+                status=status,
+                year=export_year,
+                days=days,
+                mode=mode,
+                state=state,
+                band=band,
+                include_funded=include_funded,
+                record_query=record_query,
+                plan_query=(
+                    _plan_report_query(
+                        kind=billing_reporting.PlanReportKind(report_kind.value),
+                        search=search,
+                        date_from=date_from,
+                        date_to=date_to,
+                        sort=sort,
+                        direction=direction,
+                    )
+                    if report_kind
+                    in {
+                        web_reports_ext_service.ExtendedReportExportKind.usage_by_plan,
+                        web_reports_ext_service.ExtendedReportExportKind.revenue_per_plan,
+                    }
+                    else None
+                ),
+                period=(
+                    _upcoming_charges_period(month, year)
+                    if report_kind
+                    is web_reports_ext_service.ExtendedReportExportKind.upcoming_charges
+                    else None
+                ),
             ),
-        ),
-    )
+        )
+    except admin_report_records.InvalidRecordReportQuery as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        logger.warning(
+            "Report export unavailable", extra={"report_kind": report_kind.value}
+        )
+        raise HTTPException(
+            status_code=503, detail="Report export is unavailable."
+        ) from exc
     return Response(
         export.content,
         media_type="text/csv",
@@ -2436,7 +2635,7 @@ def reports_extended_export(
 )
 def reports_subscriber_growth(
     request: Request,
-    days: int = 30,
+    days: int = Query(default=30, ge=1, le=3660),
     db: Session = Depends(get_db),
 ):
     data = web_reports_ext_service.get_subscriber_growth_data(db, days=days)
@@ -2456,17 +2655,25 @@ def reports_subscriber_growth(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_usage_by_plan(request: Request, db: Session = Depends(get_db)):
-    data = web_reports_ext_service.get_usage_by_plan_data(db)
-    ctx = _base_context(
+def reports_usage_by_plan(
+    request: Request,
+    search: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
+    db: Session = Depends(get_db),
+):
+    return _render_plan_report(
         request,
         db,
-        "reports-usage-plan",
-        "Usage by Plan",
-        "Subscriber distribution across plans",
+        kind=billing_reporting.PlanReportKind.usage,
+        search=search,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/usage_by_plan.html", ctx)
 
 
 @router.get(
@@ -2517,20 +2724,110 @@ def reports_revenue_per_plan(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    search: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     db: Session = Depends(get_db),
 ):
-    data = web_reports_ext_service.get_revenue_per_plan_data(
-        db, date_from=date_from, date_to=date_to
-    )
-    ctx = _base_context(
+    return _render_plan_report(
         request,
         db,
-        "reports-revenue-plan",
-        "Revenue per Plan",
-        "Revenue aggregated by service plan",
+        kind=billing_reporting.PlanReportKind.revenue,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/revenue_per_plan.html", ctx)
+
+
+def _plan_report_query(
+    *,
+    kind: billing_reporting.PlanReportKind,
+    search: str | None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    page: int = 1,
+    per_page: int | None = None,
+    sort: str | None = None,
+    direction: str | None = None,
+) -> billing_reporting.PlanReportQuery:
+    try:
+        start = date.fromisoformat(date_from) if date_from else None
+        end = date.fromisoformat(date_to) if date_to else None
+    except ValueError as exc:
+        raise ValueError("Choose valid invoice dates.") from exc
+    return billing_reporting.PlanReportQuery(
+        kind=kind,
+        search=search,
+        date_from=start,
+        date_to=end,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
+    )
+
+
+def _render_plan_report(
+    request: Request,
+    db: Session,
+    *,
+    kind: billing_reporting.PlanReportKind,
+    search: str | None,
+    page: int,
+    per_page: int,
+    sort: str | None,
+    direction: str | None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> Response:
+    active_page = (
+        "reports-usage-plan"
+        if kind is billing_reporting.PlanReportKind.usage
+        else "reports-revenue-plan"
+    )
+    ctx = _base_context(request, db, active_page, "", "")
+    ctx.update(search=search or "", date_from=date_from or "", date_to=date_to or "")
+    status_code = 200
+    try:
+        result = billing_reporting.get_plan_report_page(
+            db=db,
+            query=_plan_report_query(
+                kind=kind,
+                search=search,
+                date_from=date_from,
+                date_to=date_to,
+                page=page,
+                per_page=per_page,
+                sort=sort,
+                direction=direction,
+            ),
+        )
+        ctx.update(
+            report=result,
+            chart_labels=[row.name for row in result.chart_rows],
+            chart_values=[float(row.revenue) for row in result.chart_rows],
+        )
+    except ValueError as exc:
+        ctx["report_error"] = str(exc)
+        status_code = 400
+    except SQLAlchemyError:
+        logger.warning("Plan report unavailable", extra={"report_kind": kind.value})
+        ctx["report_error"] = (
+            "Report data is unavailable. Try applying the filters again."
+        )
+        status_code = 503
+    return templates.TemplateResponse(
+        request=request,
+        name=f"admin/reports/{kind.value.replace('-', '_')}.html",
+        context=ctx,
+        status_code=status_code,
+    )
 
 
 @router.get(
@@ -2543,20 +2840,24 @@ def reports_invoices(
     date_from: str | None = None,
     date_to: str | None = None,
     status: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=10, le=100),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     db: Session = Depends(get_db),
-):
-    data = web_reports_ext_service.get_invoice_report_data(
-        db, date_from=date_from, date_to=date_to, status=status
-    )
-    ctx = _base_context(
+) -> Response:
+    return _render_record_report(
         request,
         db,
-        "reports-invoices",
-        "Invoice Report",
-        "Detailed invoice listing with tax breakdown",
+        report=admin_report_records.RecordReport.invoices,
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/invoices.html", ctx)
 
 
 @router.get(
@@ -2564,13 +2865,23 @@ def reports_invoices(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_statements(request: Request, db: Session = Depends(get_db)):
-    data = web_reports_ext_service.get_statements_data(db)
-    ctx = _base_context(
-        request, db, "reports-statements", "Statements", "Customer financial summaries"
+def reports_statements(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=10, le=100),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
+    db: Session = Depends(get_db),
+) -> Response:
+    return _render_record_report(
+        request,
+        db,
+        report=admin_report_records.RecordReport.statements,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/statements.html", ctx)
 
 
 @router.get(
@@ -2582,13 +2893,11 @@ def reports_tax(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    invoice_page: int = Query(default=1, ge=1),
+    credit_note_page: int = Query(default=1, ge=1),
+    wht_page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
 ):
-    data = web_reports_ext_service.get_tax_report_data(
-        db,
-        date_from=date_from,
-        date_to=date_to,
-    )
     ctx = _base_context(
         request,
         db,
@@ -2596,8 +2905,42 @@ def reports_tax(
         "Tax Accounting Report",
         "Net output-tax liability and withholding-tax receivables",
     )
+    try:
+        data = web_reports_ext_service.get_tax_report_data(
+            db,
+            date_from=date_from,
+            date_to=date_to,
+            sections=tax_accounting.TaxReportSections(
+                invoices=tax_accounting.TaxReportSectionQuery(
+                    page=invoice_page, page_size=50
+                ),
+                credit_notes=tax_accounting.TaxReportSectionQuery(
+                    page=credit_note_page, page_size=50
+                ),
+                withholding=tax_accounting.TaxReportSectionQuery(
+                    page=wht_page, page_size=50
+                ),
+            ),
+        )
+    except SQLAlchemyError:
+        logger.warning("Tax report data unavailable")
+        ctx.update(
+            date_from=date_from or "",
+            date_to=date_to or "",
+            report_error="Tax report data is unavailable. Try applying the filters again.",
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/reports/tax.html",
+            context=ctx,
+            status_code=503,
+        )
     ctx.update(data)
-    return templates.TemplateResponse("admin/reports/tax.html", ctx)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/reports/tax.html",
+        context=ctx,
+    )
 
 
 @router.get(
@@ -2638,20 +2981,23 @@ def reports_new_services(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=10, le=100),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     db: Session = Depends(get_db),
-):
-    data = web_reports_ext_service.get_new_services_data(
-        db, date_from=date_from, date_to=date_to
-    )
-    ctx = _base_context(
+) -> Response:
+    return _render_record_report(
         request,
         db,
-        "reports-new-services",
-        "New Services",
-        "Recently activated subscriptions",
+        report=admin_report_records.RecordReport.new_services,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/new_services.html", ctx)
 
 
 @router.get(
@@ -2774,17 +3120,23 @@ def reports_discounts_export(
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("reports:billing:read"))],
 )
-def reports_custom_pricing(request: Request, db: Session = Depends(get_db)):
-    data = web_reports_ext_service.get_custom_pricing_data(db)
-    ctx = _base_context(
+def reports_custom_pricing(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=10, le=100),
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
+    db: Session = Depends(get_db),
+) -> Response:
+    return _render_record_report(
         request,
         db,
-        "reports-custom-pricing",
-        "Custom Pricing",
-        "Non-standard subscription pricing overrides and active add-ons",
+        report=admin_report_records.RecordReport.custom_pricing,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        direction=direction,
     )
-    ctx.update(data)
-    return templates.TemplateResponse("admin/reports/custom_pricing.html", ctx)
 
 
 @router.get(
@@ -3080,6 +3432,7 @@ def reports_ncc_complaints(
     date_to: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1),
+    runs_page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
     cohort: ncc_complaints_service.NccComplaintFilter | None = None,
     category: str | None = None,
@@ -3136,9 +3489,9 @@ def reports_ncc_complaints(
         table_page=table_page, filing=filing, filing_error=filing_error
     )
     weekly_configuration = ncc_weekly_delivery_service.get_configuration(db=db)
-    weekly_runs = ncc_weekly_delivery_service.list_recent_runs(
+    weekly_runs = ncc_weekly_delivery_service.list_run_history(
         db=db,
-        query=ncc_weekly_delivery_service.NccWeeklyRunHistoryQuery(limit=10),
+        query=ncc_weekly_delivery_service.NccWeeklyRunHistoryQuery(page=runs_page),
     )
     context = {
         "request": request,
@@ -3258,6 +3611,7 @@ def reports_ncc_mappings(
     version_id: UUID | None = None,
     week: date | None = None,
     page: int = Query(1, ge=1),
+    version_page: int = Query(1, ge=1),
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -3275,6 +3629,11 @@ def reports_ncc_mappings(
                 )
         except ncc_filing.NccFilingError as exc:
             error = exc.message
+    preview_page = (
+        ListPage.from_rows(preview.filing.rows, page=page, per_page=20)
+        if preview is not None
+        else None
+    )
     return templates.TemplateResponse(
         "admin/reports/ncc_filing_mappings.html",
         {
@@ -3283,13 +3642,14 @@ def reports_ncc_mappings(
             "active_menu": "reports",
             "current_user": get_current_user(request),
             "sidebar_stats": get_sidebar_stats(db),
-            "versions": ncc_filing.list_versions(db=db),
+            "versions": ncc_filing.list_versions(db=db, page=version_page),
             "version": version,
             "preview": preview,
             "week": effective_week,
             "error": error,
             "base": _NCC_MAPPING_PATH,
-            "page": page,
+            "page": preview_page.meta.page if preview_page else 1,
+            "preview_page": preview_page,
             "source_types": tuple(IssueSource),
             "date_styles": tuple(DateStyle),
         },

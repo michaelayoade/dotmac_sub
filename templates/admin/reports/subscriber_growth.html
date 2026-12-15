@@ -1,20 +1,21 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_filter_actions with context %}
+{% from "components/ui/macros.html" import card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
 {% block title %}Subscriber Growth - Admin{% endblock %}
-{% block content %}
-{{ ambient_background("teal", "emerald") }}
-<div class="relative space-y-8">
-    {% call page_header(title="Subscriber Growth", subtitle="Subscriber count trends by status over time", icon=icon_chart_bar(), color="teal", color2="emerald") %}{% endcall %}
-    {% set export_permission = "customer:read" %}{% set export_url = "/admin/reports/extended-export/subscriber-growth" %}{% include "admin/reports/_csv_export_button.html" %}
+{% block report_body %}
 
-    {# Filters #}
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 animate-fade-in-up" style="animation-delay: 50ms;">
-        <form method="GET" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label><input type="date" name="date_from" value="{{ date_from|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300">To</label><input type="date" name="date_to" value="{{ date_to|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-            <div class="flex items-end gap-2"><button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 transition">Filter</button><a href="{{ request.url.path }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700 transition">Clear</a></div>
-        </form>
-    </div>
+<div class="relative space-y-8">
+    {% call report_header(title="Subscriber Growth", subtitle="Subscriber count trends by status over time") %}
+        {% set export_permission = "customer:read" %}{% set export_url = "/admin/reports/extended-export/subscriber-growth" %}{% include "admin/reports/_csv_export_button.html" %}
+    {% endcall %}
+
+    <form method="get" action="{{ request.url.path }}" class="report-filter">
+        <label class="report-field" for="growth-days">
+            Lookback (days)
+            <input id="growth-days" type="number" name="days" min="1" max="3660" value="{{ days }}" required>
+        </label>
+        {{ report_filter_actions(request.url.path) }}
+    </form>
 
     {% call card("Subscriber Growth", color="teal") %}
     {% if chart_labels %}

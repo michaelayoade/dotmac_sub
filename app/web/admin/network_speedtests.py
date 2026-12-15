@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -86,9 +86,16 @@ def speedtests_list(
 def speedtests_analytics(
     request: Request,
     days: int = 30,
+    plan_page: int = Query(default=1, ge=1),
+    location_page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
-    data = web_network_speedtests_service.analytics_page_data(db, days=days)
+    data = web_network_speedtests_service.analytics_page_data(
+        db=db,
+        query=web_network_speedtests_service.SpeedtestAnalyticsQuery(
+            days=days, plan_page=plan_page, location_page=location_page
+        ),
+    )
     context = _base_context(request, db, active_page="speedtests")
     context.update(data)
     return templates.TemplateResponse(

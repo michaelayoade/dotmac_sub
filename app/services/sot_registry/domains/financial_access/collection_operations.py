@@ -1005,7 +1005,9 @@ SERVICES: tuple[SOTService, ...] = (
             "admin revenue report figure definitions",
             "admin overview paid and partially-paid invoice collections cohort",
             "payments-basis revenue definitions",
+            "complete active payment record selection for revenue report export",
             "subscription movement and per-offer report counts",
+            "paged plan usage and plan revenue report rows with matching full exports",
             "upcoming charge reminder candidate selection and read model",
             "upcoming charge payment and funding summaries",
         ),
@@ -1014,6 +1016,7 @@ SERVICES: tuple[SOTService, ...] = (
             "financial.payments",
             "financial.prepaid_service_renewals",
             "customer.financial_position",
+            "ui.list_contracts",
         ),
         notes=(
             "Read owner only: aggregates invoice/payment/subscription "
@@ -1026,6 +1029,8 @@ SERVICES: tuple[SOTService, ...] = (
             "consequences. Optional summary batches cover "
             "the filtered cohort using confirmed invoice allocations or "
             "verified account funding. It decides no financial consequences."
+            " Per-offer tables page stable grouped results and use the same "
+            "filters for the full CSV and the revenue comparison cohort."
         ),
     ),
     SOTService(

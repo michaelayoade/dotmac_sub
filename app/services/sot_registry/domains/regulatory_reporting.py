@@ -31,6 +31,7 @@ DOMAIN = DomainSOT(
                 "events.dispatcher",
                 "observability.audit_log",
                 "tenancy.operator_tenant",
+                "ui.list_contracts",
             ),
             contract=ServiceContract(
                 concerns=(

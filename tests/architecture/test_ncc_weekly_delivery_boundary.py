@@ -122,7 +122,8 @@ def test_admin_ui_exposes_complete_configuration_and_run_evidence():
         'name="lookback_days"',
     ):
         assert field in template
-    assert "Recent scheduled delivery evidence" in template
+    assert "Scheduled delivery history" in template
+    assert 'weekly_runs.meta, "runs_page"' in template
     assert "Monday 08:00" not in template
 
 

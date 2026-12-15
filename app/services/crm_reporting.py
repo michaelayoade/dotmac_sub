@@ -63,6 +63,7 @@ from app.services import (
 )
 from app.services import subscriber as subscriber_service
 from app.services.invoice_collectibility import open_invoice_filters
+from app.services.list_query import PageMeta
 
 
 class CrmReportSlug(StrEnum):
@@ -387,6 +388,7 @@ class NetworkInfrastructureFacts:
     total_fdh: int
     splitter_capacity: int
     activity_total: int = 0
+    activity_page: PageMeta | None = None
     activity_online: int = 0
 
 
@@ -1034,6 +1036,7 @@ def network_infrastructure_facts(
     *,
     activity_start_at: datetime | None = None,
     activity_end_at: datetime | None = None,
+    activity_page: int | None = 1,
 ) -> NetworkInfrastructureFacts:
     """Read typed network facts for the infrastructure report projection."""
     olts = tuple(
@@ -1049,7 +1052,7 @@ def network_infrastructure_facts(
                 OLTDevice.serial_number,
                 OLTDevice.mgmt_ip,
                 OLTDevice.is_active,
-            ).order_by(OLTDevice.created_at.desc())
+            ).order_by(OLTDevice.created_at.desc(), OLTDevice.id)
         ).all()
     )
     total_olts = int(db.scalar(select(func.count(OLTDevice.id))) or 0)
@@ -1083,6 +1086,26 @@ def network_infrastructure_facts(
         )
         or 0
     )
+    activity_stmt = (
+        select(
+            OntUnit.model,
+            OntUnit.serial_number,
+            OLTDevice.name.label("olt_name"),
+            OntUnit.olt_status,
+            OntUnit.updated_at,
+        )
+        .outerjoin(OLTDevice, OLTDevice.id == OntUnit.olt_device_id)
+        .where(*activity_filters)
+        .order_by(OntUnit.updated_at.desc(), OntUnit.id)
+    )
+    meta = None
+    if activity_page is not None:
+        meta = PageMeta.from_count(
+            page=activity_page, per_page=10, total_items=activity_total
+        )
+        activity_stmt = activity_stmt.offset((meta.page - 1) * meta.per_page).limit(
+            meta.per_page
+        )
     recent_ont_activity = tuple(
         NetworkOntFacts(
             model=row.model,
@@ -1091,25 +1114,15 @@ def network_infrastructure_facts(
             is_online=row.olt_status == OnuOnlineStatus.online,
             updated_at=row.updated_at,
         )
-        for row in db.execute(
-            select(
-                OntUnit.model,
-                OntUnit.serial_number,
-                OLTDevice.name.label("olt_name"),
-                OntUnit.olt_status,
-                OntUnit.updated_at,
-            )
-            .outerjoin(OLTDevice, OLTDevice.id == OntUnit.olt_device_id)
-            .where(*activity_filters)
-            .order_by(OntUnit.updated_at.desc())
-            .limit(10)
-        ).all()
+        for row in db.execute(activity_stmt)
     )
 
     pools: list[NetworkPoolFacts] = []
     used_ips = 0
     total_ips = 0
-    for pool in db.scalars(select(IpPool).order_by(IpPool.created_at.desc())).all():
+    for pool in db.scalars(
+        select(IpPool).order_by(IpPool.created_at.desc(), IpPool.id)
+    ):
         pool_used, pool_total = ip_pool_utilization_snapshot.live_pool_counts(db, pool)
         if pool_total == 0:
             block_count = int(
@@ -1150,6 +1163,7 @@ def network_infrastructure_facts(
         connected_onts=connected_onts,
         recent_ont_activity=recent_ont_activity,
         activity_total=activity_total,
+        activity_page=meta,
         activity_online=activity_online,
         pools=tuple(pools),
         used_ips=used_ips,

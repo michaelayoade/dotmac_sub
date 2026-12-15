@@ -5,8 +5,15 @@ import io
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy.orm import Session
+
 from app.models.billing import Payment, PaymentMethod, PaymentMethodType, PaymentStatus
+from app.models.subscriber import Subscriber
 from app.services import web_reports
+from app.services.billing.reporting import (
+    RevenuePaymentExportQuery,
+    iter_revenue_payment_export,
+)
 
 
 def _payment(
@@ -60,3 +67,42 @@ def test_revenue_export_uses_payment_method_label(db_session, subscriber):
     assert rows[0]["amount"] == "1250.00"
     assert rows[0]["status"] == PaymentStatus.succeeded.value
     assert rows[0]["payment_method"] == "Bank transfer"
+
+
+def test_revenue_export_reads_past_a_fetch_batch(
+    db_session: Session, subscriber: Subscriber
+) -> None:
+    paid_at = datetime(2026, 12, 2, tzinfo=UTC)
+    db_session.add_all(
+        [
+            Payment(
+                account_id=subscriber.id,
+                amount=Decimal("1250"),
+                currency="NGN",
+                status=PaymentStatus.succeeded,
+                paid_at=paid_at,
+                is_active=True,
+            )
+            for _ in range(501)
+        ]
+    )
+    db_session.add(
+        Payment(
+            account_id=subscriber.id,
+            amount=Decimal("1250"),
+            currency="NGN",
+            status=PaymentStatus.succeeded,
+            paid_at=datetime(2026, 12, 1, tzinfo=UTC),
+            is_active=True,
+        )
+    )
+    db_session.flush()
+    selected = list(
+        iter_revenue_payment_export(
+            db_session, query=RevenuePaymentExportQuery(paid_since=paid_at)
+        )
+    )
+    assert len(selected) == 501
+    assert [payment.id for payment in selected] == sorted(
+        {payment.id for payment in selected}
+    )

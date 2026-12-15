@@ -1,27 +1,45 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, stats_card, status_badge, empty_state, animation_styles, icon_chart_bar %}
-{% block title %}Revenue per Plan - Admin{% endblock %}
-{% block content %}
-{{ ambient_background("teal", "emerald") }}
-<div class="relative space-y-8">
-    {% call page_header(title="Revenue per Plan", subtitle="Revenue aggregated by catalog plan with comparison", icon=icon_chart_bar(), color="teal", color2="emerald") %}{% endcall %}
-    {% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/revenue-per-plan" %}{% include "admin/reports/_csv_export_button.html" %}
+{% extends "admin/reports/_record_report.html" %}
+{% from "components/ui/list_macros.html" import sort_header %}
 
-    {# Filters #}
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 animate-fade-in-up" style="animation-delay: 50ms;">
-        <form method="GET" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300">From</label><input type="date" name="date_from" value="{{ date_from|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-            <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300">To</label><input type="date" name="date_to" value="{{ date_to|default('') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"></div>
-            <div class="flex items-end gap-2"><button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 transition">Filter</button><a href="{{ request.url.path }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700 transition">Clear</a></div>
-        </form>
-    </div>
+{% set entity = "plans" %}
+{% set search_filter = true %}
+{% set export_permission = "reports:billing:export" %}
+{% set heading = "Revenue per Plan" %}
+{% set description = "Compare billed revenue across catalog offers." %}
+{% set empty_message = "No plans match these filters." %}
+{% set export_url = "/admin/reports/extended-export/revenue-per-plan" %}
+{% set date_filter = true %}
 
-    {% call card("Revenue per Plan", color="teal") %}
-    {% if plans %}
-    {% if chart_labels %}<div class="mb-6"><canvas id="revenueChart" height="60"></canvas></div><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script>new Chart(document.getElementById("revenueChart"),{type:"bar",data:{labels:{{ chart_labels|tojson }},datasets:[{label:"Revenue",data:{{ chart_values|tojson }},backgroundColor:"#14b8a6"}]},options:{responsive:true}});</script>{% endif %}
-    <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700"><thead><tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500"><th class="px-4 py-3">Plan</th><th class="px-4 py-3">Price</th><th class="px-4 py-3">Invoices</th><th class="px-4 py-3">Revenue</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for p in plans %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50"><td class="px-4 py-3 text-sm font-medium text-slate-900 dark:text-white">{{ p.name }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums">{{ "{:,.2f}".format(p.price|float) if p.price else "--" }}</td><td class="px-4 py-3 text-sm">{{ p.invoice_count }}</td><td class="px-4 py-3 text-sm font-mono tabular-nums font-medium">{{ "{:,.2f}".format(p.revenue|float) }}</td></tr>{% endfor %}</tbody></table></div>
-    {% else %}{{ empty_state("No revenue data", "Revenue data will appear once invoices are generated.") }}{% endif %}
-    {% endcall %}
-</div>
-{{ animation_styles() }}
+{% block report_summary %}
+{% if chart_labels %}
+<section class="mb-6" aria-labelledby="plan-revenue-chart-title">
+  <h2 id="plan-revenue-chart-title" class="font-semibold">Top 20 matching plans by revenue</h2>
+  <canvas id="revenueChart" height="60"></canvas>
+</section>
+<script src="/static/js/vendor/chart.min.js"></script>
+<script>
+if (typeof Chart !== "undefined") {
+    new Chart(document.getElementById("revenueChart"), {
+        type: "bar",
+        data: {
+            labels: {{ chart_labels | tojson }},
+            datasets: [{label: "Revenue", data: {{ chart_values | tojson }}, backgroundColor: "#14b8a6"}]
+        },
+        options: {responsive: true}
+    });
+}
+</script>
+{% endif %}
+{% endblock %}
+
+{% block report_columns %}
+{{ sort_header(report.list_query, request.url.path, 'name', 'Plan', entity=entity, th_class='') }}
+{{ sort_header(report.list_query, request.url.path, 'count', 'Invoices', entity=entity, th_class='report-number') }}
+{{ sort_header(report.list_query, request.url.path, 'revenue', 'Revenue', entity=entity, th_class='report-number') }}
+{% endblock %}
+
+{% block report_cells %}
+<th scope="row">{{ row.name }}</th>
+<td class="report-number">{{ row.count }}</td>
+<td class="report-number">{{ "{:,.2f}".format(row.revenue) }}</td>
 {% endblock %}

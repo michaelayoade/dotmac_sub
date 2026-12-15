@@ -553,9 +553,9 @@ def test_subscriber_overview_projects_plan_region_and_ticket_counts(
 
     report = web_reports.get_subscribers_report_data(db_session, page=1, per_page=10)
 
-    assert report["plan_distribution"] == {catalog_offer.name: 1}
-    assert report["regional_breakdown"][0]["region"] == "Abuja"
-    assert report["regional_breakdown"][0]["subscribers"] == 1
+    assert report["plan_distribution"].rows == ((catalog_offer.name, 1),)
+    assert report["regional_breakdown"].rows[0]["region"] == "Abuja"
+    assert report["regional_breakdown"].rows[0]["subscribers"] == 1
     assert report["page"] == 1
     assert report["has_previous"] is False
 

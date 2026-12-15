@@ -8,16 +8,17 @@ import io
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from itertools import chain
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services import admin_report_records, tax_accounting
 from app.services.billing import reporting as billing_reporting
 from app.services.common import parse_date_filter as _parse_date
-from app.services.status_presentation import invoice_status_presentation
 from app.services.ui_contracts import ChartProjection, ChartSeries, StateValue
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ class ExtendedReportExportQuery:
     band: str | None = None
     include_funded: bool | None = None
     period: billing_reporting.UpcomingChargePeriod | None = None
+    record_query: admin_report_records.RecordReportQuery | None = None
+    plan_query: billing_reporting.PlanReportQuery | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,24 +140,6 @@ def get_subscriber_growth_data(db: Session, *, days: int = 30) -> dict:
         "chart_data": signups["data"],
         "days": days,
     }
-
-
-# ---------------------------------------------------------------------------
-# 4.26 Usage by Plan
-# ---------------------------------------------------------------------------
-
-
-def get_usage_by_plan_data(db: Session) -> dict:
-    """Subscriber counts per catalog offer (read owner: billing.reporting)."""
-    from app.services.billing import reporting as billing_reporting
-
-    try:
-        plans = billing_reporting.get_subscription_count_by_offer(db)
-    except Exception as exc:
-        logger.warning("Could not query plan usage: %s", exc)
-        plans = []
-
-    return {"plans": plans, "total_plans": len(plans)}
 
 
 # ---------------------------------------------------------------------------
@@ -295,91 +280,8 @@ def get_upcoming_charges_data(
 
 
 # ---------------------------------------------------------------------------
-# 4.29 Revenue Per Plan
-# ---------------------------------------------------------------------------
-
-
-def get_revenue_per_plan_data(
-    db: Session, date_from: str | None = None, date_to: str | None = None
-) -> dict:
-    """Revenue aggregated by plan (read owner: billing.reporting)."""
-    from app.services.billing import reporting as billing_reporting
-
-    try:
-        d_from = _parse_date(date_from)
-        d_to = _parse_date(date_to)
-        plans = billing_reporting.get_revenue_by_offer(
-            db,
-            issued_from=d_from,
-            issued_before=(d_to + timedelta(days=1)) if d_to else None,
-        )
-    except Exception as exc:
-        logger.warning("Could not query revenue per plan: %s", exc)
-        plans = []
-
-    return {
-        "plans": plans,
-        "date_from": date_from or "",
-        "date_to": date_to or "",
-        "chart_labels": [p["name"] for p in plans[:20]],
-        "chart_values": [float(p["revenue"]) for p in plans[:20]],
-    }
-
-
-def get_invoice_report_data(
-    db: Session,
-    date_from: str | None = None,
-    date_to: str | None = None,
-    status: str | None = None,
-) -> dict:
-    """Detailed invoice listing with tax breakdown."""
-    try:
-        from app.models.billing import Invoice
-
-        stmt = select(Invoice).order_by(Invoice.issued_at.desc()).limit(200)
-        d_from = _parse_date(date_from)
-        d_to = _parse_date(date_to)
-        if d_from:
-            stmt = stmt.where(Invoice.issued_at >= d_from)
-        if d_to:
-            stmt = stmt.where(Invoice.issued_at < d_to + timedelta(days=1))
-        if status:
-            stmt = stmt.where(Invoice.status == status)
-
-        invoices = list(db.scalars(stmt).all())
-    except Exception as exc:
-        logger.warning("Could not query invoices: %s", exc)
-        invoices = []
-
-    return {
-        "invoices": invoices,
-        "invoice_status_presentations": {
-            str(invoice.id): invoice_status_presentation(invoice.status)
-            for invoice in invoices
-        },
-        "total_count": len(invoices),
-        "date_from": date_from or "",
-        "date_to": date_to or "",
-        "status_filter": status or "",
-    }
-
-
-# ---------------------------------------------------------------------------
 # 4.31 Statements
 # ---------------------------------------------------------------------------
-
-
-def get_statements_data(db: Session) -> dict:
-    """Customer financial summaries (read owner: billing.reporting)."""
-    from app.services.billing import reporting as billing_reporting
-
-    try:
-        statements = billing_reporting.get_customer_statement_totals(db)
-    except Exception as exc:
-        logger.warning("Could not query statements: %s", exc)
-        statements = []
-
-    return {"statements": statements}
 
 
 # ---------------------------------------------------------------------------
@@ -392,14 +294,15 @@ def get_tax_report_data(
     *,
     date_from: str | None = None,
     date_to: str | None = None,
+    sections: tax_accounting.TaxReportSections = tax_accounting.TaxReportSections(),
 ) -> dict[str, object]:
     """Delegate tax-report meaning to the tax-accounting owner."""
-    from app.services import tax_accounting
 
     return tax_accounting.build_tax_report(
         db,
         date_from=date_from,
         date_to=date_to,
+        sections=sections,
     ).to_context()
 
 
@@ -463,56 +366,6 @@ def get_mrr_data(
 # ---------------------------------------------------------------------------
 # 4.37 New Services
 # ---------------------------------------------------------------------------
-
-
-def get_new_services_data(
-    db: Session, date_from: str | None = None, date_to: str | None = None
-) -> dict:
-    """Recently activated subscriptions."""
-    try:
-        from app.models.catalog import CatalogOffer, Subscription
-        from app.models.subscriber import Subscriber
-
-        stmt = (
-            select(
-                (Subscriber.first_name + " " + Subscriber.last_name).label("full_name"),
-                CatalogOffer.name,
-                Subscription.unit_price,
-                Subscription.start_at,
-                Subscription.status,
-            )
-            .join(CatalogOffer, Subscription.offer_id == CatalogOffer.id)
-            .join(Subscriber, Subscription.subscriber_id == Subscriber.id)
-            .order_by(Subscription.start_at.desc())
-            .limit(200)
-        )
-        d_from = _parse_date(date_from)
-        d_to = _parse_date(date_to)
-        if d_from:
-            stmt = stmt.where(Subscription.start_at >= d_from)
-        if d_to:
-            stmt = stmt.where(Subscription.start_at < d_to + timedelta(days=1))
-
-        rows = db.execute(stmt).all()
-        services = [
-            {
-                "subscriber": r[0],
-                "plan": r[1],
-                "price": r[2],
-                "start_date": r[3],
-                "status": r[4],
-            }
-            for r in rows
-        ]
-    except Exception as exc:
-        logger.warning("Could not query new services: %s", exc)
-        services = []
-
-    return {
-        "services": services,
-        "date_from": date_from or "",
-        "date_to": date_to or "",
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -740,56 +593,6 @@ def get_revenue_categories_data(db: Session) -> RevenueCategoriesReportData:
     )
 
 
-def get_custom_pricing_data(db: Session) -> dict:
-    """Subscriptions with custom pricing overrides or active add-ons."""
-    try:
-        from app.models.catalog import CatalogOffer, Subscription, SubscriptionAddOn
-        from app.models.subscriber import Subscriber
-
-        # Subscriptions where unit_price differs from offer price
-        stmt = (
-            select(
-                (Subscriber.first_name + " " + Subscriber.last_name).label(
-                    "subscriber"
-                ),
-                CatalogOffer.name.label("plan"),
-                Subscription.unit_price,
-                Subscription.status,
-                Subscription.id.label("sub_id"),
-            )
-            .join(CatalogOffer, Subscription.offer_id == CatalogOffer.id)
-            .join(Subscriber, Subscription.subscriber_id == Subscriber.id)
-            .where(Subscription.unit_price.isnot(None))
-            .where(Subscription.is_active.is_(True))
-            .order_by(Subscription.unit_price.desc())
-            .limit(100)
-        )
-        rows = db.execute(stmt).all()
-        overrides = [
-            {
-                "subscriber": r[0],
-                "plan": r[1],
-                "price": float(r[2] or 0),
-                "status": r[3].value if hasattr(r[3], "value") else str(r[3]),
-            }
-            for r in rows
-        ]
-
-        # Active add-ons (SubscriptionAddOn has no is_active column — "active"
-        # means not yet ended).
-        addon_stmt = select(func.count(SubscriptionAddOn.id)).where(
-            (SubscriptionAddOn.end_at.is_(None))
-            | (SubscriptionAddOn.end_at > datetime.now(UTC))
-        )
-        addon_count = db.scalar(addon_stmt) or 0
-    except Exception as exc:
-        logger.warning("Could not query custom pricing: %s", exc)
-        overrides = []
-        addon_count = 0
-
-    return {"overrides": overrides, "total": len(overrides), "addon_count": addon_count}
-
-
 def build_extended_report_export(
     db: Session, query: ExtendedReportExportQuery
 ) -> CsvReportExport:
@@ -798,16 +601,24 @@ def build_extended_report_export(
     kind = query.kind
     headers: Sequence[str]
     rows: Iterable[Sequence[object]]
-    if kind is ExtendedReportExportKind.subscriber_growth:
+    if query.record_query is not None:
+        headers = admin_report_records.CSV_HEADERS[query.record_query.report]
+        rows = admin_report_records.export_rows(db, query=query.record_query)
+    elif kind is ExtendedReportExportKind.subscriber_growth:
         data = get_subscriber_growth_data(db, days=query.days)
         headers = ("date", "total_subscribers")
         rows = zip(data["chart_labels"], data["chart_data"], strict=True)
     elif kind is ExtendedReportExportKind.usage_by_plan:
-        data = get_usage_by_plan_data(db)
         headers = ("plan", "price", "subscribers")
         rows = (
-            (_value(r, "name"), _value(r, "price"), _value(r, "count"))
-            for r in data["plans"]
+            (row.name, "", row.count)
+            for row in billing_reporting.iter_plan_report_rows(
+                db=db,
+                query=query.plan_query
+                or billing_reporting.PlanReportQuery(
+                    billing_reporting.PlanReportKind.usage
+                ),
+            )
         )
     elif kind is ExtendedReportExportKind.upcoming_charges:
         charge_rows: list[Sequence[object]] = []
@@ -855,48 +666,32 @@ def build_extended_report_export(
         )
         rows = charge_rows
     elif kind is ExtendedReportExportKind.revenue_per_plan:
-        data = get_revenue_per_plan_data(db, query.date_from, query.date_to)
         headers = ("plan", "price", "invoices", "revenue")
         rows = (
-            (
-                _value(r, "name"),
-                _value(r, "price"),
-                _value(r, "invoice_count"),
-                _value(r, "revenue"),
+            (row.name, "", row.count, row.revenue)
+            for row in billing_reporting.iter_plan_report_rows(
+                db=db,
+                query=query.plan_query
+                or billing_reporting.PlanReportQuery(
+                    billing_reporting.PlanReportKind.revenue,
+                    date_from=date.fromisoformat(query.date_from)
+                    if query.date_from
+                    else None,
+                    date_to=date.fromisoformat(query.date_to)
+                    if query.date_to
+                    else None,
+                ),
             )
-            for r in data["plans"]
-        )
-    elif kind is ExtendedReportExportKind.invoices:
-        data = get_invoice_report_data(db, query.date_from, query.date_to, query.status)
-        headers = (
-            "invoice_number",
-            "status",
-            "tax_amount",
-            "total_amount",
-            "issued_at",
-        )
-        rows = (
-            (
-                _value(r, "invoice_number") or str(_value(r, "id"))[:8],
-                getattr(_value(r, "status"), "value", _value(r, "status")),
-                _value(r, "tax_amount", 0),
-                _value(r, "total_amount", 0),
-                _value(r, "issued_at"),
-            )
-            for r in data["invoices"]
-        )
-    elif kind is ExtendedReportExportKind.statements:
-        data = get_statements_data(db)
-        headers = ("customer", "documents", "total")
-        rows = (
-            (_value(r, "name"), _value(r, "doc_count"), _value(r, "total"))
-            for r in data["statements"]
         )
     elif kind is ExtendedReportExportKind.tax:
-        from app.services import tax_accounting
-
+        all_records = tax_accounting.TaxReportSectionQuery(page_size=None)
         report = tax_accounting.build_tax_report(
-            db, date_from=query.date_from, date_to=query.date_to
+            db,
+            date_from=query.date_from,
+            date_to=query.date_to,
+            sections=tax_accounting.TaxReportSections(
+                all_records, all_records, all_records
+            ),
         )
         headers = (
             "record_type",
@@ -907,8 +702,8 @@ def build_extended_report_export(
             "gross_amount",
             "status",
         )
-        rows = (
-            *(
+        rows = chain(
+            (
                 (
                     "invoice",
                     r.invoice_number or str(r.invoice_id),
@@ -920,7 +715,7 @@ def build_extended_report_export(
                 )
                 for r in report.invoice_rows
             ),
-            *(
+            (
                 (
                     "credit_note",
                     r.credit_number or str(r.credit_note_id),
@@ -932,7 +727,7 @@ def build_extended_report_export(
                 )
                 for r in report.credit_note_rows
             ),
-            *(
+            (
                 (
                     "withholding_tax",
                     str(r.record_id),
@@ -963,23 +758,6 @@ def build_extended_report_export(
                 )
             )
             for r in data["months"]
-        )
-    elif kind is ExtendedReportExportKind.new_services:
-        data = get_new_services_data(db, query.date_from, query.date_to)
-        headers = ("subscriber", "plan", "price", "start_date", "status")
-        rows = (
-            tuple(
-                _value(r, key)
-                for key in ("subscriber", "plan", "price", "start_date", "status")
-            )
-            for r in data["services"]
-        )
-    elif kind is ExtendedReportExportKind.custom_pricing:
-        data = get_custom_pricing_data(db)
-        headers = ("subscriber", "plan", "unit_price", "status")
-        rows = (
-            tuple(_value(r, key) for key in ("subscriber", "plan", "price", "status"))
-            for r in data["overrides"]
         )
     else:
         data = get_revenue_categories_data(db)

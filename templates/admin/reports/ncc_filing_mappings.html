@@ -1,5 +1,6 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import page_header %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_section_pagination with context %}
+
 {% block title %}NCC Filing Mappings{% endblock %}
 {% set input = "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" %}
 {% set panel = "space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800" %}
@@ -10,23 +11,24 @@
   <input type="hidden" name="page" value="{{ page }}">
   <input type="hidden" name="action" value="{{ action }}">
 {% endmacro %}
-{% block content %}
+{% block report_body %}
 <div class="space-y-6 text-slate-900 dark:text-slate-100">
   <a class="text-sm font-semibold text-amber-700 dark:text-amber-300" href="/admin/reports/ncc-complaints">← NCC complaints</a>
-  {% call page_header(title="NCC filing mappings", subtitle="Import the NCC standard, map Selfcare ticket values, and review a completed week.", color="amber", color2="orange") %}{% endcall %}
+  {% call report_header(title="NCC filing mappings", subtitle="Import the NCC standard, map Selfcare ticket values, and review a completed week.") %}{% endcall %}
   {% if error %}<p role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-900 dark:bg-rose-950 dark:text-rose-100">{{ error }}</p>{% endif %}
   <div class="grid gap-4 lg:grid-cols-[1fr_2fr]">
-    <section class="{{ panel }}">
+    <section id="filing-versions" class="{{ panel }}">
       <h2 class="font-semibold">Versions</h2>
       <ul class="space-y-2 text-sm">
-        {% for item in versions %}
-        <li><a class="underline underline-offset-4" href="{{ base }}/{{ item.id }}">
+        {% for item in versions.rows %}
+        <li><a class="underline underline-offset-4" href="{{ base }}/{{ item.id }}?version_page={{ versions.meta.page }}">
           {{ ("Effective " ~ item.effective_week) if item.effective_week else "Draft" }}
           · {{ (item.profile.dictionary_sha256[:8]) }} · revision {{ item.revision }}
           {% if version and item.id == version.id %}<span class="font-semibold"> · Selected</span>{% endif %}
         </a></li>
         {% else %}<li>No workbooks have been imported.</li>{% endfor %}
       </ul>
+      {{ report_section_pagination("Filing mapping versions", versions.meta, "version_page", anchor="filing-versions") }}
     </section>
     <section class="{{ panel }}">
       <h2 class="font-semibold">Import NCC workbooks</h2>
@@ -119,18 +121,18 @@
     </div>
   </section>
   {% endif %}
-  <section class="{{ panel }}">
+  <section id="filing-preview" class="{{ panel }}">
     <h2 class="font-semibold">Weekly preview</h2>
-    <form action="{{ base }}/{{ version.id }}" method="get" class="flex flex-wrap items-end gap-3">
+    <form action="{{ base }}/{{ version.id }}" method="get" class="report-filter flex flex-wrap items-end gap-3">
       <label class="text-sm">Week starting Monday <input type="date" name="week" value="{{ week }}" class="{{ input }}" required></label>
+      <input type="hidden" name="version_page" value="{{ versions.meta.page }}">
       <button class="{{ button }}">Preview week</button>
     </form>
     {% if preview %}
-      {% set count = preview.filing.rows|length %}
-      {% set start = (page - 1) * 20 %}
+      {% set count = preview_page.meta.total_items %}
       <p class="text-sm" role="status">{{ count }} complaints · {{ preview.filing.blocked }} with filing errors</p>
       {% if not count %}<p class="text-sm">No complaints in this week. Select a week with complaints to validate the draft.</p>{% endif %}
-      {% for row in preview.filing.rows[start:start+20] %}
+      {% for row in preview_page.rows %}
       <details class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
         <summary class="cursor-pointer"><strong>{{ row.ticket_id }}</strong> · {{ row.issue_input or "No issue input" }} · {{ row.intake_channel or "Unknown intake" }} · <span class="{{ 'text-rose-700 dark:text-rose-300' if row.errors else 'text-emerald-700 dark:text-emerald-300' }}">{{ "Needs review" if row.errors else "Valid" }}</span></summary>
         {% if row.errors %}<ul class="my-2 list-disc pl-6 text-rose-700 dark:text-rose-300">{% for item in row.errors %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
@@ -162,13 +164,7 @@
         {% endif %}
       </details>
       {% endfor %}
-      {% if count > 20 %}
-      <nav class="flex gap-4 text-sm" aria-label="Preview pages">
-        {% if page > 1 %}<a class="underline" href="?week={{ week }}&amp;page={{ page-1 }}">Previous</a>{% endif %}
-        <span>Page {{ page }}</span>
-        {% if start + 20 < count %}<a class="underline" href="?week={{ week }}&amp;page={{ page+1 }}">Next</a>{% endif %}
-      </nav>
-      {% endif %}
+      {{ report_section_pagination("Weekly filing preview", preview_page.meta, anchor="filing-preview") }}
     {% endif %}
   </section>
   {% if preview and not version.effective_week %}

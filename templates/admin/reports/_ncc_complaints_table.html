@@ -64,7 +64,8 @@
           page_meta,
           '/admin/reports/ncc-complaints',
           entity='complaints',
-          anchor='complaints-table'
+          anchor='complaints-table',
+          section_pages={'runs_page': weekly_runs.meta.page} if weekly_runs and weekly_runs.meta.page > 1 else {}
       ) }}
     </div>
 

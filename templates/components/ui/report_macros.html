@@ -1,0 +1,91 @@
+{% macro report_header(title, subtitle="", breadcrumbs=none) %}
+{% set report_hub = can(request, "reports:billing:read") or can(request, "reports:network:read")
+    or can(request, "reports:support:read") or can(request, "customer:read")
+    or can(request, "reports:ncc:read") %}
+{% if breadcrumbs is none %}
+    {% set breadcrumbs = [{"label": "Reports", "href": "/admin/reports/hub"}, {"label": title}]
+        if report_hub and request.url.path != "/admin/reports/hub" else [] %}
+{% endif %}
+<header class="report-header">
+    <div>
+        {% if breadcrumbs %}
+        <nav aria-label="Breadcrumb" class="report-breadcrumb">
+            {% for crumb in breadcrumbs %}
+                {% if not loop.last and (crumb.href != "/admin/reports/hub" or report_hub) %}
+                <a href="{{ crumb.href }}">{{ crumb.label }}</a>
+                <span aria-hidden="true">/</span>
+                {% elif loop.last %}
+                <span aria-current="page">{{ crumb.label }}</span>
+                {% endif %}
+            {% endfor %}
+        </nav>
+        {% endif %}
+        <h1>{{ title }}</h1>
+        {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+    </div>
+    {% if caller is defined %}
+    {% set actions %}{{ caller() }}{% endset %}
+    {% if actions | trim %}<div class="report-actions">{{ actions }}</div>{% endif %}
+    {% endif %}
+</header>
+{% endmacro %}
+
+{% macro report_export(url, permission, label="Export CSV") %}
+{% if not permission or can(request, permission) %}
+    <a href="{{ url }}" class="report-button">{{ label }}</a>
+{% endif %}
+{% endmacro %}
+
+{% macro report_navigation(label, summary, previous_url=none, next_url=none, previous_data_url=none, next_data_url=none, hx_target=none) %}
+<div class="report-pagination">
+    <p role="status">{{ summary }}</p>
+    {% if previous_url or next_url %}
+    <nav aria-label="{{ label }} pagination" class="report-actions">
+        {% if previous_url %}
+        <a class="report-button" href="{{ previous_url }}"{% if previous_data_url and hx_target %} hx-get="{{ previous_data_url }}" hx-target="{{ hx_target }}" hx-swap="outerHTML" hx-push-url="{{ previous_url }}"{% endif %}>Previous</a>
+        {% endif %}
+        {% if next_url %}
+        <a class="report-button" href="{{ next_url }}"{% if next_data_url and hx_target %} hx-get="{{ next_data_url }}" hx-target="{{ hx_target }}" hx-swap="outerHTML" hx-push-url="{{ next_url }}"{% endif %}>Next</a>
+        {% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endmacro %}
+
+{% macro report_message(message, unavailable=false) %}
+<div class="report-message"{% if unavailable %} role="alert"{% else %} role="status"{% endif %}>{{ message }}</div>
+{% endmacro %}
+
+{# Adapter for reports with an existing page contract. Keep every applied
+   parameter, including the other table's filters and page on hybrid reports. #}
+{% macro report_page_navigation(label, summary, page, has_previous, has_next, parameter="page", path="", anchor="") %}
+{% set suffix = "#" ~ anchor if anchor else "" %}
+{% set previous_url = path ~ "?" ~ request.url.include_query_params(**{parameter: page - 1}).query ~ suffix if has_previous else none %}
+{% set next_url = path ~ "?" ~ request.url.include_query_params(**{parameter: page + 1}).query ~ suffix if has_next else none %}
+{{ report_navigation(label, summary, previous_url, next_url) }}
+{% endmacro %}
+
+{% macro report_section_pagination(label, meta, parameter="page", path="", anchor="") %}
+{% if meta and meta.total_items %}
+    {% set summary = "Showing " ~ meta.start_item ~ "–" ~ meta.end_item ~ " of " ~ meta.total_items %}
+    {{ report_page_navigation(label, summary, meta.page, meta.has_previous, meta.has_next, parameter, path, anchor) }}
+{% endif %}
+{% endmacro %}
+
+{% macro report_filter_actions(clear_url) %}
+<div class="report-actions">
+    <button type="submit" class="report-button report-button-primary">Apply filters</button>
+    <a href="{{ clear_url }}" class="report-button">Clear</a>
+</div>
+{% endmacro %}
+
+{% macro report_date_fields(date_from, date_to, prefix="report") %}
+<label class="report-field" for="{{ prefix }}-date-from">
+    From
+    <input id="{{ prefix }}-date-from" type="date" name="date_from" value="{{ date_from }}">
+</label>
+<label class="report-field" for="{{ prefix }}-date-to">
+    To
+    <input id="{{ prefix }}-date-to" type="date" name="date_to" value="{{ date_to }}">
+</label>
+{% endmacro %}

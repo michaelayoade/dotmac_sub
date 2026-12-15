@@ -1,5 +1,6 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, report_chart_card, table_head, table_row, empty_state, action_button, metric_row, animation_styles %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header with context %}
+{% from "components/ui/macros.html" import stats_card, card, report_chart_card, table_head, table_row, empty_state, action_button, metric_row, animation_styles %}
 
 {% block title %}Revenue Report - Admin{% endblock %}
 
@@ -8,17 +9,14 @@
 <script src="/static/js/echarts-charts.js"></script>
 {% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "cyan") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
     {# Page Header #}
-    {% call page_header(
+    {% call report_header(
         title="Revenue Report",
-        subtitle="Track revenue trends and billing performance",
-        icon='<svg class="h-6 w-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>',
-        color="teal",
-        color2="cyan"
+        subtitle="Track revenue trends and billing performance"
     ) %}
         {% if can(request, "reports:billing:export") %}
         <form method="GET" action="/admin/reports/revenue/export" class="flex items-center gap-2">

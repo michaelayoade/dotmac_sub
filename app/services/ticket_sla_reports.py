@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from sqlalchemy import case, distinct, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.models.service_team import ServiceTeam
 from app.models.support import Ticket, TicketStatus
@@ -216,6 +217,7 @@ def _current_ticket_buckets(
                 -item.currently_breaching,
                 -item.open_tickets,
                 item.label.lower(),
+                item.key,
             ),
         )
     )
@@ -321,9 +323,16 @@ def summary(db: Session, *, query: TicketSlaSummaryQuery) -> TicketSlaSummary:
     )
 
 
+class TicketSlaTrendPoint(TypedDict):
+    date: str
+    total: int
+    breached: int
+    breach_rate: float
+
+
 def trend_daily(
     db: Session, start_at: datetime | None = None, end_at: datetime | None = None
-) -> list[dict[str, Any]]:
+) -> list[TicketSlaTrendPoint]:
     """Group ticket SLA clocks by start day."""
     base = _apply_clock_window(_ticket_clock_query(db), start_at, end_at)
     breached_expr = case(
@@ -344,7 +353,7 @@ def trend_daily(
         .order_by(func.date(SlaClock.started_at).asc())
         .all()
     )
-    points: list[dict[str, Any]] = []
+    points: list[TicketSlaTrendPoint] = []
     for day_value, total, breached in rows:
         total_count = int(total or 0)
         breached_count = int(breached or 0)
@@ -371,77 +380,19 @@ def violation_records(
     limit: int = 200,
 ) -> list[dict[str, Any]]:
     """List ticket SLA breach records for operational cleanup."""
-    query = (
-        db.query(SlaBreach, SlaClock, Ticket, ServiceTeam, SystemUser)
-        .join(SlaClock, SlaClock.id == SlaBreach.clock_id)
-        .join(Ticket, Ticket.id == SlaClock.entity_id)
-        .outerjoin(ServiceTeam, ServiceTeam.id == Ticket.service_team_id)
-        .outerjoin(SystemUser, SystemUser.id == Ticket.assigned_to_person_id)
-        .filter(SlaClock.entity_type == WorkflowEntityType.ticket.value)
-        .filter(Ticket.is_active.is_(True))
-    )
-    if start_at:
-        query = query.filter(SlaBreach.breached_at >= start_at)
-    if end_at:
-        query = query.filter(SlaBreach.breached_at <= end_at)
-    if open_only:
-        query = query.filter(SlaBreach.status != SlaBreachStatus.resolved.value)
-
-    rows = (
-        query.order_by(SlaBreach.breached_at.desc(), SlaBreach.created_at.desc())
-        .limit(max(int(limit), 0))
-        .all()
-    )
-    records: list[dict[str, Any]] = []
-    for breach, clock, ticket, team, assignee in rows:
-        ended_at = (
-            clock.completed_at
-            if breach.status == SlaBreachStatus.resolved.value
-            else None
-        )
-        minutes = _duration_minutes(breach.breached_at, ended_at)
-        reference = ticket.number or str(ticket.id)
-        assignee_name = (
-            assignee.display_name
-            or " ".join(
-                part for part in [assignee.first_name, assignee.last_name] if part
-            ).strip()
-            if assignee
-            else ""
-        )
-        records.append(
-            {
-                "ticket_id": str(ticket.id),
-                "ticket_reference": reference,
-                "ticket_url": f"/admin/support/tickets/{reference}",
-                "title": ticket.title,
-                "status": ticket.status,
-                "priority": ticket.priority,
-                "region": ticket.region or "Unassigned",
-                "service_team_id": str(ticket.service_team_id)
-                if ticket.service_team_id
-                else None,
-                "service_team": team.name if team else "Unassigned",
-                "assignee_person_id": str(ticket.assigned_to_person_id)
-                if ticket.assigned_to_person_id
-                else None,
-                "assignee": assignee_name or "Unassigned",
-                "sla_status": breach.status,
-                "started_at": clock.started_at,
-                "due_at": clock.due_at,
-                "breached_at": breach.breached_at,
-                "breach_minutes": minutes,
-                "breach_duration": _duration_label(minutes),
-            }
-        )
-    return records
+    query = TicketSlaExportQuery(start_at=start_at, end_at=end_at, open_only=open_only)
+    selection = _violation_selection(db, query=query).limit(max(int(limit), 0))
+    return [asdict(record) for record in _project_violations(selection)]
 
 
-def violation_page(
-    db: Session, *, query: TicketSlaViolationPageQuery
-) -> TicketSlaViolationPage:
-    """Return one bounded page of ticket SLA breaches for the admin queue."""
+_ViolationSourceRow = tuple[
+    SlaBreach, SlaClock, Ticket, ServiceTeam | None, SystemUser | None
+]
 
+
+def _violation_selection(
+    db: Session, *, query: TicketSlaExportQuery | TicketSlaViolationPageQuery
+) -> Query[_ViolationSourceRow]:
     base = (
         db.query(SlaBreach, SlaClock, Ticket, ServiceTeam, SystemUser)
         .join(SlaClock, SlaClock.id == SlaBreach.clock_id)
@@ -457,18 +408,20 @@ def violation_page(
         base = base.filter(SlaBreach.breached_at <= query.end_at)
     if query.open_only:
         base = base.filter(SlaBreach.status != SlaBreachStatus.resolved.value)
-
-    per_page = max(int(query.per_page), 1)
-    total_count = int(base.count())
-    total_pages = max(1, (total_count + per_page - 1) // per_page)
-    page = min(max(int(query.page), 1), total_pages)
-    raw_rows = (
-        base.order_by(SlaBreach.breached_at.desc(), SlaBreach.created_at.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
-        .all()
+    # SQLAlchemy's type for outer joins keeps the mapped types non-nullable.
+    return cast(
+        Query[_ViolationSourceRow],
+        base.order_by(
+            SlaBreach.breached_at.desc(),
+            SlaBreach.created_at.desc(),
+            SlaBreach.id.desc(),
+        ),
     )
-    records: list[TicketSlaViolationRecord] = []
+
+
+def _project_violations(
+    raw_rows: Iterable[_ViolationSourceRow],
+) -> Iterator[TicketSlaViolationRecord]:
     for breach, clock, ticket, team, assignee in raw_rows:
         ended_at = (
             clock.completed_at
@@ -485,35 +438,45 @@ def violation_page(
             if assignee
             else ""
         )
-        records.append(
-            TicketSlaViolationRecord(
-                ticket_id=str(ticket.id),
-                ticket_reference=reference,
-                ticket_url=f"/admin/support/tickets/{reference}",
-                title=ticket.title,
-                status=ticket.status,
-                priority=ticket.priority,
-                region=ticket.region or "Unassigned",
-                service_team_id=(
-                    str(ticket.service_team_id) if ticket.service_team_id else None
-                ),
-                service_team=team.name if team else "Unassigned",
-                assignee_person_id=(
-                    str(ticket.assigned_to_person_id)
-                    if ticket.assigned_to_person_id
-                    else None
-                ),
-                assignee=assignee_name or "Unassigned",
-                sla_status=breach.status,
-                started_at=clock.started_at,
-                due_at=clock.due_at,
-                breached_at=breach.breached_at,
-                breach_minutes=minutes,
-                breach_duration=_duration_label(minutes),
-            )
+        yield TicketSlaViolationRecord(
+            ticket_id=str(ticket.id),
+            ticket_reference=reference,
+            ticket_url=f"/admin/support/tickets/{reference}",
+            title=ticket.title,
+            status=ticket.status,
+            priority=ticket.priority,
+            region=ticket.region or "Unassigned",
+            service_team_id=(
+                str(ticket.service_team_id) if ticket.service_team_id else None
+            ),
+            service_team=team.name if team else "Unassigned",
+            assignee_person_id=(
+                str(ticket.assigned_to_person_id)
+                if ticket.assigned_to_person_id
+                else None
+            ),
+            assignee=assignee_name or "Unassigned",
+            sla_status=breach.status,
+            started_at=clock.started_at,
+            due_at=clock.due_at,
+            breached_at=breach.breached_at,
+            breach_minutes=minutes,
+            breach_duration=_duration_label(minutes),
         )
+
+
+def violation_page(
+    db: Session, *, query: TicketSlaViolationPageQuery
+) -> TicketSlaViolationPage:
+    """Return one bounded page of ticket SLA breaches for the admin queue."""
+    base = _violation_selection(db, query=query)
+    per_page = max(int(query.per_page), 1)
+    total_count = int(base.order_by(None).count())
+    total_pages = max(1, (total_count + per_page - 1) // per_page)
+    page = min(max(int(query.page), 1), total_pages)
+    raw_rows = base.offset((page - 1) * per_page).limit(per_page)
     return TicketSlaViolationPage(
-        rows=tuple(records),
+        rows=tuple(_project_violations(raw_rows)),
         page=page,
         per_page=per_page,
         total_count=total_count,
@@ -524,13 +487,7 @@ def violation_page(
 def build_violation_export_csv(db: Session, query: TicketSlaExportQuery) -> str:
     """Export the complete matching SLA violation projection."""
 
-    records = violation_records(
-        db,
-        start_at=query.start_at,
-        end_at=query.end_at,
-        open_only=query.open_only,
-        limit=10000,
-    )
+    records = _project_violations(_violation_selection(db, query=query).yield_per(500))
     output = io.StringIO()
     writer = csv.DictWriter(
         output,
@@ -548,15 +505,18 @@ def build_violation_export_csv(db: Session, query: TicketSlaExportQuery) -> str:
         extrasaction="ignore",
     )
     writer.writeheader()
-    writer.writerows(
-        {
-            key: (
-                getattr(value, "value", value).isoformat()
-                if isinstance(getattr(value, "value", value), datetime)
-                else getattr(value, "value", value)
-            )
-            for key, value in record.items()
-        }
-        for record in records
-    )
+    for record in records:
+        writer.writerow(
+            {
+                "ticket_reference": record.ticket_reference,
+                "title": record.title,
+                "status": getattr(record.status, "value", record.status),
+                "service_team": record.service_team,
+                "assignee": record.assignee,
+                "due_at": record.due_at.isoformat() if record.due_at else "",
+                "breached_at": record.breached_at.isoformat(),
+                "breach_duration": record.breach_duration,
+                "priority": getattr(record.priority, "value", record.priority),
+            }
+        )
     return output.getvalue()

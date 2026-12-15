@@ -1,5 +1,6 @@
-{% extends "layouts/admin.html" %}
-{% from "components/ui/macros.html" import ambient_background, page_header, card, report_chart_card, stats_card, empty_state, animation_styles, icon_chart_bar %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header with context %}
+{% from "components/ui/macros.html" import card, report_chart_card, stats_card, empty_state, animation_styles, icon_chart_bar %}
 
 {% block title %}Revenue by Category - Admin{% endblock %}
 
@@ -8,11 +9,12 @@
 <script src="/static/js/echarts-charts.js"></script>
 {% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "emerald") }}
+{% block report_body %}
+
 <div class="relative space-y-8">
-    {% call page_header(title="Revenue by Category", subtitle="Invoice revenue grouped by service type", icon=icon_chart_bar(), color="teal", color2="emerald") %}{% endcall %}
-    {% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/revenue-categories" %}{% include "admin/reports/_csv_export_button.html" %}
+    {% call report_header(title="Revenue by Category", subtitle="Invoice revenue grouped by service type") %}
+        {% set export_permission = "reports:billing:export" %}{% set export_url = "/admin/reports/extended-export/revenue-categories" %}{% include "admin/reports/_csv_export_button.html" %}
+    {% endcall %}
 
     <div class="grid gap-4 sm:grid-cols-2">
         {{ stats_card("Categories", (category_count.value if category_count.is_present else category_count.placeholder), icon_chart_bar(), color="teal", color2="emerald") }}

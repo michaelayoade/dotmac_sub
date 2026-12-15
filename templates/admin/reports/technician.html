@@ -1,4 +1,5 @@
-{% extends "layouts/admin.html" %}
+{% extends "layouts/report.html" %}
+{% from "components/ui/report_macros.html" import report_header, report_section_pagination with context %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, status_badge, animation_styles
@@ -11,23 +12,20 @@
 <script src="/static/js/charts.js"></script>
 {% endblock %}
 
-{% block content %}
-{{ ambient_background("teal", "cyan") }}
+{% block report_body %}
+
 
 <div class="relative space-y-8">
     {# ── Page Header ── #}
-    {% call(content) page_header(
+    {% call report_header(
         title="Technician Performance",
         subtitle="Compare field service completion and efficiency",
-        icon='<svg class="h-7 w-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>',
-        color="teal",
-        color2="cyan",
         breadcrumbs=[
-            {"label": "Reports", "href": "/admin/reports"},
+            {"label": "Reports", "href": "/admin/reports/hub"},
             {"label": "Technician Performance"}
         ]
     ) %}
-        <form method="GET" action="/admin/reports/technician" class="flex flex-wrap items-center gap-2">
+        <form method="GET" action="/admin/reports/technician" class="report-filter flex flex-wrap items-center gap-2">
             <label for="date_from" class="sr-only">From</label><input id="date_from" name="date_from" type="date" value="{{ date_from }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
             <label for="date_to" class="sr-only">To</label><input id="date_to" name="date_to" type="date" value="{{ date_to }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
             <button type="submit" class="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white">Apply</button>
@@ -65,8 +63,8 @@
 
     {# ── Technician Leaderboard ── #}
     {% call card("Performance Leaderboard", icon='<svg class="h-4 w-4 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>', color="teal", padding=False) %}
-        {% if technician_stats %}
-        <div class="overflow-x-auto">
+        {% if technician_page.rows %}
+        <div id="technician-results" class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
                 {{ table_head([
                     {"label": "Rank"},
@@ -77,17 +75,18 @@
                     {"label": "Completion Rate"}
                 ]) }}
                 <tbody class="divide-y divide-slate-100 bg-white dark:divide-slate-700/50 dark:bg-slate-800">
-                    {% for tech in technician_stats %}
+                    {% for tech in technician_page.rows %}
+                    {% set rank = technician_page.meta.start_item + loop.index0 %}
                     {% call table_row(color="teal") %}
                         <td class="whitespace-nowrap px-6 py-4 text-sm">
-                            {% if loop.index == 1 %}
+                            {% if rank == 1 %}
                             <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-yellow-100 text-yellow-800 font-bold text-xs">1</span>
-                            {% elif loop.index == 2 %}
+                            {% elif rank == 2 %}
                             <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-200 text-slate-700 font-bold text-xs">2</span>
-                            {% elif loop.index == 3 %}
+                            {% elif rank == 3 %}
                             <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-800 font-bold text-xs">3</span>
                             {% else %}
-                            <span class="text-slate-500 dark:text-slate-400">{{ loop.index }}</span>
+                            <span class="text-slate-500 dark:text-slate-400">{{ rank }}</span>
                             {% endif %}
                         </td>
                         <td class="whitespace-nowrap px-6 py-4">
@@ -107,6 +106,7 @@
                 </tbody>
             </table>
         </div>
+        <div class="px-6">{{ report_section_pagination("Technicians", technician_page.meta, anchor="technician-results") }}</div>
         {% else %}
         <div class="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">No technician data available.</div>
         {% endif %}
