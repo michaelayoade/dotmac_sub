@@ -17,6 +17,7 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from pydantic import BaseModel, ConfigDict
 
+from app.services.ncc_sla_contracts import NccSlaConfiguration, resolved_within_sla
 from app.services.ncc_workbook import COLUMNS
 
 MAX_WORKBOOK_BYTES = 2 * 1024 * 1024
@@ -54,6 +55,26 @@ class Issue(FrozenModel):
     label: str
     description: str
     sla_hours: tuple[str, ...]
+
+
+def resolve_issue(
+    *,
+    profile: Profile,
+    mapping: Mapping,
+    facts: ReportFacts,
+    verified: VerifiedFacts | None,
+) -> Issue | None:
+    """Select the NCC issue from the same mapping for filing and pack views."""
+    issue_input = (
+        facts.ticket_type
+        if mapping.issue_source is IssueSource.ticket_type
+        else facts.recorded_code
+    )
+    target_code = mapping.issues.get(issue_input, "")
+    if not target_code and mapping.issue_source is IssueSource.recorded_code:
+        target_code = issue_input
+    chosen = verified.issue_code if verified and verified.issue_code else target_code
+    return next((issue for issue in profile.issues if issue.code == chosen), None)
 
 
 class Profile(FrozenModel):
@@ -105,6 +126,9 @@ class ReportFacts(FrozenModel):
     recorded_code: str
     intake_channel: str
     resolution_note: str
+    created_at: datetime | None = None
+    resolved_at: datetime | None = None
+    ticket_due_at: datetime | None = None
 
 
 class FilingInput(FrozenModel):
@@ -566,8 +590,9 @@ def project_filing(
     profile: Profile,
     mapping: Mapping,
     reviews: dict[UUID, VerifiedFacts],
+    sla_configuration: NccSlaConfiguration | None = None,
 ) -> Filing:
-    by_code = {item.code: item for item in profile.issues}
+    sla_configuration = sla_configuration or NccSlaConfiguration({}, {})
     ticket_counts: dict[str, int] = {}
     for item in records:
         key = item.value("Ticket ID")
@@ -586,16 +611,22 @@ def project_filing(
             if mapping.issue_source is IssueSource.ticket_type
             else facts.recorded_code
         )
-        target_code = mapping.issues.get(issue_input, "")
-        if not target_code and mapping.issue_source is IssueSource.recorded_code:
-            target_code = issue_input
-        issue = by_code.get(
-            verified.issue_code if verified and verified.issue_code else target_code
+        issue = resolve_issue(
+            profile=profile, mapping=mapping, facts=facts, verified=verified
         )
         values.update(
             category=issue.category if issue else "",
             category_code=issue.category_code if issue else "",
             sub_category_code=issue.label if issue else "",
+            resolved_within_sla=resolved_within_sla(
+                config=sla_configuration,
+                category_code=issue.category_code if issue else "",
+                issue_code=issue.code if issue else "",
+                status=values.get("status", ""),
+                created_at=facts.created_at,
+                resolved_at=facts.resolved_at,
+                ticket_due_at=facts.ticket_due_at,
+            ),
             description=issue.description if issue else "",
             ticket_source=verified.intake_source
             if verified and verified.intake_source

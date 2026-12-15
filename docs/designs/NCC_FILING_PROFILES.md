@@ -16,6 +16,8 @@ macros, external links, missing required lookups and conflicting issue IDs or
 geography. It retains the original uploads and their SHA-256 digests. The
 validated template owns the CSV headers and issue label spellings. The dictionary
 provides requirements, descriptions, category linkage and SLA references. The
+NCC report SLA setting owns the resolution result; workbook SLA references
+remain source evidence and do not replace the selected report rule.
 operator selects the confirmed timestamp convention in the draft after reading
 the source discrepancy. An unsupported data field requires a code change to
 register a source and validation behavior.
@@ -52,6 +54,20 @@ information is visible only to authorized report operators. Browser and mobile
 use the same forms and progressively disclosed rows.
 
 ## Ownership and migration
+
+The NCC report SLA editor is reached through Settings Hub at
+`/admin/system/settings-hub/ncc-sla`, with a link from filing mappings.
+Categories select the ticket due date or custom whole hours from ticket
+creation. Each subcategory independently inherits its category, uses the ticket
+due date, or uses its own custom hours. Defaults use ticket due dates at the
+category level and inherit at the subcategory level. The mapped NCC code links
+the rule to a complaint, without an edit on each ticket. A missing ticket due
+date gives a blank result when that deadline source is selected. The page,
+manual CSV, regulatory pack, and scheduled weekly CSV read the same rule for
+new projections. Queued weekly artifacts retain their original bytes.
+The regulatory pack selects the published mapping effective in each complaint's
+week, so a pack spanning several weeks uses each week's mapped NCC issue before
+looking up its category or subcategory SLA rule.
 
 The feature lives in the Selfcare host lineage. It opens sessions through
 Selfcare's owner-command session adapter. The native business owner keeps

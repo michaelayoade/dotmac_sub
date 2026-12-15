@@ -44,6 +44,7 @@ class SettingsSection:
             "branding-values": "/admin/system/branding",
             "notification": "/admin/system/email",
             "company": "/admin/system/company-info",
+            "ncc-sla": "/admin/system/settings-hub/ncc-sla",
         }
         return specialised.get(self.id, f"/admin/system/settings-hub/edit/{self.id}")
 
@@ -122,6 +123,7 @@ SECTIONS: tuple[SettingsSection, ...] = (
         "integration", "Integrations & AI", SettingsTab.INTEGRATIONS, "integration"
     ),
     SettingsSection("workflow", "Workflow", SettingsTab.OPERATIONS, "workflow"),
+    SettingsSection("ncc-sla", "NCC report SLA", SettingsTab.OPERATIONS, "reporting"),
     SettingsSection(
         "projects", "Projects & Quotes", SettingsTab.OPERATIONS, "projects"
     ),
@@ -174,4 +176,6 @@ def setting_section(*, domain: str, key: str) -> SettingsSection:
             section_id = "router-health-policy"
     elif domain == "network_monitoring" and key.startswith("router_health_"):
         section_id = "router-health"
+    elif domain == "reporting" and key == "ncc_resolution_sla_rules":
+        section_id = "ncc-sla"
     return section_by_id(section_id)
