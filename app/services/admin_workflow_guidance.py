@@ -2523,6 +2523,20 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         _action("review-sales-orders", "Review sales orders", 2),
         _action("verify-sales-identity", "Verify sales identity", 3),
     ),
+    "sales-cloud-provisioning": (
+        _action(
+            "review-provisioning-failures",
+            "Find hosting services that need attention",
+            0,
+            1,
+        ),
+        _action(
+            "confirm-provisioning-recovery",
+            "Confirm the outcome after recovery",
+            2,
+            3,
+        ),
+    ),
     "sales-lead-intake": (
         _action("review-lead-intake", "Review lead intake rollout", 0),
         _action(
