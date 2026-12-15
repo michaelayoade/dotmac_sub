@@ -64,6 +64,7 @@ from app.services import support_ticket_settings as support_ticket_settings_serv
 from app.services import system_user_assignments as assignment_service
 from app.services import web_admin_dashboard as web_admin_dashboard_service
 from app.services import web_control_plane as web_control_plane_service
+from app.services import web_ncc_sla_settings as ncc_sla_settings_service
 from app.services import web_system_about as web_system_about_service
 from app.services import web_system_api_key_forms as web_system_api_key_forms_service
 from app.services import web_system_api_keys as web_system_api_keys_service
@@ -3869,6 +3870,73 @@ def _hub_editor_context(
     )
 
 
+def _ncc_sla_page(
+    request: Request,
+    db: Session,
+    *,
+    errors: tuple[str, ...] = (),
+    saved: bool = False,
+):
+    context = _config_context(
+        request,
+        db,
+        {
+            "active_page": "settings-hub",
+            "selected_category": "operations",
+            "categories": web_system_settings_hub_service.build_settings_hub_context(
+                db
+            )["categories"],
+            "sla_view": ncc_sla_settings_service.read_settings(db),
+            "errors": errors,
+            "saved": saved,
+        },
+    )
+    return templates.TemplateResponse(
+        "admin/system/ncc_sla_settings.html",
+        context,
+        status_code=400 if errors else 200,
+    )
+
+
+@router.get(
+    "/settings-hub/ncc-sla",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("system:settings:read"))],
+)
+def ncc_sla_settings_page(request: Request, db: Session = Depends(get_db)):
+    return _ncc_sla_page(request, db, saved=request.query_params.get("saved") == "1")
+
+
+@router.post(
+    "/settings-hub/ncc-sla",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("system:settings:write"))],
+)
+def ncc_sla_settings_save(
+    request: Request,
+    form=Depends(parse_form_data),
+    db: Session = Depends(get_db),
+):
+    errors = ncc_sla_settings_service.save_settings(
+        db,
+        command=ncc_sla_settings_service.NccSlaSettingsUpdateCommand(
+            values=dict(form),
+            expected_value_fingerprint=str(form.get("expected_value_fingerprint", "")),
+        ),
+        context=_system_command_context(
+            request,
+            reason="Update NCC report SLA rules",
+            idempotency_key=f"ncc-sla:{uuid4()}",
+            scope=domain_settings_service.ADMIN_SETTINGS_FORM_WRITE_SCOPE,
+        ),
+    )
+    if errors:
+        return _ncc_sla_page(request, db, errors=errors)
+    return RedirectResponse(
+        url="/admin/system/settings-hub/ncc-sla?saved=1", status_code=303
+    )
+
+
 @router.get(
     "/settings-hub/edit/{section_id}",
     response_class=HTMLResponse,
@@ -3879,6 +3947,7 @@ def settings_overview(request: Request, section_id: str, db: Session = Depends(g
         "branding-values": "/admin/system/branding",
         "notification": "/admin/system/email",
         "company": "/admin/system/company-info",
+        "ncc-sla": "/admin/system/settings-hub/ncc-sla",
     }
     if section_id in specialised:
         return RedirectResponse(url=specialised[section_id], status_code=303)
@@ -3899,6 +3968,10 @@ def settings_update(
     form=Depends(parse_form_data),
     db: Session = Depends(get_db),
 ):
+    if section_id == "ncc-sla":
+        return RedirectResponse(
+            url="/admin/system/settings-hub/ncc-sla", status_code=303
+        )
     try:
         result = web_system_settings_forms_service.update_hub_section(
             db,

@@ -30,6 +30,7 @@ from app.services.integrations.runtime import (
 from app.services.web_integrations import build_marketplace_data
 
 EXPECTED_MARKETPLACE = {
+    "whmcs.provisioning.http": ("WHMCS Hosting Provisioning", "1.0.0", "sales"),
     "fiber.inquiry.http": ("Fiber Website Inquiry", "1.1.0", "messaging"),
     "lead.capture.http": ("Lead Capture Webhook", "1.0.0", "sales"),
     "whatsapp": ("WhatsApp", "1.1.0", "messaging"),
@@ -56,6 +57,7 @@ def test_explicit_registry_preserves_marketplace_catalogue_parity() -> None:
         )
 
     assert tuple(definition.key for definition in connector_definitions()) == (
+        "whmcs.provisioning.http",
         "fiber.inquiry.http",
         "lead.capture.http",
         # Inbound-only and deliberately catalogue-invisible: an operator does
@@ -79,7 +81,11 @@ def test_explicit_registry_preserves_marketplace_catalogue_parity() -> None:
 def test_marketplace_projection_exposes_all_available_cards(db_session) -> None:
     data = build_marketplace_data(db_session)
 
-    assert data["stats"] == {"available": 10, "installed": 0, "updates": 0}
+    assert data["stats"] == {
+        "available": len(EXPECTED_MARKETPLACE),
+        "installed": 0,
+        "updates": 0,
+    }
     assert {card["key"] for card in data["marketplace_cards"]} == set(
         EXPECTED_MARKETPLACE
     )
