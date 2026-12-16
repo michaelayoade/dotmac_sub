@@ -149,3 +149,19 @@ package template through a real Sub `Jinja2Templates` instance, renders the
 compatibility include, rejects vendored package templates, and includes a
 sensitivity environment that fails with `TemplateNotFound` when the package
 loader layer is omitted.
+
+## Table picker dependency acceptance evidence (2026-12-16)
+
+PR #3980 requires `dotmac-ui==0.1.0a10` for the published
+`table_columns_url()` API, `table_column_picker.html` macro and browser asset.
+An authenticated CI registry probe found releases through `0.1.0a9`; the a9
+wheel contains none of those table surfaces, and resolving a10 failed because
+that version is unpublished. This is a package-release prerequisite, not a
+local credential or lockfile consistency repair.
+
+The shared UI owner must publish a10 before Sub can complete dependency
+acceptance. Regenerate `poetry.lock` with Poetry 2.4.1, verify that only the
+`dotmac-ui` package entry changes and retains the existing Forgejo source,
+then run the installed-package architecture guard and the full prescribed CI
+suite, including browser checks. Keep the exact pin in the dependency
+declaration and adoption test aligned with that verified release.

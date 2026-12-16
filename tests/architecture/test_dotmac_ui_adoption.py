@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASE_TEMPLATE = REPO_ROOT / "templates" / "base.html"
 HEAD_PARTIAL = REPO_ROOT / "templates" / "_dotmac_ui_head.html"
 
-EXPECTED_PIN = "0.1.0a7"
+EXPECTED_PIN = "0.1.0a10"
 INDEX_NAME = "forgejo"
 
 
