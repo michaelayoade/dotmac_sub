@@ -1268,3 +1268,5 @@ from app.models.workqueue import WorkqueueItemKind, WorkqueueSnooze  # noqa: F40
 from app.services.credential_crypto import install_write_guards  # noqa: E402
 
 install_write_guards()
+
+from app.models.system_job import SystemJob  # noqa: F401

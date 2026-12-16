@@ -646,6 +646,17 @@ def test_predecessor_upgrade_preserves_receipts(
 
     target = cloned_database("714_ncc_filing_profiles")
     dsn = target.set(drivername="postgresql").render_as_string(hide_password=False)
+    # The historical baseline builds CURRENT metadata. Remove only these two
+    # new indexes from this disposable clone to recover the true predecessor shape.
+    with psycopg.connect(dsn, autocommit=True) as catalog:
+        from psycopg import sql
+
+        for name in _HISTORY_INDEX_SHAPES:
+            catalog.execute(
+                sql.SQL("DROP INDEX CONCURRENTLY IF EXISTS {}").format(
+                    sql.Identifier(name)
+                )
+            )
     reference = uuid4()
     with psycopg.connect(dsn) as connection:
         connection.execute(
@@ -670,3 +681,28 @@ def test_predecessor_upgrade_preserves_receipts(
                 ("public." + name,),
             ).fetchone()
             assert state == (True,)
+
+
+def test_upgrade_installs_previously_absent_ledger(
+    cloned_database: Callable[[str], URL],
+) -> None:
+    import psycopg
+    from alembic.config import Config
+
+    from alembic import command
+
+    target = cloned_database("714_ncc_filing_profiles")
+    dsn = target.set(drivername="postgresql").render_as_string(hide_password=False)
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        # Reconstruct the deployed shape before SystemJob was model-registered.
+        assert connection.execute("SELECT count(*) FROM system_jobs").fetchone() == (0,)
+        connection.execute("DROP TABLE system_jobs")
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "alembic"))
+    command.upgrade(config, "heads")
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute("SELECT count(*) FROM system_jobs").fetchone() == (0,)
+        assert connection.execute(
+            "SELECT count(*) FROM pg_constraint WHERE conrelid='system_jobs'::regclass AND conname='uq_system_jobs_type_job_id'"
+        ).fetchone() == (1,)

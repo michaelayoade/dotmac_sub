@@ -33,7 +33,37 @@ INDEXES = (
 )
 
 
+def _ensure_job_ledger() -> None:
+    """Expand only when this previously unregistered legacy table is absent."""
+    bind = op.get_bind()
+    if sa.inspect(bind).has_table("system_jobs"):
+        return
+    op.create_table(
+        "system_jobs",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("job_type", sa.String(80), nullable=False),
+        sa.Column("job_id", sa.String(120), nullable=False),
+        sa.Column("status", sa.String(40), nullable=False),
+        sa.Column("module", sa.String(120)),
+        sa.Column("owner_actor_id", sa.String(120)),
+        sa.Column("owner_email", sa.String(255)),
+        sa.Column("progress_percent", sa.Integer()),
+        sa.Column("error", sa.Text()),
+        sa.Column("queued_at", sa.DateTime(timezone=True)),
+        sa.Column("started_at", sa.DateTime(timezone=True)),
+        sa.Column("completed_at", sa.DateTime(timezone=True)),
+        sa.Column("payload_json", sa.JSON()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("job_type", "job_id", name="uq_system_jobs_type_job_id"),
+    )
+    for column in ("job_type", "status", "owner_actor_id", "owner_email"):
+        op.create_index("ix_system_jobs_" + column, "system_jobs", [column])
+
+
 def upgrade() -> None:
+    _ensure_job_ledger()
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         for index in INDEXES:

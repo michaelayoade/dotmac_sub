@@ -249,7 +249,8 @@ an explicit reconciliation warning. Structured logs carry only the reference and
 evidence error code. Bulk history navigation requires customer-send permission;
 the destination retains both permissions and authenticated-principal scope.
 
-Migration 715 adds concurrent receipt-scope and delivery-lookup indexes. Its
+Migration 715 registers the existing SystemJob model with the aggregate, creates
+the typed ledger only where absent, and adds concurrent receipt-scope and delivery-lookup indexes. Its
 predecessor and fresh-baseline rehearsals, load profiles and recovery procedure
 are documented in docs/runbooks/BULK_HISTORY_QUERY_RECOVERY.md. PostgreSQL tests
 measure 1,000 sends / 100,000 notifications / 300,000 delivery observations and

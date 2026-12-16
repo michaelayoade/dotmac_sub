@@ -25,7 +25,11 @@ upgrade on disposable PostgreSQL. Verify both index definitions, validity and
 readiness. Indexes are (job_type, owner_actor_id) on system_jobs and
 (notification_id, status, is_active, occurred_at) on notification_deliveries.
 Builds are concurrent, with a 60-second lock timeout and 15-minute statement
-budget. No table, column or authoritative receipt/delivery data is rewritten.
+budget. The SystemJob model is registered with the aggregate. If a deployed predecessor
+lacks the previously unregistered system_jobs table, migration 715 creates its
+empty, typed ledger schema and unique/index constraints. Existing tables and
+receipt/delivery data are never replaced, dropped or rewritten. Downgrade retains
+the ledger, including any evidence admitted after upgrade.
 
 ## Interrupted index build
 
