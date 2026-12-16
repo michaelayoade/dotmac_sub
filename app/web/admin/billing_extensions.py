@@ -14,6 +14,14 @@ from app.models.service_extension import ServiceExtensionScope
 from app.services import service_extensions as service_extensions_service
 from app.services import web_admin as web_admin_service
 from app.services import web_billing_service_extensions
+from app.services.action_forms import (
+    ActionConfirmation,
+    ActionField,
+    ActionFieldKind,
+    ActionForm,
+    ActionHiddenValue,
+    ActionTone,
+)
 from app.services.auth_dependencies import require_permission
 from app.services.domain_errors import DomainError
 from app.services.owner_commands import CommandContext
@@ -26,6 +34,15 @@ logger = logging.getLogger(__name__)
 def _extension_http_error(exc: DomainError) -> HTTPException:
     if exc.code.endswith("extension_not_found"):
         status_code = 404
+    elif exc.code.endswith("time_credit_review_entry_not_found"):
+        status_code = 404
+    elif exc.code.endswith(
+        (
+            "time_credit_review_self_approval_forbidden",
+            "time_credit_review_requires_staff",
+        )
+    ):
+        status_code = 403
     elif exc.code.endswith(
         (
             "transition_conflict",
@@ -437,6 +454,10 @@ def service_extension_apply(
         else:
             status_code = 409
         request_id = str(getattr(request.state, "request_id", "") or uuid.uuid4())
+        conflict_extension_id = optional_uuid(evidence.get("conflicting_extension_id"))
+        conflict_entry_id = optional_uuid(
+            evidence.get("conflicting_extension_entry_id")
+        )
         service_extensions_service.record_apply_rejection(
             db,
             service_extensions_service.RecordApplyRejectionCommand(
@@ -484,6 +505,17 @@ def service_extension_apply(
                 ),
             ),
         )
+        conflict_review = None
+        if (
+            evidence.get("conflicting_extension_status") == "reversed"
+            and conflict_extension_id is not None
+            and conflict_entry_id is not None
+        ):
+            conflict_review = web_billing_service_extensions.build_service_extension_time_credit_review(
+                db,
+                extension_id=conflict_extension_id,
+                extension_entry_id=conflict_entry_id,
+            )
         logger.warning(
             "service_extension_apply_rejected",
             extra={
@@ -510,6 +542,8 @@ def service_extension_apply(
                         service_extensions_service.ApplyRejectionReason.invalid_extension_id,
                         service_extensions_service.ApplyRejectionReason.extension_not_found,
                     },
+                    "conflict_review": conflict_review,
+                    "conflict_extension_id": conflict_extension_id,
                 },
             ),
             status_code=status_code,
@@ -681,5 +715,106 @@ def service_extension_reverse_confirm(
         raise _extension_http_error(exc) from exc
     return RedirectResponse(
         url=f"/admin/billing/service-extensions/{extension_id}",
+        status_code=303,
+    )
+
+
+@router.get(
+    "/service-extensions/{extension_id}/time-credit-review/{entry_id}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("billing:extension:reverse"))],
+)
+def service_extension_time_credit_review(
+    request: Request,
+    extension_id: str,
+    entry_id: str,
+    db: Session = Depends(get_db),
+):
+    try:
+        review = (
+            web_billing_service_extensions.build_service_extension_time_credit_review(
+                db,
+                extension_id=uuid.UUID(extension_id),
+                extension_entry_id=uuid.UUID(entry_id),
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid review link.") from exc
+    except DomainError as exc:
+        raise _extension_http_error(exc) from exc
+    review_form = ActionForm(
+        key="service_extension.release_reversed_time_credit",
+        title="Confirm time was removed",
+        description="A different staff member must confirm the original billing date was restored.",
+        action_url=f"/admin/billing/service-extensions/{review.extension_id}/time-credit-review/{review.extension_entry_id}",
+        submit_label="Confirm credit removed",
+        fields=(
+            ActionField(
+                "reason",
+                "Why the extra time was removed",
+                ActionFieldKind.textarea,
+                required=True,
+                max_length=2000,
+            ),
+        ),
+        hidden_values=(ActionHiddenValue("idempotency_key", str(uuid.uuid4())),),
+        tone=ActionTone.negative,
+        confirmation=ActionConfirmation(
+            "Confirm the recorded reversal",
+            "This review is permanent and may allow the same outage period to be compensated again.",
+        ),
+        allowed=review.anchor_restored,
+        disabled_reason=None
+        if review.anchor_restored
+        else "The reversal did not restore the original billing date.",
+    )
+    return templates.TemplateResponse(
+        "admin/billing/service_extension_time_credit_review.html",
+        _context(request, db, {"review": review, "review_form": review_form}),
+    )
+
+
+@router.post(
+    "/service-extensions/{extension_id}/time-credit-review/{entry_id}",
+    dependencies=[Depends(require_permission("billing:extension:reverse"))],
+)
+def service_extension_time_credit_review_submit(
+    request: Request,
+    extension_id: str,
+    entry_id: str,
+    reason: str = Form(..., min_length=10, max_length=2000),
+    confirmed: str = Form(...),
+    idempotency_key: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    if confirmed != "yes":
+        raise HTTPException(status_code=422, detail="Confirm the recorded reversal.")
+    if not (getattr(request.state, "auth", None) or {}).get("principal_id"):
+        raise HTTPException(
+            status_code=403, detail="Authenticated staff identity is required."
+        )
+    try:
+        service_extensions_service.release_reversed_extension_time_credit(
+            db,
+            service_extensions_service.ReleaseReversedExtensionTimeCreditCommand(
+                context=_command_context(
+                    request,
+                    scope=service_extensions_service.REVERSE_SCOPE,
+                    reason=reason,
+                    idempotency_key=idempotency_key,
+                ),
+                extension_id=uuid.UUID(extension_id),
+                extension_entry_id=uuid.UUID(entry_id),
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid review link.") from exc
+    except DomainError as exc:
+        raise _extension_http_error(exc) from exc
+    return RedirectResponse(
+        url=(
+            f"/admin/billing/service-extensions/{extension_id}"
+            f"/time-credit-review/{entry_id}"
+        ),
         status_code=303,
     )

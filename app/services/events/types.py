@@ -245,6 +245,9 @@ class EventType(enum.Enum):
     service_extension_applied = "billing.service_extension_applied"
     service_extension_canceled = "billing.service_extension_canceled"
     service_extension_reversed = "billing.service_extension_reversed"
+    service_extension_time_credit_released = (
+        "billing.service_extension_time_credit_released"
+    )
     service_extension_anchor_repaired = "billing.service_extension_anchor_repaired"
     service_extended = "billing.service_extended"
 

@@ -268,3 +268,39 @@ class ServiceExtensionReversalEntry(Base):
         "ServiceExtensionReversal",
         back_populates="entries",
     )
+
+
+class ServiceExtensionTimeCreditRelease(Base):
+    """Reviewed release of one reversed extension's original outage clock."""
+
+    __tablename__ = "service_extension_time_credit_releases"
+    __table_args__ = (
+        UniqueConstraint(
+            "extension_entry_id",
+            name="uq_service_extension_time_credit_release_entry",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    extension_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("service_extension_entries.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    reversal_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("service_extension_reversal_entries.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    reviewed_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_ref: Mapped[str] = mapped_column(String(200), nullable=False)
+    review_fingerprint_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    command_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    correlation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )

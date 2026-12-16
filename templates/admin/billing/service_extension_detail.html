@@ -161,6 +161,7 @@
                     <th class="px-4 py-3">Grant starts</th>
                     <th class="px-4 py-3">Grant ends / new billing</th>
                     <th class="px-4 py-3">Basis</th>
+                    {% if detail.can_review_reversed_credit %}<th class="px-4 py-3">Credit review</th>{% endif %}
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-slate-700/60">
@@ -178,6 +179,13 @@
                     <td class="px-4 py-3">{{ subscription.grant_starts_display }}</td>
                     <td class="px-4 py-3">{{ subscription.grant_ends_display }}</td>
                     <td class="px-4 py-3 text-xs">{{ subscription.anchor_basis_label }}</td>
+                    {% if detail.can_review_reversed_credit %}
+                    <td class="px-4 py-3 text-xs">
+                        {% if subscription.extension_entry_id %}
+                        <a class="font-medium text-amber-700 underline dark:text-amber-300" href="/admin/billing/service-extensions/{{ detail.summary.id }}/time-credit-review/{{ subscription.extension_entry_id }}">Review credit</a>
+                        {% endif %}
+                    </td>
+                    {% endif %}
                 </tr>
                 {% endfor %}
             </tbody>

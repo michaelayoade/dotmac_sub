@@ -58,9 +58,16 @@ def test_service_extension_owners_have_complete_registered_contracts() -> None:
         ].canonical_writer
         == "financial.service_extensions"
     )
+    assert (
+        lifecycle_concerns[
+            "reviewed reversed extension credit release evidence"
+        ].canonical_writer
+        == "financial.service_extensions"
+    )
     assert {concern.name for concern in detail.contract.concerns} >= {
         "customer-scoped service-extension request history projection",
         "service-extension reversal confirmation projection",
+        "reversed service-extension credit review projection",
     }
 
 
@@ -71,15 +78,17 @@ def test_lifecycle_owner_uses_one_boundary_per_public_command() -> None:
         "ApplyServiceExtensionCommand",
         "CancelServiceExtensionCommand",
         "ReverseServiceExtensionCommand",
+        "ReleaseReversedExtensionTimeCreditCommand",
         "CreateServiceExtensionOutcome",
         "ApplyServiceExtensionOutcome",
         "CancelServiceExtensionOutcome",
         "ReverseServiceExtensionOutcome",
+        "ReleaseReversedExtensionTimeCreditOutcome",
     ):
         assert f"class {command}:" in source
     # Create, apply, rejected-apply audit, cancel, reverse, anchor repair,
     # and duplicate-entry reconciliation.
-    assert source.count("execute_owner_command(") == 7
+    assert source.count("execute_owner_command(") == 8
     for forbidden in (
         "HTTPException",
         ".commit(",
@@ -136,6 +145,8 @@ def test_detail_route_is_a_thin_projection_and_command_adapter() -> None:
     assert "RecordApplyRejectionCommand(" in source
     assert "CancelServiceExtensionCommand(" in source
     assert "ReverseServiceExtensionCommand(" in source
+    assert "ReleaseReversedExtensionTimeCreditCommand(" in source
+    assert "build_service_extension_time_credit_review(" in source
 
 
 def test_projection_owns_exact_history_actor_and_action_presentation() -> None:
@@ -157,6 +168,7 @@ def test_template_only_renders_typed_status_activity_and_eligibility() -> None:
     assert "detail.can_apply" in source
     assert "detail.can_cancel" in source
     assert "detail.can_reverse" in source
+    assert "detail.can_review_reversed_credit" in source
     assert "Created by" in source
     assert "Created at" in source
     assert "status_colors" not in source

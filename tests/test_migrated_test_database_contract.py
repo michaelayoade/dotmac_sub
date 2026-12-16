@@ -115,7 +115,7 @@ def test_repository_heads_match_alembics_effective_dependency_heads() -> None:
     # effective branch heads in its version table.
     assert repository_heads() == frozenset(
         {
-            "714_ncc_filing_profiles",
+            "715_extension_credit_release",
             "bi_0011_settlement_earmarks",
             "cl_0001_collections",
             "ib_0003_transport_refs",

@@ -161,6 +161,7 @@ SERVICES: tuple[SOTService, ...] = (
                     role=OwnerRole.RESOLVER,
                     input_names=(
                         "persisted credit claims and historical source facts",
+                        "reviewed reversed extension credit releases",
                     ),
                 ),
             ),
@@ -188,6 +189,12 @@ SERVICES: tuple[SOTService, ...] = (
                     owner="financial.compensated_service_time",
                     kind=AuthorityKind.AUTHORITATIVE_RECORD,
                     source="Append-only clock claims, exact pause episode/grant pairs, existing outage snapshots and unresolved legacy extension mappings; reads facts without calling producer coordinators.",
+                ),
+                AuthorityInput(
+                    name="reviewed reversed extension credit releases",
+                    owner="financial.service_extensions",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Immutable per-entry staff review releasing a reversed extension claim only while the canonical reversal and locked current anchor both prove the original date was restored.",
                 ),
             ),
             transaction=TransactionContract(
@@ -919,6 +926,7 @@ SERVICES: tuple[SOTService, ...] = (
             "service-extension lifecycle and exact grant intervals",
             "immutable applied service-extension entry evidence",
             "immutable service-extension reversal evidence",
+            "reviewed reversed extension credit release evidence",
             "service-extension billing-anchor projection",
         ),
         depends_on=(
@@ -962,6 +970,7 @@ SERVICES: tuple[SOTService, ...] = (
                         "canonical subscription lifecycle and billing anchor",
                         "service-extension duration policy",
                         "reviewed service-extension reversal command",
+                        "reviewed reversed extension credit release evidence",
                         "reviewed historical duplicate reconciliation command",
                     ),
                     canonical_writer="financial.service_extensions",
@@ -983,6 +992,15 @@ SERVICES: tuple[SOTService, ...] = (
                         "immutable applied service-extension entry evidence",
                         "canonical subscription lifecycle and billing anchor",
                         "reviewed service-extension reversal command",
+                    ),
+                    canonical_writer="financial.service_extensions",
+                ),
+                ConcernContract(
+                    name="reviewed reversed extension credit release evidence",
+                    role=OwnerRole.AUTHORITATIVE_RECORD,
+                    input_names=(
+                        "immutable service-extension reversal evidence",
+                        "authenticated extension command",
                     ),
                     canonical_writer="financial.service_extensions",
                 ),
@@ -1084,11 +1102,18 @@ SERVICES: tuple[SOTService, ...] = (
                         "typed restoration or preservation disposition"
                     ),
                 ),
+                AuthorityInput(
+                    name="reviewed reversed extension credit release evidence",
+                    owner="financial.service_extensions",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Unique ServiceExtensionTimeCreditRelease for one reversed entry, reviewed by active staff other than the reverser, with reason and the canonical reversal reference.",
+                ),
             ),
             transaction=TransactionContract(
                 mode=TransactionMode.OWNER_MANAGED,
                 boundary=(
-                    "Each public create, apply, rejected-apply audit, cancel, reverse, anchor-repair, or "
+                    "Each public create, apply, rejected-apply audit, cancel, reverse, "
+                    "reversed-credit release, anchor-repair, or "
                     "historical "
                     "duplicate reconciliation command enters execute_owner_command "
                     "exactly once on a transaction-free session. Internal mutation, "
@@ -1098,6 +1123,7 @@ SERVICES: tuple[SOTService, ...] = (
                     "Apply, cancel, and reverse select the extension FOR UPDATE. "
                     "Reverse also locks ordered immutable entries and affected "
                     "subscriptions before re-fingerprinting the preview. Apply "
+                    "and reviewed credit release lock the affected subscription. "
                     "locks its resolved subscriptions in stable UUID order, and "
                     "database primary and unique keys arbitrate create and entry "
                     "races so a duplicate extension/subscription grant is "
@@ -1107,7 +1133,8 @@ SERVICES: tuple[SOTService, ...] = (
                 idempotency=(
                     "Create derives its extension UUID from the form key and "
                     "compares a complete material-input fingerprint. Apply and "
-                    "cancel and reverse persist command evidence and replay the stable "
+                    "cancel, reverse, and reviewed credit release persist command evidence "
+                    "and replay the stable "
                     "outcome without duplicate entries, audits, or events. "
                     "Historical repair reserves one bounded idempotency key "
                     "against the reviewed cohort fingerprint."
@@ -1158,6 +1185,10 @@ SERVICES: tuple[SOTService, ...] = (
                     "financial.service_extensions.reversal_reason_too_long",
                     "financial.service_extensions.self_approval_forbidden",
                     "financial.service_extensions.time_credit_conflict",
+                    "financial.service_extensions.time_credit_review_requires_staff",
+                    "financial.service_extensions.time_credit_review_evidence_incomplete",
+                    "financial.service_extensions.time_credit_review_entry_not_found",
+                    "financial.service_extensions.time_credit_review_self_approval_forbidden",
                     "financial.service_extensions.stale_reversal_preview",
                     "financial.service_extensions.transition_conflict",
                     "financial.service_extensions.write_conflict",
@@ -1171,6 +1202,7 @@ SERVICES: tuple[SOTService, ...] = (
                     "ambiguous subscriber scope",
                     "retired whole-network creation scope",
                     "failed access-restoration consequence",
+                    "missing independent review of reversed time credit",
                     "stale, referenced, or unsupported historical duplicates",
                 ),
             ),
@@ -1180,6 +1212,7 @@ SERVICES: tuple[SOTService, ...] = (
                     "billing.service_extension_applied",
                     "billing.service_extension_canceled",
                     "billing.service_extension_reversed",
+                    "billing.service_extension_time_credit_released",
                     "billing.service_extension_anchor_repaired",
                     "billing.service_extended",
                 ),
