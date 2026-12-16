@@ -1,20 +1,15 @@
 """Run the shared campaign retry scenarios on the migrated PostgreSQL schema."""
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection, ExecutionContext
 from sqlalchemy.orm import Session
 
-from app.api import campaigns as campaign_api
-from app.api.deps import require_staff_audit_actor
 from app.db import finish_read_transaction
 from app.models.audit import AuditEvent
 from app.models.comms_campaign import (
@@ -25,11 +20,10 @@ from app.models.comms_campaign import (
 )
 from app.models.notification import Notification
 from app.models.subscriber import Subscriber, SubscriberStatus
-from app.schemas.campaigns import CampaignCreate
+from app.schemas.campaigns import CampaignCreate, CampaignUpdate
 from app.services import comms_campaigns
 from app.services.audit_adapter import AuditActor
 from app.services.campaign_command_receipts import CampaignCommandReplay
-from app.services.db_session_adapter import db_session_adapter
 from app.services.subscriber import _default_reseller_id
 from tests import test_campaign_parity as parity
 from tests import test_communication_eligibility as eligibility
@@ -54,7 +48,7 @@ def test_campaign_command_replays_on_migrated_postgres(
 
 
 @pytest.mark.parametrize("action", ["send", "schedule"])
-def test_campaign_http_retry_is_atomic(
+def test_campaign_command_retry_is_atomic(
     db_session: Session, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
     actor = AuditActor.user(str(uuid4()), label="Campaign operator")
@@ -77,76 +71,68 @@ def test_campaign_http_retry_is_atomic(
     assert preview.confirmation_token
     finish_read_transaction(db_session)
 
-    @contextmanager
-    def command_session() -> Iterator[Session]:
-        yield db_session
+    def submit() -> None:
+        if action == "send":
+            comms_campaigns.send_campaign_batch_committed(
+                db=db_session,
+                command=comms_campaigns.SendCampaignCommand(
+                    campaign_id=campaign_id,
+                    batch_size=1,
+                    confirmation_token=preview.confirmation_token,
+                    audit_actor=actor,
+                    idempotency_key=key,
+                ),
+            )
+        else:
+            comms_campaigns.schedule_campaign_committed(
+                db=db_session,
+                command=comms_campaigns.ScheduleCampaignCommand(
+                    campaign_id=campaign_id,
+                    payload=CampaignUpdate(
+                        status=CampaignStatus.scheduled.value,
+                        scheduled_at=scheduled_at,
+                    ),
+                    confirmation_token=preview.confirmation_token,
+                    audit_actor=actor,
+                    idempotency_key=key,
+                ),
+            )
 
-    monkeypatch.setattr(db_session_adapter, "owner_command_session", command_session)
-    app = FastAPI()
-    app.include_router(campaign_api.router)
-    app.dependency_overrides[require_staff_audit_actor] = lambda: actor
-    headers = {"Idempotency-Key": key}
-    target = f"/campaigns/{campaign_id}"
+    def fail_receipt(*args: object, **kwargs: object) -> None:
+        db_session.flush()
+        raise RuntimeError("Receipt storage failed after staging campaign changes")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(CampaignCommandReplay, "receipt", fail_receipt)
+        with pytest.raises(RuntimeError, match="Receipt storage failed"):
+            submit()
+
     audit_action = "queue" if action == "send" else "scheduled"
-
-    with TestClient(app, raise_server_exceptions=False) as client:
-
-        def submit(*, changed: bool = False):
-            params = {"confirmation_token": preview.confirmation_token}
-            if action == "send":
-                return client.post(
-                    f"{target}/send",
-                    headers=headers,
-                    params={**params, "batch_size": 2 if changed else 1},
-                )
-            when = scheduled_at + timedelta(hours=1) if changed else scheduled_at
-            return client.patch(
-                target,
-                headers=headers,
-                params=params,
-                json={"status": "scheduled", "scheduled_at": when.isoformat()},
-            )
-
-        def fail_receipt(*args: object, **kwargs: object) -> None:
-            db_session.flush()
-            raise RuntimeError("Receipt storage failed after staging campaign changes")
-
-        with monkeypatch.context() as failing:
-            failing.setattr(CampaignCommandReplay, "receipt", fail_receipt)
-            assert submit().status_code == 500
-
-        audit_count = (
-            select(func.count())
-            .select_from(AuditEvent)
-            .where(
-                AuditEvent.entity_id == str(campaign_id),
-                AuditEvent.action == audit_action,
-            )
+    audit_count = (
+        select(func.count())
+        .select_from(AuditEvent)
+        .where(
+            AuditEvent.entity_id == str(campaign_id), AuditEvent.action == audit_action
         )
-        queue_count = (
-            select(func.count())
-            .select_from(CampaignRecipient)
-            .join(Notification, CampaignRecipient.notification_id == Notification.id)
-            .where(CampaignRecipient.campaign_id == campaign_id)
-        )
-        assert db_session.get(CampaignCommandReceipt, (actor.actor_id, key)) is None
-        saved = db_session.get(Campaign, campaign_id)
-        assert saved is not None
-        assert saved.status == CampaignStatus.draft.value
-        assert saved.scheduled_at is None
-        assert db_session.scalar(audit_count) == 0
-        assert db_session.scalar(queue_count) == 0
-        finish_read_transaction(db_session)
+    )
+    queue_count = (
+        select(func.count())
+        .select_from(CampaignRecipient)
+        .join(Notification, CampaignRecipient.notification_id == Notification.id)
+        .where(CampaignRecipient.campaign_id == campaign_id)
+    )
+    assert db_session.get(CampaignCommandReceipt, (actor.actor_id, key)) is None
+    saved = db_session.get(Campaign, campaign_id)
+    assert saved is not None
+    assert saved.status == CampaignStatus.draft.value
+    assert saved.scheduled_at is None
+    assert db_session.scalar(audit_count) == 0
+    assert db_session.scalar(queue_count) == 0
+    finish_read_transaction(db_session)
 
-        first = submit()
-        assert first.status_code == 200, first.text
-        replay = submit()
-        assert replay.status_code == 200, replay.text
-        assert replay.json() == first.json()
-        conflict = submit(changed=True)
-        assert conflict.status_code == 409, conflict.text
-        assert "different campaign inputs" in conflict.text
-
+    submit()
+    submit()
+    assert db_session.get(CampaignCommandReceipt, (actor.actor_id, key)) is not None
     assert db_session.scalar(audit_count) == 1
     assert db_session.scalar(queue_count) == (1 if action == "send" else 0)
 

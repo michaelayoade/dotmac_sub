@@ -10,8 +10,9 @@ from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm import Session
 
+from app.api import campaigns as campaign_api
 from app.api.deps import require_staff_audit_actor
-from app.db import get_db
+from app.db import finish_read_transaction, get_db
 from app.schemas.campaigns import CampaignDetailRead
 from app.services import comms_campaigns
 from app.services.action_readiness import ActionReadiness, ReadinessState
@@ -19,6 +20,7 @@ from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import require_user_auth
 from app.web.admin import sales_campaigns
 from app.web.brand_globals import install_brand_jinja_global
+from tests import test_campaign_parity as parity
 
 
 @pytest.fixture()
@@ -77,6 +79,7 @@ async def campaign_ui(
     monkeypatch.setattr(comms_campaigns, "list_campaigns", lambda **kwargs: [])
     monkeypatch.setattr(comms_campaigns, "list_senders", lambda **kwargs: [])
     app.include_router(sales_campaigns.router, prefix="/admin/sales")
+    app.include_router(campaign_api.router, prefix="/api/v1")
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
     ) as client:
@@ -228,3 +231,38 @@ async def test_missing_email_subject_preserves_draft(
     assert "Email subject is required" in response.text
     assert "Keep this campaign name" in response.text
     assert "Keep the complete email draft" in response.text
+
+
+@pytest.mark.anyio
+async def test_campaign_api_replays_confirmed_send_with_request_key(
+    campaign_ui: AsyncClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "app.services.notification.quiet_hours_send_at", lambda _db: None
+    )
+    key = str(uuid4())
+    parity._subscriber(db_session, email=f"api-retry-{key}@example.com")
+    campaign = parity._campaign(db_session)
+    campaign_id = campaign.id
+    comms_campaigns.build_recipient_list(db_session, campaign_id=campaign_id)
+    db_session.commit()
+    path = f"/api/v1/campaigns/{campaign_id}/send"
+    preview = await campaign_ui.get(f"{path}/preview", params={"batch_size": 1})
+    assert preview.status_code == 200, preview.text
+    token = preview.json()["confirmation_token"]
+    assert token
+    finish_read_transaction(db_session)
+
+    headers = {"Idempotency-Key": key}
+    params = {"confirmation_token": token, "batch_size": 1}
+    first = await campaign_ui.post(path, headers=headers, params=params)
+    assert first.status_code == 200, first.text
+    assert first.json()["queued"] == 1
+    replay = await campaign_ui.post(path, headers=headers, params=params)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == first.json()
+    conflict = await campaign_ui.post(
+        path, headers=headers, params={**params, "batch_size": 2}
+    )
+    assert conflict.status_code == 409
+    assert "different campaign inputs" in conflict.text
