@@ -175,6 +175,7 @@
   "DELETE /api/v1/campaigns/suppressions": {
    "params": [
     "header:authorization",
+    "header:idempotency-key",
     "header:x-api-key",
     "query:address!",
     "query:channel!"
@@ -11847,6 +11848,7 @@
   "PATCH /api/v1/campaigns/{campaign_id}": {
    "params": [
     "header:authorization",
+    "header:idempotency-key",
     "header:x-api-key",
     "path:campaign_id!",
     "query:confirmation_token"
@@ -14129,6 +14131,7 @@
   "POST /api/v1/campaigns/suppressions": {
    "params": [
     "header:authorization",
+    "header:idempotency-key",
     "header:x-api-key"
    ],
    "request": "72cf8e84a956",
@@ -14153,6 +14156,7 @@
   "POST /api/v1/campaigns/{campaign_id}/send": {
    "params": [
     "header:authorization",
+    "header:idempotency-key",
     "header:x-api-key",
     "path:campaign_id!",
     "query:batch_size",
