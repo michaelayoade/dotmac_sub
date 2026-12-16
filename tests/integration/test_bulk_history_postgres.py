@@ -251,67 +251,6 @@ def test_inverted_dates_are_rejected() -> None:
         )
 
 
-@pytest.mark.parametrize("page_name", ["bulk_history.html", "bulk_history_detail.html"])
-def test_history_templates_render_escaped_recipient_data(
-    db_session: Session, page_name: str
-) -> None:
-    from jinja2 import (
-        ChoiceLoader,
-        DictLoader,
-        Environment,
-        FileSystemLoader,
-        select_autoescape,
-    )
-
-    actor = uuid4()
-    receipt = seed(db_session, actor, (NotificationStatus.queued,))
-    notification = db_session.get(Notification, receipt.counts.notification_ids[0])
-    assert notification is not None
-    notification.recipient = "<script>alert(1)</script>"
-    db_session.flush()
-    detail = owner.history_detail(
-        db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=receipt.request_id, actor_id=actor
-        ),
-    )
-    history = owner.history(
-        db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=actor, list_query=owner.build_history_query()
-        ),
-    )
-    env = Environment(
-        loader=ChoiceLoader(
-            [
-                DictLoader({"layouts/admin.html": "{% block content %}{% endblock %}"}),
-                FileSystemLoader("templates"),
-            ]
-        ),
-        autoescape=select_autoescape(),
-    )
-    env.filters["app_datetime"] = lambda value, fmt, fallback="": (
-        value.strftime(fmt) if value else fallback
-    )
-    html = env.get_template("admin/notifications/" + page_name).render(
-        history=history,
-        detail=detail,
-        statuses=tuple(BulkHistoryState),
-        recipient_statuses=owner.BULK_RECIPIENT_STATUSES,
-    )
-    assert 'aria-label="Breadcrumb"' in html
-    assert "<script>alert(1)</script>" not in html
-    if page_name == "bulk_history_detail.html":
-        assert "&lt;script&gt;" in html
-        assert 'name="search"' in html and 'name="status"' in html
-        assert 'aria-label="Recipient pagination"' in html
-        assert html.index("</table>") < html.index('id="recipient-per-page"')
-    else:
-        assert "Not confirmed" in html
-        assert html.index("</table>") < html.index('id="bulk-history-per-page"')
-        assert 'name="per_page" value="25"' in html
-
-
 def test_recipient_filters_paginate_without_changing_send_totals(
     db_session: Session,
 ) -> None:
@@ -461,11 +400,11 @@ def _seed_load(db: Session, spec: _LoadSpec) -> None:
         SELECT CAST(md5(:prefix || ':j:' || j) AS uuid),'customer_bulk_message',
                CAST(CAST(md5(:prefix || ':j:' || j) AS uuid) AS text),'queued',:actor,
                json_build_object('request_id',CAST(CAST(md5(:prefix || ':j:' || j) AS uuid) AS text),
-                  'actor_id',:actor,'fingerprint','load','state','queued',
+                  'actor_id',CAST(:actor AS text),'fingerprint','load','state','queued',
                   'accepted_at',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-                  'spec',json_build_object('template_id',:template,'channel','email'),
-                  'counts',json_build_object('matched_count',:per_send,'created_count',:per_send,
-                     'queued_count',:per_send,'suppressed_count',0,'skipped_count',0,
+                  'spec',json_build_object('template_id',CAST(:template AS text),'channel','email'),
+                  'counts',json_build_object('matched_count',CAST(:per_send AS integer),'created_count',CAST(:per_send AS integer),
+                     'queued_count',CAST(:per_send AS integer),'suppressed_count',0,'skipped_count',0,
                      'notification_ids',(SELECT json_agg(CAST(CAST(md5(:prefix || ':n:' || n) AS uuid) AS text))
                         FROM generate_series((j-1)*:per_send+1,j*:per_send) n))),now(),now()
         FROM generate_series(1,:sends) j

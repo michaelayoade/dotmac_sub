@@ -106,11 +106,13 @@ def test_bulk_link_visibility_matches_destination_permission(allowed: bool) -> N
 
 
 @pytest.mark.parametrize("page_name", ["bulk_history.html", "bulk_history_detail.html"])
+@pytest.mark.parametrize("incomplete", [True, False])
 def test_history_templates_render_unknown_counts_and_escaped_recipients(
     page_name: str,
+    incomplete: bool,
 ) -> None:
     record = evidence()
-    record["missing"] = 1
+    record["missing"] = int(incomplete)
     row = owner._history_summary(record)
     query = owner.build_history_query()
     history = owner.BulkHistoryPage(
@@ -143,8 +145,20 @@ def test_history_templates_render_unknown_counts_and_escaped_recipients(
             recipient_statuses=owner.BULK_RECIPIENT_STATUSES,
         )
     )
-    assert "Unknown" in html and "Incomplete evidence" in html
+    assert 'aria-label="Breadcrumb"' in html
+    if incomplete:
+        assert "Unknown" in html and "Incomplete evidence" in html
+    else:
+        assert "Incomplete evidence" not in html
     assert "<script>alert(1)</script>" not in html
     if page_name == "bulk_history_detail.html":
         assert "&lt;script&gt;" in html
-        assert 'role="alert"' in html
+        assert ('role="alert"' in html) == incomplete
+        assert 'name="search"' in html and 'name="status"' in html
+        assert 'aria-label="Recipient pagination"' in html
+        assert html.index("</table>") < html.index('id="recipient-per-page"')
+    else:
+        if not incomplete:
+            assert "Not confirmed" in html
+        assert html.index("</table>") < html.index('id="bulk-history-per-page"')
+        assert 'name="per_page" value="25"' in html
