@@ -5,10 +5,10 @@ not an admission decision: the permanent drain retries accepted work.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -31,6 +31,7 @@ from app.services.customer_bulk_message_contracts import (
     BulkMessageEvaluation,
     BulkMessageSpec,
     BulkRecipientOutcome,
+    BulkRecipientStatus,
     BulkSendReceipt,
     BulkSendState,
     BulkSendStatus,
@@ -495,15 +496,7 @@ def _recipient_outcome(
     delivered_at: datetime | None,
 ) -> BulkRecipientOutcome:
     state = notification.status
-    delivery_status: Literal[
-        "queued",
-        "sending",
-        "awaiting_confirmation",
-        "delivered",
-        "retrying",
-        "failed",
-        "canceled",
-    ]
+    delivery_status: BulkRecipientStatus
     if state == NotificationStatus.failed and notification.send_at is not None:
         delivery_status = "retrying"
     elif state in {NotificationStatus.failed, NotificationStatus.bounced}:
@@ -742,7 +735,53 @@ def history(db: Session, *, query: BulkHistoryQuery) -> BulkHistoryPage:
     )
 
 
-def history_detail(db: Session, *, query: BulkMessageStatusQuery) -> BulkHistoryDetail:
+BULK_RECIPIENT_STATUSES: tuple[BulkRecipientStatus, ...] = get_args(BulkRecipientStatus)
+BULK_RECIPIENT_LIST = ListDefinition(
+    key="customer_bulk_message_recipients",
+    fields=(
+        ListFieldDefinition("search", "Recipient", searchable=True),
+        ListFieldDefinition("recipient", "Recipient", sortable=True),
+        ListFieldDefinition("status", "Delivery status", filterable=True),
+    ),
+    default_sort="recipient",
+    default_sort_dir="asc",
+)
+
+
+def build_recipient_query(
+    *,
+    search: str | None = None,
+    status: BulkRecipientStatus | None = None,
+    page: int = 1,
+    per_page: int = 25,
+) -> ListQuery:
+    return BULK_RECIPIENT_LIST.build_query(
+        search=search,
+        filters={"status": status},
+        page=page,
+        per_page=per_page,
+    )
+
+
+@dataclass(frozen=True)
+class BulkHistoryDetailQuery:
+    request_id: UUID
+    actor_id: UUID
+    list_query: ListQuery = field(default_factory=build_recipient_query)
+
+
+@dataclass(frozen=True)
+class BulkHistoryDetailPage:
+    summary: BulkHistoryRow
+    recipients: tuple[BulkRecipientOutcome, ...]
+    preparation_error: str | None
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+def history_detail(
+    db: Session, *, query: BulkHistoryDetailQuery
+) -> BulkHistoryDetailPage:
     row = db.scalar(
         select(SystemJob).where(
             SystemJob.job_type == JOB_TYPE,
@@ -752,4 +791,34 @@ def history_detail(db: Session, *, query: BulkMessageStatusQuery) -> BulkHistory
     )
     if row is None:
         raise _error("not_found", "Bulk send request not found.")
-    return _history_details(db=db, receipts=(_receipt(row),))[0]
+    list_query = query.list_query
+    if list_query.definition != BULK_RECIPIENT_LIST:
+        raise _error("invalid_command", "Invalid bulk recipient list definition.")
+    detail = _history_details(db=db, receipts=(_receipt(row),))[0]
+    recipients = sorted(
+        (
+            item
+            for item in detail.recipients
+            if (
+                not list_query.search
+                or list_query.search.casefold() in item.recipient.casefold()
+            )
+            and (
+                not list_query.filter_value("status")
+                or item.status == list_query.filter_value("status")
+            )
+        ),
+        key=lambda item: (item.recipient.casefold(), str(item.notification_id)),
+        reverse=list_query.sort_dir == "desc",
+    )
+    meta = PageMeta.from_query(list_query, len(recipients))
+    normalized = list_query.with_page(meta.page)
+    return BulkHistoryDetailPage(
+        summary=detail.summary,
+        recipients=tuple(
+            recipients[normalized.offset : normalized.offset + normalized.per_page]
+        ),
+        preparation_error=detail.preparation_error,
+        list_query=normalized,
+        page_meta=meta,
+    )

@@ -137,19 +137,22 @@ class BulkHistoryState(StrEnum):
     no_deliveries = "no_deliveries"
 
 
+BulkRecipientStatus = Literal[
+    "queued",
+    "sending",
+    "awaiting_confirmation",
+    "delivered",
+    "retrying",
+    "failed",
+    "canceled",
+]
+
+
 class BulkRecipientOutcome(BaseModel):
     model_config = ConfigDict(frozen=True)
     notification_id: UUID
     recipient: str
-    status: Literal[
-        "queued",
-        "sending",
-        "awaiting_confirmation",
-        "delivered",
-        "retrying",
-        "failed",
-        "canceled",
-    ]
+    status: BulkRecipientStatus
     delivered_at: datetime | None = None
     sent_at: datetime | None = None
     failure_reason: str | None = None

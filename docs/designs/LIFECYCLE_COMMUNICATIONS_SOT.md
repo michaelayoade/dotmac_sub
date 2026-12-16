@@ -206,7 +206,7 @@ contracts in `app/services/task_reliability.py`.
 ## Bulk message history projection
 
 The Notification Queue breadcrumb links to Templates; Notification History links
-back through Templates and Queue, and opens Bulk Messaging History. This history
+back through Templates and Queue, and opens Bulk history. This history
 is a separate read-only screen at `/admin/notifications/bulk-message-history`.
 Both history routes require notification read and customer send permissions and
 use the authenticated principal ID. They never broaden actor-scoped receipt access.
@@ -230,7 +230,14 @@ UTC request-date range before pagination. Stable order is requested time then UU
 Receipt batches of 100 bound notification queries, avoiding per-send queries.
 Exact derived filtering scans the actor's receipt history; this avoids
 a second persisted counter authority. Large histories may require a subsequent
-SQL projection optimization. Detail currently renders all unique recipients.
+SQL projection optimization. The details query filters unique recipients by
+case-insensitive recipient search and exact delivery status before pagination.
+Its typed BulkHistoryDetailQuery and BulkHistoryDetailPage use ListQuery/PageMeta,
+with stable recipient/notification UUID ordering, clamped pages, and preserved
+filters in navigation. Default size is 25; Rows (10/25/50/100) sits below the table
+and resets to page one. Summary totals always describe the complete bulk send,
+independent of recipient filters. Deduplication and complete-send summary reads
+still materialize all linked evidence; only the selected recipient page is rendered.
 
 Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
 responses. Refresh deterministically rebuilds from receipts and delivery evidence;
@@ -256,3 +263,12 @@ A type check following the installed application's imports also reports existing
 TemplateResponse signature errors under its mismatched dependency environment.
 Run all prescribed CI checks in the pinned development environment before
 publication. No deployment or transport was exercised by these local checks.
+
+
+Recipient pagination follow-up: twelve isolated fast-unit cases and twenty
+focused architecture guards passed, including filtered page boundaries, empty
+results, cross-actor denial and summary totals independent of filters. Ruff,
+owner type checks and focused Bandit also passed. Full application/integration
+checks retain the dependency/database blockers above. Updated full-layout
+synthetic templates rendered, but the browser transport was unavailable for a
+fresh interactive check of the new detail controls.

@@ -21,6 +21,10 @@ def test_history_routes_only_delegate_to_typed_owner() -> None:
             assert "notification:read" in decorators
             assert "_bulk_history_actor(request)" in body
             assert "customer_bulk_messages." in body
+            if node.name == "notification_bulk_history_detail":
+                assert "customer_bulk_messages.BulkHistoryDetailQuery(" in body
+                assert "customer_bulk_messages.build_recipient_query(" in body
+                assert "detail.recipients" not in body
             for call in ast.walk(node):
                 if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
                     assert call.func.attr not in {
@@ -66,7 +70,7 @@ def test_navigation_uses_breadcrumb_links_and_bulk_history_button() -> None:
     assert 'href="/admin/notifications/templates"' not in history
     assert 'href="/admin/notifications/queue"' not in history
     assert 'href="/admin/notifications/bulk-message-history"' in history
-    assert "Bulk messages history" in history
+    assert "Bulk history" in history
 
 
 def test_bulk_history_uses_staff_principal_without_subscriber_fallback() -> None:

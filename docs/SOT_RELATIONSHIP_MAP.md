@@ -181,7 +181,7 @@ status semantics.
 Bulk messaging history is an actor-scoped, query-time projection owned by
 `communications.customer_bulk_messages`. It reads receipt-linked notifications
 and delivery observations, deduplicates recipients and exposes typed filter/page
-and detail outcomes without writes. The notification owner retains delivery and
+and filtered, paginated recipient detail outcomes without writes. The notification owner retains delivery and
 repair authority. See the bulk history contract in LIFECYCLE_COMMUNICATIONS_SOT.
 
 ## UI Projection Boundary

@@ -35,7 +35,10 @@ from app.services import (
     web_notifications_sla_policies as web_sla_policies_service,
 )
 from app.services.auth_dependencies import require_permission, require_user_auth
-from app.services.customer_bulk_message_contracts import BulkHistoryState
+from app.services.customer_bulk_message_contracts import (
+    BulkHistoryState,
+    BulkRecipientStatus,
+)
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.operator_tenant import operator_tenant_id
@@ -1676,6 +1679,10 @@ def notification_bulk_history(
 def notification_bulk_history_detail(
     request: Request,
     request_id: UUID,
+    search: str | None = None,
+    status: BulkRecipientStatus | Literal[""] = "",
+    page: int = Query(1, ge=1),
+    per_page: Literal[10, 25, 50, 100] = 25,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -1684,9 +1691,15 @@ def notification_bulk_history_detail(
     try:
         detail = customer_bulk_messages.history_detail(
             db=db,
-            query=customer_bulk_messages.BulkMessageStatusQuery(
+            query=customer_bulk_messages.BulkHistoryDetailQuery(
                 request_id=request_id,
                 actor_id=actor_id,
+                list_query=customer_bulk_messages.build_recipient_query(
+                    search=search,
+                    status=status or None,
+                    page=page,
+                    per_page=per_page,
+                ),
             ),
         )
     except DomainError as exc:
@@ -1700,6 +1713,7 @@ def notification_bulk_history_detail(
         context={
             "request": request,
             "detail": detail,
+            "recipient_statuses": customer_bulk_messages.BULK_RECIPIENT_STATUSES,
             "active_page": "notification-history",
             "active_menu": "system",
             "current_user": get_current_user(request),

@@ -10,9 +10,48 @@
     <p class="text-sm">Requested: {{ detail.summary.requested_at | app_datetime('%b %d, %Y %H:%M') }} &middot; First sent: {{ detail.summary.first_sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</p>
     {% if detail.preparation_error %}<p role="alert" class="text-rose-700 dark:text-rose-300">Preparation failed: {{ detail.preparation_error }}</p>{% endif %}
     <p class="text-sm text-slate-600 dark:text-slate-300">One row per recipient. Suppressed and skipped totals come from the preparation receipt; no delivery was attempted for them.</p>
+    <form method="get" class="flex flex-wrap items-end gap-3">
+        <label for="recipient-search" class="text-sm">Recipient
+            <input id="recipient-search" name="search" value="{{ detail.list_query.search or '' }}" placeholder="Search recipient" class="block rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+        </label>
+        <label for="recipient-status" class="text-sm">Delivery status
+            <select id="recipient-status" name="status" class="block rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                <option value="">All statuses</option>
+                {% for status in recipient_statuses %}
+                <option value="{{ status }}" {{ 'selected' if detail.list_query.filter_value('status') == status else '' }}>{{ status | replace('_',' ') | title }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <input type="hidden" name="per_page" value="{{ detail.list_query.per_page }}">
+        <button class="rounded-lg bg-primary-600 px-4 py-2 text-white">Apply</button>
+        <a class="px-2 py-2 underline" href="/admin/notifications/bulk-message-history/{{ detail.summary.request_id }}">Clear</a>
+    </form>
     <div class="overflow-x-auto rounded-lg border border-slate-300 dark:border-slate-600"><table class="min-w-full divide-y divide-slate-300 text-sm dark:divide-slate-600">
         <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Recipient','Status','Sent at','Delivered at','Failure reason'] %}<th scope="col" class="px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
-        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for row in detail.recipients %}<tr><td class="px-4 py-3">{{ row.recipient }}</td><td class="px-4 py-3">{{ row.status | replace('_',' ') | title }}</td><td class="px-4 py-3">{{ row.sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</td><td class="px-4 py-3">{{ row.delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</td><td class="px-4 py-3">{{ row.failure_reason or 'None' }}</td></tr>{% else %}<tr><td colspan="5" class="px-4 py-8 text-center">No recipient deliveries have been materialized.</td></tr>{% endfor %}</tbody>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for row in detail.recipients %}<tr><td class="px-4 py-3">{{ row.recipient }}</td><td class="px-4 py-3">{{ row.status | replace('_',' ') | title }}</td><td class="px-4 py-3">{{ row.sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</td><td class="px-4 py-3">{{ row.delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</td><td class="px-4 py-3">{{ row.failure_reason or 'None' }}</td></tr>{% else %}<tr><td colspan="5" class="px-4 py-8 text-center">No recipients match these filters.</td></tr>{% endfor %}</tbody>
     </table></div>
+    {% set detail_url = '/admin/notifications/bulk-message-history/' ~ detail.summary.request_id %}
+    <nav aria-label="Recipient pagination" class="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div class="flex flex-wrap items-center gap-4">
+            <span>{{ detail.page_meta.start_item }} to {{ detail.page_meta.end_item }} of {{ detail.page_meta.total_items }} matching recipients</span>
+            <form method="get" class="flex items-center gap-2">
+                {% for key, value in detail.list_query.params() if key not in ['page', 'per_page'] %}
+                <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endfor %}
+                <label for="recipient-per-page">Rows</label>
+                <select id="recipient-per-page" name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                    {% for size in detail.list_query.definition.per_page_options %}
+                    <option value="{{ size }}" {{ 'selected' if detail.list_query.per_page == size else '' }}>{{ size }}</option>
+                    {% endfor %}
+                </select>
+                <noscript><button class="rounded-lg border border-slate-300 px-3 py-2">Apply rows</button></noscript>
+            </form>
+        </div>
+        <div class="flex gap-4">
+            {% if detail.page_meta.has_previous %}<a class="underline" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page - 1) }}">Previous</a>{% endif %}
+            <span>Page {{ detail.page_meta.page }} of {{ detail.page_meta.total_pages }}</span>
+            {% if detail.page_meta.has_next %}<a class="underline" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page + 1) }}">Next</a>{% endif %}
+        </div>
+    </nav>
 </div>
 {% endblock %}
