@@ -21,14 +21,12 @@ class CampaignCommandReplay:
     fingerprint: str
     original: dict[str, object] | None = None
 
-    def record(self, db: Session, *, result: BaseModel) -> None:
-        db.add(
-            CampaignCommandReceipt(
-                actor_id=self.actor_id,
-                request_key=self.request_key,
-                fingerprint=self.fingerprint,
-                result=result.model_dump(mode="json"),
-            )
+    def receipt(self, *, result: BaseModel) -> CampaignCommandReceipt:
+        return CampaignCommandReceipt(
+            actor_id=self.actor_id,
+            request_key=self.request_key,
+            fingerprint=self.fingerprint,
+            result=result.model_dump(mode="json"),
         )
 
 

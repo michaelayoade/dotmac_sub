@@ -45,15 +45,23 @@ def test_concurrent_first_suppressions_share_one_record_and_audit(
         assert duplicate.result(timeout=20) == suppression_id
 
     with Session(engine) as db:
-        assert db.scalar(
-            select(func.count()).select_from(CommunicationSuppression).where(
-                CommunicationSuppression.address == address
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(CommunicationSuppression)
+                .where(CommunicationSuppression.address == address)
             )
-        ) == 1
-        assert db.scalar(
-            select(func.count()).select_from(AuditEvent).where(
-                AuditEvent.entity_type == "communication_suppression",
-                AuditEvent.entity_id == str(suppression_id),
-                AuditEvent.action == "suppress",
+            == 1
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
+                    AuditEvent.entity_type == "communication_suppression",
+                    AuditEvent.entity_id == str(suppression_id),
+                    AuditEvent.action == "suppress",
+                )
             )
-        ) == 1
+            == 1
+        )

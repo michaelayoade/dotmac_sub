@@ -98,7 +98,7 @@ def test_suppression_adapters_use_the_same_audited_transaction_owner() -> None:
     endpoints = {
         "app/api/campaigns.py": {
             "create_campaign_suppression": "suppress_committed",
-            "delete_campaign_suppression": "unsuppress_marketing_committed",
+            "delete_campaign_suppression": "remove_marketing_suppression_committed",
         },
         "app/api/notifications.py": {
             "create_communication_suppression": "suppress_committed",

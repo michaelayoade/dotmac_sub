@@ -21,8 +21,8 @@ from app.api.deps import require_staff_audit_actor
 from app.db import get_db
 from app.models.comms_campaign import (
     CampaignChannel,
-    CampaignSender,
     CampaignRecipientStatus,
+    CampaignSender,
     CampaignStatus,
     CampaignStep,
 )

@@ -2116,11 +2116,15 @@ def schedule_campaign_committed(
         require_review=True,
     )
     _stage_campaign_audit(
-        db, actor=audit_actor, action="scheduled", entity="campaign", entity_id=campaign.id
+        db,
+        actor=audit_actor,
+        action="scheduled",
+        entity="campaign",
+        entity_id=campaign.id,
     )
     result = campaign_read(campaign)
     if replay is not None:
-        replay.record(db, result=result)
+        db.add(replay.receipt(result=result))
     db.commit()
     return result
 
@@ -2179,7 +2183,8 @@ def send_campaign_batch_committed(
         db, actor=audit_actor, action="queue", entity="campaign", entity_id=campaign_id
     )
     if replay is not None:
-        replay.record(db, result=CampaignSendRead.model_validate(result, from_attributes=True))
+        receipt_result = CampaignSendRead.model_validate(result, from_attributes=True)
+        db.add(replay.receipt(result=receipt_result))
     db.commit()
     return result
 

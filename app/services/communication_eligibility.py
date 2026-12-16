@@ -379,8 +379,13 @@ def suppress_committed(
             actor_id=audit_actor.actor_id if audit_actor else None,
             request_key=idempotency_key,
             inputs=(
-                "suppress", resolved.value, normalized, scope.value, reason.value,
-                str(subscriber_id) if subscriber_id else None, note,
+                "suppress",
+                resolved.value,
+                normalized,
+                scope.value,
+                reason.value,
+                str(subscriber_id) if subscriber_id else None,
+                note,
             ),
         )
         if replay is not None and replay.original is not None:
@@ -401,7 +406,7 @@ def suppress_committed(
             )
         result = CommunicationSuppressionRead.model_validate(row)
         if replay is not None:
-            replay.record(db, result=result)
+            db.add(replay.receipt(result=result))
         return result
 
     return execute_owner_command(
@@ -508,7 +513,7 @@ def remove_marketing_suppression_committed(
             db, channel=resolved, address=normalized, audit_actor=audit_actor
         )
         if replay is not None:
-            replay.record(db, result=_RemovalReceipt(outcome=outcome))
+            db.add(replay.receipt(result=_RemovalReceipt(outcome=outcome)))
         return outcome
 
     return execute_owner_command(

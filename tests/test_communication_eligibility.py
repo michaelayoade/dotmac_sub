@@ -262,14 +262,17 @@ def test_campaign_suppression_commands_audit_the_canonical_actor(
         idempotency_key="suppress-retry",
     )
     assert suppressed.created_by == actor.actor_id
-    assert eligibility.suppress_committed(
-        db=db_session,
-        channel=EMAIL,
-        address="AUDITED@example.com",
-        reason=SuppressionReason.manual,
-        audit_actor=actor,
-        idempotency_key="suppress-retry",
-    ) == suppressed
+    assert (
+        eligibility.suppress_committed(
+            db=db_session,
+            channel=EMAIL,
+            address="AUDITED@example.com",
+            reason=SuppressionReason.manual,
+            audit_actor=actor,
+            idempotency_key="suppress-retry",
+        )
+        == suppressed
+    )
     outcome = eligibility.remove_marketing_suppression_committed(
         db=db_session,
         channel=EMAIL,

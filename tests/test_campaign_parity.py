@@ -1147,5 +1147,7 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
     assert schedule(payload) == original
     with pytest.raises(DomainError, match="different campaign inputs"):
         schedule(
-            payload.model_copy(update={"scheduled_at": scheduled_at + timedelta(hours=1)})
+            payload.model_copy(
+                update={"scheduled_at": scheduled_at + timedelta(hours=1)}
+            )
         )

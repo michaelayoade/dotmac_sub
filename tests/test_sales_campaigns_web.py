@@ -206,7 +206,7 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     )
     assert stale.status_code == 409 and not writes
     assert "Review again" in stale.text
-    assert f'{path}?review=send&amp;batch_size=1' in stale.text
+    assert f"{path}?review=send&amp;batch_size=1" in stale.text
 
     confirmed = await campaign_ui.post(
         f"{path}/send",
