@@ -103,6 +103,23 @@ async def test_campaign_pages_render_shared_navigation_and_blank_filters(
 
 
 @pytest.mark.anyio
+async def test_invalid_campaign_draft_preserves_values_and_field_error(
+    campaign_ui: AsyncClient,
+) -> None:
+    response = await campaign_ui.post(
+        "/admin/sales/campaigns/new",
+        data={
+            "name": "x" * 201,
+            "channel": "email",
+            "subject": "Keep this subject",
+        },
+    )
+    assert response.status_code == 422
+    assert "Keep this subject" in response.text
+    assert "at most 200 characters" in response.text
+
+
+@pytest.mark.anyio
 async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     campaign_ui: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

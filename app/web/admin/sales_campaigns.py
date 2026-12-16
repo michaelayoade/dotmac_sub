@@ -46,6 +46,7 @@ from app.services.action_forms import (
     ActionField,
     ActionFieldKind,
     ActionForm,
+    ActionFormSubmission,
     ActionHiddenValue,
     ActionOption,
 )
@@ -639,6 +640,8 @@ def _apply(
     action: Callable[[Session], tuple[str, str]],
     *,
     review_again: str | None = None,
+    submitted: FormData | None = None,
+    error_form: Callable[[Session], ActionForm] | None = None,
 ) -> Response:
     try:
         with db_session_adapter.owner_command_session() as db:
@@ -657,10 +660,35 @@ def _apply(
             error = exc.message
             code = 409
         with db_session_adapter.read_session() as db:
+            editor = None
+            if code in {409, 422} and submitted is not None and error_form is not None:
+                candidate = error_form(db)
+                field_errors = (
+                    {
+                        str(item["loc"][0]): item["msg"]
+                        for item in exc.errors(include_input=False)
+                        if item["loc"]
+                    }
+                    if isinstance(exc, ValidationError)
+                    else {}
+                )
+                submission = ActionFormSubmission.from_mapping(
+                    candidate.key,
+                    {
+                        key: value
+                        for key, value in submitted.items()
+                        if isinstance(value, str)
+                    },
+                    field_errors=field_errors,
+                )
+                editor = candidate.bind(
+                    submission.restrict({field.key for field in candidate.fields})
+                )
             return _render(
                 request,
                 db,
                 view="error",
+                editor=editor,
                 target=target,
                 error=error,
                 response_status=code,
@@ -701,7 +729,13 @@ def create_campaign(
         )
         return f"{BASE}/{result.id}", "Campaign draft created."
 
-    return _apply(request, f"{BASE}/new", create)
+    return _apply(
+        request,
+        f"{BASE}/new",
+        create,
+        submitted=form,
+        error_form=lambda db: _campaign_form(None, senders=_sender_options(db)),
+    )
 
 
 @router.post("/senders")
@@ -883,4 +917,18 @@ def campaign_action(
         value = form.get(field)
         if isinstance(value, str):
             review_again = f"{target}?{urlencode({'review': action, field: value})}"
-    return _apply(request, target, execute, review_again=review_again)
+    return _apply(
+        request,
+        target,
+        execute,
+        review_again=review_again,
+        submitted=form,
+        error_form=(
+            lambda db: _campaign_form(
+                campaigns.read_campaign_detail(db=db, campaign_id=campaign_id),
+                senders=_sender_options(db),
+            )
+        )
+        if action == "edit"
+        else None,
+    )
