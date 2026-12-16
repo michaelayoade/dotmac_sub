@@ -5,20 +5,34 @@ not an admission decision: the permanent drain retries accepted work.
 """
 
 import json
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+from typing import Literal, cast, get_args
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from pydantic import ValidationError
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
-from app.models.notification import Notification, NotificationStatus
+from app.models.notification import (
+    Notification,
+    NotificationStatus,
+)
 from app.models.system_job import SystemJob
 from app.services.customer_bulk_message_contracts import (
+    BulkHistoryReceiptEvidence,
+    BulkHistoryRow,
+    BulkHistoryState,
+    BulkMessageChannel,
     BulkMessageEvaluation,
     BulkMessageSpec,
+    BulkRecipientOutcome,
+    BulkRecipientStatus,
     BulkSendReceipt,
     BulkSendState,
     BulkSendStatus,
@@ -26,11 +40,19 @@ from app.services.customer_bulk_message_contracts import (
 from app.services.domain_errors import DomainError
 from app.services.events import emit_event
 from app.services.events.types import EventType
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.owner_commands import (
     CommandContext,
     OwnerCommandDefinition,
     execute_owner_command,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 JOB_TYPE = "customer_bulk_message"
 OWNER = "communications.customer_bulk_messages"
@@ -411,4 +433,456 @@ def status(db: Session, *, query: BulkMessageStatusQuery) -> BulkSendStatus:
         canceled_count=canceled,
         error=receipt.error,
         status_url=f"/admin/customers/bulk/send-message/{query.request_id}",
+    )
+
+
+BULK_HISTORY_LIST = ListDefinition(
+    key="customer_bulk_message_history",
+    fields=(
+        ListFieldDefinition("search", "Template or reference", searchable=True),
+        ListFieldDefinition("requested_at", "Requested at", sortable=True),
+        *(
+            ListFieldDefinition(key, label, filterable=True)
+            for key, label in (
+                ("channel", "Channel"),
+                ("status", "Status"),
+                ("date_from", "From"),
+                ("date_to", "To"),
+            )
+        ),
+    ),
+    default_sort="requested_at",
+)
+
+
+@dataclass(frozen=True)
+class BulkHistoryQuery:
+    actor_id: UUID
+    list_query: ListQuery
+
+
+@dataclass(frozen=True)
+class BulkHistoryPage:
+    rows: tuple[BulkHistoryRow, ...]
+    list_query: ListQuery
+    page_meta: PageMeta
+    refreshed_at: datetime
+
+
+def build_history_query(
+    *,
+    search: str | None = None,
+    channel: BulkMessageChannel | Literal[""] | None = None,
+    status: BulkHistoryState | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = 1,
+    per_page: int = 25,
+) -> ListQuery:
+    if date_from and date_to and date_from > date_to:
+        raise _error("invalid_command", "Start date must not follow end date.")
+    return BULK_HISTORY_LIST.build_query(
+        search=search,
+        filters={
+            "channel": channel,
+            "status": status,
+            "date_from": date_from,
+            "date_to": date_to,
+        },
+        page=page,
+        per_page=per_page,
+    )
+
+
+BULK_RECIPIENT_STATUSES: tuple[BulkRecipientStatus, ...] = get_args(BulkRecipientStatus)
+BULK_RECIPIENT_LIST = ListDefinition(
+    key="customer_bulk_message_recipients",
+    fields=(
+        ListFieldDefinition("search", "Recipient", searchable=True),
+        ListFieldDefinition("recipient", "Recipient", sortable=True),
+        ListFieldDefinition("status", "Delivery status", filterable=True),
+    ),
+    default_sort="recipient",
+    default_sort_dir="asc",
+)
+
+
+def build_recipient_query(
+    *,
+    search: str | None = None,
+    status: BulkRecipientStatus | None = None,
+    page: int = 1,
+    per_page: int = 25,
+) -> ListQuery:
+    return BULK_RECIPIENT_LIST.build_query(
+        search=search,
+        filters={"status": status},
+        page=page,
+        per_page=per_page,
+    )
+
+
+@dataclass(frozen=True)
+class BulkHistoryDetailQuery:
+    request_id: UUID
+    actor_id: UUID
+    list_query: ListQuery = field(default_factory=build_recipient_query)
+
+
+@dataclass(frozen=True)
+class BulkHistoryDetailPage:
+    summary: BulkHistoryRow
+    recipients: tuple[BulkRecipientOutcome, ...]
+    preparation_error: str | None
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+# Only fixed SQL fragments are composed below. All request values are bound.
+# The unfiltered-status path pages receipts BEFORE expanding recipient evidence.
+_HISTORY_SCOPE_SQL = """
+WITH scoped AS (
+    SELECT j.id AS record_id, j.job_id AS request_id, j.payload_json AS payload,
+           j.created_at, t.name AS template_name,
+           substring(COALESCE(j.payload_json->>'accepted_at',''),1,19) || '.' ||
+           rpad(COALESCE(substring(j.payload_json->>'accepted_at' FROM '[.]([0-9]+)'),''),6,'0') AS initiated_key,
+           COALESCE(
+             json_typeof(j.payload_json->'counts'->'notification_ids') = 'array'
+             AND j.payload_json->>'state' IN ('accepted','preparing','queued','failed')
+             AND j.payload_json->'spec'->>'template_id' ~ :uuid_pattern
+             AND j.payload_json->'spec'->>'channel' IN ('email','sms','push','whatsapp')
+             AND j.payload_json->>'request_id' = j.job_id
+             AND j.payload_json->>'actor_id' = j.owner_actor_id, false
+           ) AS basic_valid
+    FROM system_jobs j
+    LEFT JOIN notification_templates t ON t.id = CASE
+      WHEN j.payload_json->'spec'->>'template_id' ~ :uuid_pattern
+      THEN CAST(j.payload_json->'spec'->>'template_id' AS uuid) END
+    WHERE j.job_type = :job_type AND j.owner_actor_id = :actor_id
+      AND (:request_id = '' OR j.job_id = :request_id OR j.id = CAST(NULLIF(:request_id,'') AS uuid))
+      AND (:channel = '' OR j.payload_json->'spec'->>'channel' = :channel)
+      AND (:date_from = '' OR substring(j.payload_json->>'accepted_at',1,10) >= :date_from)
+      AND (:date_to = '' OR substring(j.payload_json->>'accepted_at',1,10) <= :date_to)
+      AND (:search = '' OR strpos(lower(COALESCE(t.name, '') || ' ' || j.job_id || ' ' ||
+           COALESCE(j.payload_json->'spec'->>'template_id','')), lower(:search)) > 0)
+)
+"""
+_RECEIPT_PAGE_SQL = """, selected AS MATERIALIZED (
+    SELECT * FROM scoped ORDER BY initiated_key DESC, request_id DESC LIMIT :limit OFFSET :offset
+)
+"""
+_ALL_SCOPED_SQL = ", selected AS MATERIALIZED (SELECT * FROM scoped) "
+_RECIPIENT_EVIDENCE_SQL = """
+, membership AS (
+    SELECT DISTINCT s.request_id, link.value AS notification_ref
+    FROM selected s CROSS JOIN LATERAL json_array_elements_text(
+      CASE WHEN json_typeof(s.payload->'counts'->'notification_ids') = 'array'
+           THEN s.payload->'counts'->'notification_ids' ELSE CAST('[]' AS json) END
+    ) link(value)
+), observed AS (
+    SELECT m.request_id, m.notification_ref, n.id AS notification_id, n.recipient,
+           n.sent_at,
+           COALESCE(CAST(n.audience_id AS text), CAST(n.subscriber_id AS text),
+                    lower(btrim(n.recipient)), 'missing:' || m.notification_ref) AS identity,
+           CASE WHEN n.status = 'failed' AND n.send_at IS NOT NULL THEN 'retrying'
+                WHEN n.status IN ('failed','bounced') THEN 'failed'
+                WHEN n.status = 'submitted' THEN 'awaiting_confirmation'
+                WHEN n.status = 'delivered' THEN 'delivered'
+                WHEN n.status = 'sending' THEN 'sending'
+                WHEN n.status = 'queued' THEN 'queued' ELSE 'canceled' END AS outcome,
+           CASE WHEN n.status = 'delivered' THEN 0
+                WHEN n.status = 'sending' THEN 1
+                WHEN n.status = 'failed' AND n.send_at IS NOT NULL THEN 2
+                WHEN n.status = 'queued' THEN 3
+                WHEN n.status = 'submitted' THEN 4
+                WHEN n.status IN ('failed','bounced') THEN 5 ELSE 6 END AS priority
+    FROM membership m LEFT JOIN notifications n ON n.id = CASE
+      WHEN m.notification_ref ~ :uuid_pattern THEN CAST(m.notification_ref AS uuid) END
+), ranked AS (
+    SELECT observed.*, row_number() OVER (
+      PARTITION BY request_id, identity ORDER BY priority, notification_id
+    ) AS recipient_rank FROM observed
+), winners AS MATERIALIZED (
+    SELECT * FROM ranked WHERE recipient_rank = 1
+), stats AS (
+    SELECT request_id,
+           count(*) FILTER (WHERE notification_id IS NULL) AS missing,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='delivered') AS delivered,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='failed') AS failed,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome IN
+             ('queued','sending','retrying','awaiting_confirmation')) AS pending,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='canceled') AS canceled,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome IN ('sending','retrying')) AS active,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='queued') AS queued,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='awaiting_confirmation') AS submitted,
+           count(notification_id) AS recipient_count, min(sent_at) AS first_sent_at
+    FROM winners GROUP BY request_id
+), summaries AS (
+    SELECT s.*, COALESCE(a.missing,0) AS missing,
+           COALESCE(a.delivered,0) AS delivered, COALESCE(a.failed,0) AS failed,
+           COALESCE(a.pending,0) AS pending, COALESCE(a.canceled,0) AS canceled,
+           a.first_sent_at,
+           CASE WHEN NOT s.basic_valid OR COALESCE(a.missing,0)>0 THEN 'incomplete_evidence'
+                WHEN s.payload->>'state'='failed' THEN 'failed'
+                WHEN s.payload->>'state' IN ('accepted','preparing') THEN 'preparing'
+                WHEN a.active>0 THEN 'sending' WHEN a.queued>0 THEN 'queued'
+                WHEN a.submitted>0 THEN 'awaiting_confirmation'
+                WHEN a.failed>0 AND a.delivered>0 THEN 'completed_with_failures'
+                WHEN a.failed>0 THEN 'failed' WHEN a.canceled>0 THEN 'completed_with_failures'
+                WHEN a.recipient_count>0 THEN 'completed' ELSE 'no_deliveries' END AS history_state
+    FROM selected s LEFT JOIN stats a USING (request_id)
+)
+"""
+_SUMMARY_COLUMNS_SQL = """
+SELECT p.record_id, p.request_id, p.created_at, p.template_name, p.basic_valid,
+       p.missing, p.delivered, p.failed, p.pending, p.canceled, p.first_sent_at,
+       p.initiated_key,
+       json_build_object(
+          'request_id',p.payload->>'request_id',
+          'template_id',p.payload->'spec'->>'template_id',
+          'channel',p.payload->'spec'->>'channel',
+          'accepted_at',p.payload->>'accepted_at',
+          'state',p.payload->>'state',
+          'matched_count',p.payload->'counts'->'matched_count',
+          'suppressed_count',p.payload->'counts'->'suppressed_count',
+          'skipped_count',p.payload->'counts'->'skipped_count'
+       ) AS receipt_evidence,
+       p.history_state, p.payload->>'error' AS preparation_error,
+       times.last_delivered_at
+"""
+_SUMMARY_FROM_SQL = """
+FROM paged p LEFT JOIN LATERAL (
+  SELECT max(confirmation.occurred_at) AS last_delivered_at FROM winners w
+  CROSS JOIN LATERAL (
+    SELECT min(d.occurred_at) AS occurred_at FROM notification_deliveries d
+    WHERE d.notification_id=w.notification_id AND d.status='delivered' AND d.is_active
+  ) confirmation
+  WHERE w.request_id=p.request_id AND w.outcome='delivered'
+) times ON true ORDER BY p.initiated_key DESC, p.request_id DESC
+"""
+_SUMMARY_TIME_SQL = "".join((_SUMMARY_COLUMNS_SQL, _SUMMARY_FROM_SQL))
+_UUID_PATTERN = (
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _history_params(
+    *, actor_id: UUID, query: ListQuery, request_id: UUID | None = None
+) -> dict[str, str | int]:
+    return {
+        "job_type": JOB_TYPE,
+        "actor_id": str(actor_id),
+        "request_id": str(request_id) if request_id else "",
+        "uuid_pattern": _UUID_PATTERN,
+        "search": query.search or "",
+        "channel": query.filter_value("channel") or "",
+        "date_from": query.filter_value("date_from") or "",
+        "date_to": query.filter_value("date_to") or "",
+        "status": query.filter_value("status") or "",
+        "offset": query.offset,
+        "limit": query.per_page,
+    }
+
+
+def _history_record(record: RowMapping) -> dict[str, object]:
+    """Normalize DB result keys at the persistence boundary before validation."""
+    return {str(key): value for key, value in record.items()}
+
+
+def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
+    """Validate persistence evidence for one row; never poison another receipt."""
+    try:
+        reference = UUID(str(record["request_id"]))
+    except ValueError:
+        reference = UUID(str(record["record_id"]))
+    try:
+        receipt = BulkHistoryReceiptEvidence.model_validate(record["receipt_evidence"])
+    except ValidationError:
+        _LOGGER.warning(
+            "bulk_history_incomplete_evidence",
+            extra={"request_id": str(reference), "evidence_error": "invalid_receipt"},
+        )
+        return BulkHistoryRow(
+            request_id=reference,
+            template_id=None,
+            template_name="Invalid bulk-send receipt",
+            channel=None,
+            requested_at=cast(datetime, record["created_at"]),
+            status=BulkHistoryState.incomplete_evidence,
+            recipients=None,
+            delivered=None,
+            failed=None,
+            pending=None,
+            suppressed=None,
+            skipped=None,
+            canceled=None,
+            evidence_error="invalid_receipt",
+        )
+    incomplete = int(cast(int, record["missing"])) > 0 or not record["basic_valid"]
+    evidence_error: Literal["missing_notifications", "invalid_receipt"] | None = (
+        "missing_notifications"
+        if int(cast(int, record["missing"])) > 0
+        else "invalid_receipt"
+        if incomplete
+        else None
+    )
+    if incomplete:
+        _LOGGER.warning(
+            "bulk_history_incomplete_evidence",
+            extra={
+                "request_id": str(reference),
+                "evidence_error": evidence_error,
+            },
+        )
+    return BulkHistoryRow(
+        request_id=reference,
+        template_id=receipt.template_id,
+        template_name=str(record["template_name"] or "Unavailable template"),
+        channel=receipt.channel,
+        requested_at=receipt.accepted_at,
+        status=BulkHistoryState.incomplete_evidence
+        if incomplete
+        else BulkHistoryState(str(record["history_state"])),
+        recipients=receipt.matched_count,
+        delivered=None if incomplete else int(cast(int, record["delivered"])),
+        failed=None if incomplete else int(cast(int, record["failed"])),
+        pending=None if incomplete else int(cast(int, record["pending"])),
+        canceled=None if incomplete else int(cast(int, record["canceled"])),
+        suppressed=receipt.suppressed_count,
+        skipped=receipt.skipped_count,
+        evidence_error=evidence_error,
+        first_sent_at=None
+        if incomplete
+        else cast(datetime | None, record["first_sent_at"]),
+        last_delivered_at=None
+        if incomplete
+        else cast(datetime | None, record["last_delivered_at"]),
+    )
+
+
+def _sql_join(*parts: str) -> str:
+    """Compose only module-owned SQL fragments; request data uses bind parameters."""
+    return "".join(parts)
+
+
+def history(db: Session, *, query: BulkHistoryQuery) -> BulkHistoryPage:
+    list_query = query.list_query
+    if list_query.definition != BULK_HISTORY_LIST:
+        raise _error("invalid_command", "Invalid bulk history list definition.")
+    params = _history_params(actor_id=query.actor_id, query=list_query)
+    status_filter = bool(list_query.filter_value("status"))
+    count_sql = _sql_join(
+        _HISTORY_SCOPE_SQL,
+        _sql_join(
+            _ALL_SCOPED_SQL,
+            _RECIPIENT_EVIDENCE_SQL,
+            " SELECT count(*) FROM summaries WHERE history_state=:status",
+        )
+        if status_filter
+        else " SELECT count(*) FROM scoped",
+    )
+    total = db.scalar(text(count_sql), params) or 0
+    meta = PageMeta.from_query(list_query, total)
+    normalized = list_query.with_page(meta.page)
+    params["offset"] = normalized.offset
+    if status_filter:
+        sql = _sql_join(
+            _HISTORY_SCOPE_SQL,
+            _ALL_SCOPED_SQL,
+            _RECIPIENT_EVIDENCE_SQL,
+            """
+        , paged AS MATERIALIZED (SELECT * FROM summaries WHERE history_state=:status
+            ORDER BY initiated_key DESC, request_id DESC LIMIT :limit OFFSET :offset)
+        """,
+            _SUMMARY_TIME_SQL,
+        )
+    else:
+        sql = _sql_join(
+            _HISTORY_SCOPE_SQL,
+            _RECEIPT_PAGE_SQL,
+            _RECIPIENT_EVIDENCE_SQL,
+            ", paged AS (SELECT * FROM summaries) ",
+            _SUMMARY_TIME_SQL,
+        )
+    records = db.execute(text(sql), params).mappings().all()
+    return BulkHistoryPage(
+        rows=tuple(_history_summary(_history_record(record)) for record in records),
+        list_query=normalized,
+        page_meta=meta,
+        refreshed_at=datetime.now(UTC),
+    )
+
+
+_DETAIL_FILTER_SQL = """ notification_id IS NOT NULL
+AND (:recipient_search='' OR strpos(lower(recipient),lower(:recipient_search))>0)
+AND (:recipient_status='' OR outcome=:recipient_status) """
+
+
+def history_detail(
+    db: Session, *, query: BulkHistoryDetailQuery
+) -> BulkHistoryDetailPage:
+    list_query = query.list_query
+    if list_query.definition != BULK_RECIPIENT_LIST:
+        raise _error("invalid_command", "Invalid bulk recipient list definition.")
+    params = _history_params(
+        actor_id=query.actor_id,
+        query=build_history_query(),
+        request_id=query.request_id,
+    )
+    params.update(
+        {
+            "recipient_search": list_query.search or "",
+            "recipient_status": list_query.filter_value("status") or "",
+        }
+    )
+    ctes = _sql_join(_HISTORY_SCOPE_SQL, _ALL_SCOPED_SQL, _RECIPIENT_EVIDENCE_SQL)
+    summary_sql = _sql_join(
+        ctes,
+        ", paged AS (SELECT * FROM summaries) ",
+        _SUMMARY_COLUMNS_SQL,
+        ", (SELECT count(*) FROM winners WHERE ",
+        _DETAIL_FILTER_SQL,
+        ") AS filtered_total ",
+        _SUMMARY_FROM_SQL,
+    )
+    record = db.execute(text(summary_sql), params).mappings().one_or_none()
+    if record is None:
+        raise _error("not_found", "Bulk send request not found.")
+    summary = _history_summary(_history_record(record))
+    meta = PageMeta.from_query(list_query, int(record["filtered_total"]))
+    normalized = list_query.with_page(meta.page)
+    params.update({"offset": normalized.offset, "limit": normalized.per_page})
+    order = "DESC" if list_query.sort_dir == "desc" else "ASC"
+    recipient_sql = _sql_join(
+        ctes,
+        ", recipient_page AS MATERIALIZED (SELECT * FROM winners WHERE ",
+        _DETAIL_FILTER_SQL,
+        " ORDER BY lower(recipient) ",
+        order,
+        ", notification_id ",
+        order,
+        " LIMIT :limit OFFSET :offset) ",
+        """
+    SELECT p.notification_id, p.recipient, p.outcome AS status, p.sent_at,
+           CASE WHEN p.outcome='failed' THEN n.last_error END AS failure_reason,
+           confirmed.delivered_at
+    FROM recipient_page p JOIN notifications n ON n.id=p.notification_id
+    LEFT JOIN LATERAL (
+        SELECT min(d.occurred_at) AS delivered_at FROM notification_deliveries d
+        WHERE d.notification_id=p.notification_id AND d.status='delivered' AND d.is_active
+    ) confirmed ON true ORDER BY lower(p.recipient) """,
+        order,
+        ", p.notification_id ",
+        order,
+    )
+    rows = db.execute(text(recipient_sql), params).mappings().all()
+    preparation_error = record["preparation_error"]
+    return BulkHistoryDetailPage(
+        summary=summary,
+        recipients=tuple(BulkRecipientOutcome.model_validate(row) for row in rows),
+        preparation_error=preparation_error
+        if isinstance(preparation_error, str)
+        else None,
+        list_query=normalized,
+        page_meta=meta,
     )

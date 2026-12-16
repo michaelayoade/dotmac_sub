@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,6 +11,7 @@ from app.db import Base
 class SystemJob(Base):
     __tablename__ = "system_jobs"
     __table_args__ = (
+        Index("ix_system_jobs_bulk_history_scope", "job_type", "owner_actor_id"),
         UniqueConstraint("job_type", "job_id", name="uq_system_jobs_type_job_id"),
     )
 

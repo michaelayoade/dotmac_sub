@@ -1,11 +1,13 @@
 """Admin notifications management routes."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
+from datetime import date
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Form, Query, Request, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.notification import NotificationTemplatePurpose
 from app.services import (
+    customer_bulk_messages,
     payment_email_cutover,
     payment_template_adoption,
     payment_template_authoring,
@@ -32,6 +35,10 @@ from app.services import (
     web_notifications_sla_policies as web_sla_policies_service,
 )
 from app.services.auth_dependencies import require_permission, require_user_auth
+from app.services.customer_bulk_message_contracts import (
+    BulkHistoryState,
+    BulkRecipientStatus,
+)
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.operator_tenant import operator_tenant_id
@@ -1590,4 +1597,127 @@ def oncall_rotation_member_delete(
     return RedirectResponse(
         url=f"/admin/notifications/oncall-rotations/{rotation_id}",
         status_code=303,
+    )
+
+
+def _bulk_history_actor(request: Request) -> UUID:
+    auth = getattr(request.state, "auth", {})
+    principal_id = auth.get("principal_id") if isinstance(auth, Mapping) else None
+    try:
+        return UUID(str(principal_id))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=401, detail="Sign in to view your bulk sends."
+        ) from exc
+
+
+@router.get(
+    "/bulk-message-history",
+    response_class=HTMLResponse,
+    dependencies=[
+        Depends(require_permission("notification:read")),
+        Depends(require_permission("communications:customer:send")),
+    ],
+)
+def notification_bulk_history(
+    request: Request,
+    search: str | None = None,
+    channel: Literal["email", "sms", "push", "whatsapp", ""] = "",
+    status: BulkHistoryState | Literal[""] = "",
+    date_from: date | Literal[""] = "",
+    date_to: date | Literal[""] = "",
+    page: int = Query(1, ge=1),
+    per_page: Literal[10, 25, 50, 100] = 25,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    from app.web.admin import get_current_user, get_sidebar_stats
+
+    actor_id = _bulk_history_actor(request)
+    try:
+        list_query = customer_bulk_messages.build_history_query(
+            search=search,
+            channel=channel,
+            status=status if isinstance(status, BulkHistoryState) else None,
+            date_from=date_from or None,
+            date_to=date_to or None,
+            page=page,
+            per_page=per_page,
+        )
+        result = customer_bulk_messages.history(
+            db=db,
+            query=customer_bulk_messages.BulkHistoryQuery(
+                actor_id=actor_id,
+                list_query=list_query,
+            ),
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/notifications/bulk_history.html",
+        context={
+            "request": request,
+            "history": result,
+            "statuses": tuple(BulkHistoryState),
+            "active_page": "notification-history",
+            "active_menu": "system",
+            "current_user": get_current_user(request),
+            "sidebar_stats": get_sidebar_stats(db),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get(
+    "/bulk-message-history/{request_id}",
+    response_class=HTMLResponse,
+    dependencies=[
+        Depends(require_permission("notification:read")),
+        Depends(require_permission("communications:customer:send")),
+    ],
+)
+def notification_bulk_history_detail(
+    request: Request,
+    request_id: UUID,
+    search: str | None = None,
+    status: BulkRecipientStatus | Literal[""] = "",
+    page: int = Query(1, ge=1),
+    per_page: Literal[10, 25, 50, 100] = 25,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    from app.web.admin import get_current_user, get_sidebar_stats
+
+    actor_id = _bulk_history_actor(request)
+    try:
+        detail = customer_bulk_messages.history_detail(
+            db=db,
+            query=customer_bulk_messages.BulkHistoryDetailQuery(
+                request_id=request_id,
+                actor_id=actor_id,
+                list_query=customer_bulk_messages.build_recipient_query(
+                    search=search,
+                    status=status or None,
+                    page=page,
+                    per_page=per_page,
+                ),
+            ),
+        )
+    except DomainError as exc:
+        raise HTTPException(
+            status_code=404 if exc.code.endswith("not_found") else 400,
+            detail=exc.message,
+        ) from exc
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/notifications/bulk_history_detail.html",
+        context={
+            "request": request,
+            "detail": detail,
+            "recipient_statuses": customer_bulk_messages.BULK_RECIPIENT_STATUSES,
+            "active_page": "notification-history",
+            "active_menu": "system",
+            "current_user": get_current_user(request),
+            "sidebar_stats": get_sidebar_stats(db),
+        },
+        headers={"Cache-Control": "no-store"},
     )

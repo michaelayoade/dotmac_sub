@@ -7,6 +7,9 @@
 {{ ambient_background("rose", "pink") }}
 
 <div class="relative space-y-8">
+    {% with breadcrumb_page='queue', breadcrumb_title='Notification Queue' %}
+    {% include 'admin/notifications/_breadcrumbs.html' %}
+    {% endwith %}
     {# Page Header #}
     {% call page_header(
         title="Notification Queue",
@@ -16,7 +19,6 @@
         color2="pink"
     ) %}
         <div class="flex items-center gap-2">
-            {{ action_button("Templates", "/admin/notifications/templates", '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>', "secondary", "slate") }}
             {{ action_button("History", "/admin/notifications/history", '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>', "secondary", "slate") }}
         </div>
     {% endcall %}
