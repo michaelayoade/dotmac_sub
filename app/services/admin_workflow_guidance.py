@@ -1484,7 +1484,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Communications and system administrators",
         "Manage templates, policies, delivery queues, and notification evidence.",
         ("/admin/notifications",),
-        "Choose Templates, Policies, Queue, or Delivery Logs for the task you need to perform.",
+        "Choose Templates, Policies, Queue, or Delivery Logs for the task you need to perform. Queue and History breadcrumbs link back to Templates; History opens Bulk history.",
         "Search and open the exact notification record before editing or retrying anything.",
         "Create or edit templates and policies, choose the purpose that matches the customer message, preview the result, then save and verify it.",
         "For manual customer-page sends, suspended or blocked accounts may receive only account, billing, service, or credentials messages; canceled and disabled accounts receive none.",
@@ -1494,6 +1494,8 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Before a controlled payment email adoption, review the receipt and invoice-paid comparison report, including both template IDs, purpose, conditions, and active state.",
         "An authorized operator can copy both reviewed payment email templates once, then rerun the comparison. Resolve conflicts before retrying; customer delivery uses the current templates until the separate cutover.",
         notes=(
+            "Bulk history shows sends initiated by your signed-in staff account. Initiated at is when the system accepted the send request; provider acceptance is not confirmed delivery. Filter by template or reference, channel, status, and UTC request dates.",
+            "Open Details for recipient outcomes. Search recipients or filter their delivery status, then use Previous, Next, and the Rows selector below the table. Filters apply before pagination; the summary totals always cover the complete send. Suppressed and skipped totals are separate from delivery failures.",
             "After the reviewed payment email cutover, Template Studio's published versions own receipt and invoice-paid email wording. The old email content is sealed; notification purpose, conditions, and active routing remain in Sub.",
             "Payment email publication is an authorized operator API operation, not a control on this page. It requires the expected published version; reload and review the current version if another publication changed it.",
             "One eligible receipt and invoice-paid notice proved to come from the same payment may share one email. Collection can wait up to 60 seconds and delivery still observes quiet hours. The receipt reference and link remain in the email; payment SMS is sent individually.",
