@@ -2588,6 +2588,7 @@ DOMAIN = DomainSOT(
             ),
             depends_on=(
                 "communications.eligibility",
+                "communications.customer_policy",
                 "communications.intents",
                 "communications.team_inbox_campaigns",
             ),

@@ -683,7 +683,11 @@ def _apply(
             code = 409
         with db_session_adapter.read_session() as db:
             editor = None
-            if code in {409, 422} and submitted is not None and error_form is not None:
+            if (
+                code in {400, 409, 422}
+                and submitted is not None
+                and error_form is not None
+            ):
                 candidate = error_form(db)
                 field_errors = (
                     {

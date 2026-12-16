@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.domain_settings import SettingDomain
 from app.models.notification import (
@@ -324,7 +325,7 @@ def evaluate_bulk_customer_notification_policy(
         )
         if query.event_type:
             recent_query = recent_query.where(
-                Notification.event_type == query.event_type
+                _matches_notification_event(query.event_type)
             )
         if query.category:
             recent_query = recent_query.where(Notification.category == query.category)
@@ -497,32 +498,22 @@ def has_recent_notification(
         query = query.filter(Notification.category == category)
     if recipient:
         query = query.filter(Notification.recipient == recipient)
-    if not event_type:
-        return query.first() is not None
-    # A physical row with coverage no longer owns one event identity through
-    # its compatibility primary event_type: only still-accepted covered source
-    # decisions count. Legacy physical rows without coverage retain their
-    # direct event identity.
+    if event_type:
+        query = query.filter(_matches_notification_event(event_type))
+    return query.first() is not None
+
+
+def _matches_notification_event(event_type: str) -> ColumnElement[bool]:
+    # Legacy physical rows own their direct event identity. A composed
+    # delivery only counts for accepted source decisions with confirmed coverage.
     any_coverage = (
         select(NotificationIntentCoverage.id)
         .where(NotificationIntentCoverage.notification_id == Notification.id)
         .correlate(Notification)
         .exists()
     )
-    if (
-        query.filter(Notification.event_type == event_type)
-        .filter(~any_coverage)
-        .first()
-        is not None
-    ):
-        return True
-    # A composed physical delivery may cover another source event identity.
-    # Only confirmed coverage counts; reservations and suppressed decisions do not.
-    return (
-        query.join(
-            NotificationIntentCoverage,
-            NotificationIntentCoverage.notification_id == Notification.id,
-        )
+    source_coverage = (
+        select(NotificationIntentCoverage.id)
         .join(
             CommunicationIntentRecipient,
             CommunicationIntentRecipient.id
@@ -532,11 +523,16 @@ def has_recent_notification(
             CommunicationIntentRecord,
             CommunicationIntentRecord.id == CommunicationIntentRecipient.intent_id,
         )
-        .filter(NotificationIntentCoverage.status == "covered")
-        .filter(CommunicationIntentRecipient.decision == "accepted")
-        .filter(CommunicationIntentRecord.event_type == event_type)
-        .first()
-        is not None
+        .where(NotificationIntentCoverage.notification_id == Notification.id)
+        .where(NotificationIntentCoverage.status == "covered")
+        .where(CommunicationIntentRecipient.decision == "accepted")
+        .where(CommunicationIntentRecord.event_type == event_type)
+        .correlate(Notification)
+        .exists()
+    )
+    return or_(
+        (Notification.event_type == event_type) & ~any_coverage,
+        source_coverage,
     )
 
 

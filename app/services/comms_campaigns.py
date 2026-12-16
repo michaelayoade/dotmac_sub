@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
 import secrets
 import zoneinfo
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import and_, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.comms_campaign import (
     Campaign,
@@ -70,8 +73,12 @@ from app.services.communication_intents import (
     submit,
 )
 from app.services.customer_identity_normalization import normalize_phone_identifier
+from app.services.customer_notification_policy import (
+    CustomerNotificationPolicyCandidate,
+    CustomerNotificationPolicyCohortQuery,
+    evaluate_bulk_customer_notification_policy,
+)
 from app.services.domain_errors import DomainError
-from app.services.notification import evaluate_customer_notification_policy
 from app.services.settings_spec import resolve_boolean
 
 NON_CONTACTABLE_STATUSES = {
@@ -836,7 +843,13 @@ def _audience_candidates(
     if limit is not None and limit > 0:
         query = query.limit(limit)
 
-    subscribers = query.all()
+    subscribers = query.options(joinedload(Subscriber.reseller)).all()
+    return _project_audience_candidates(db, campaign=campaign, subscribers=subscribers)
+
+
+def _project_audience_candidates(
+    db: Session, *, campaign: Campaign, subscribers: list[Subscriber]
+) -> tuple[_AudienceCandidate, ...]:
     # Suppression is checked in bulk here so a large audience build stays one
     # extra query rather than one per candidate.
     blocked = _blocked_addresses(
@@ -888,6 +901,7 @@ def build_recipient_list(
     *,
     limit: int | None = None,
     require_review: bool = False,
+    reconcile_current: bool = False,
 ) -> CampaignAudienceBuildResult:
     campaign = _campaign_for_update_or_404(db, campaign_id)
     _validate_campaign_values(campaign)
@@ -896,23 +910,26 @@ def build_recipient_list(
     created = 0
     existing = 0
     skipped: Counter[str] = Counter()
-    reconcile = _audience_rebuild_required(campaign)
+    reconcile = reconcile_current or _audience_rebuild_required(campaign)
     candidates = _audience_candidates(
         db, campaign=campaign, limit=None if reconcile else limit
     )
     if reconcile:
         eligible = {
-            candidate.subscriber.id
+            candidate.subscriber.id: candidate
             for candidate in candidates
             if candidate.blocked_reason is None
         }
         for recipient in _pending_campaign_recipients(db, campaign_id=campaign.id):
-            if (
-                recipient.subscriber_id not in eligible
-                and recipient.last_attempt_at is None
-                and recipient.attempt_count == 0
-            ):
+            if recipient.step_id is not None or not _untouched_recipient(recipient):
+                continue
+            candidate = eligible.get(recipient.subscriber_id)
+            if candidate is None:
                 db.delete(recipient)
+            else:
+                assert candidate.address is not None
+                recipient.address = candidate.address
+                recipient.email = candidate.email
         db.flush()
     recorded_subscribers = _base_recipient_subscribers(db, campaign_id=campaign.id)
     if reconcile and limit is not None and limit > 0:
@@ -1156,11 +1173,18 @@ def _render_message_for_recipient(
     )
 
 
+def _untouched_recipient(recipient: CampaignRecipient) -> bool:
+    return recipient.last_attempt_at is None and recipient.attempt_count == 0
+
+
 def _pending_campaign_recipients(
     db: Session, *, campaign_id: UUID, batch_size: int | None = None
 ) -> list[CampaignRecipient]:
     query = (
         db.query(CampaignRecipient)
+        .options(
+            joinedload(CampaignRecipient.subscriber).joinedload(Subscriber.reseller)
+        )
         .filter(CampaignRecipient.campaign_id == campaign_id)
         .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
         .order_by(CampaignRecipient.created_at.asc(), CampaignRecipient.id.asc())
@@ -1170,25 +1194,23 @@ def _pending_campaign_recipients(
     return query.all()
 
 
-def _campaign_can_queue(
-    db: Session,
-    *,
-    campaign: Campaign,
-    subscriber: Subscriber,
-    address: str,
-) -> bool:
-    return (
-        subscriber.marketing_opt_in
-        and evaluate_customer_notification_policy(
-            db,
-            subscriber_id=subscriber.id,
-            channel=NotificationChannel(campaign.channel),
-            category=MARKETING_CATEGORY,
-            event_type="campaign.send",
-            recipient=address,
-            requested_status=NotificationStatus.queued,
-        ).accepted
+def _additional_pending(db: Session, campaign_id: UUID, selected: int) -> int:
+    pending = (
+        db.query(CampaignRecipient.id)
+        .filter(CampaignRecipient.campaign_id == campaign_id)
+        .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
+        .count()
     )
+    return max(0, pending - selected)
+
+
+def _current_destination(
+    campaign: Campaign, recipient: CampaignRecipient
+) -> tuple[str | None, str | None]:
+    address, email = _recipient_address(campaign, recipient.subscriber)
+    if address != recipient.address and not _untouched_recipient(recipient):
+        return None, None
+    return address, email
 
 
 def _impact_preview(
@@ -1197,14 +1219,19 @@ def _impact_preview(
     campaign: Campaign,
     action: str,
     requested_scope: str,
-    members: list[_ImpactMember],
+    members: Iterable[_ImpactMember],
     blocker: str | None = None,
     verified_sender: tuple[dict[str, object], str | None] | None = None,
     verified_steps: list[CampaignStep] | None = None,
-    remaining: list[_ImpactMember] | None = None,
+    additional_pending: int = 0,
 ) -> CampaignImpactPreview:
     now = _now()
-    eligible = sum(member.eligible for member in members)
+    selected = eligible = 0
+    membership = hashlib.sha256()
+    for member in members:
+        selected += 1
+        eligible += member.eligible
+        membership.update(member.fingerprint_material().encode() + b"\0")
     sender = verified_sender
     try:
         _validate_campaign_values(campaign)
@@ -1252,6 +1279,7 @@ def _impact_preview(
             (
                 action,
                 requested_scope,
+                additional_pending,
                 detail.model_dump(mode="json"),
                 (campaign.metadata_ or {}).get("last_audience_build"),
                 sender,
@@ -1274,55 +1302,53 @@ def _impact_preview(
         )
         token = membership_scope_token(
             scope,
-            [member.fingerprint_material() for member in members]
-            + [
-                "remaining:" + member.fingerprint_material()
-                for member in remaining or []
-            ],
+            [membership.hexdigest()],
         )
     return CampaignImpactPreview(
         readiness,
-        len(members),
+        selected,
         eligible,
-        len(members) - eligible,
+        selected - eligible,
         token,
-        len(remaining or []),
+        additional_pending,
     )
 
 
 def _pending_impact(
-    db: Session,
-    *,
-    campaign: Campaign,
-    recipients: list[CampaignRecipient],
-    check_queue_policy: bool = True,
+    db: Session, *, campaign: Campaign, recipients: list[CampaignRecipient]
 ) -> list[_ImpactMember]:
-    blocked = _blocked_addresses(
-        db,
-        channel=campaign.channel,
-        addresses=[recipient.address for recipient in recipients],
+    destinations = [
+        (recipient, _current_destination(campaign, recipient)[0])
+        for recipient in recipients
+    ]
+    candidates = tuple(
+        CustomerNotificationPolicyCandidate(recipient.subscriber_id, address)
+        for recipient, address in destinations
+        if address is not None
+        and _campaign_recipient_blocker(recipient.subscriber, address, set()) is None
+        and recipient.subscriber.marketing_opt_in
     )
+    policy = evaluate_bulk_customer_notification_policy(
+        db,
+        CustomerNotificationPolicyCohortQuery(
+            candidates=candidates,
+            channel=NotificationChannel(campaign.channel),
+            category=MARKETING_CATEGORY,
+            event_type="campaign.send",
+            evaluated_at=_now(),
+        ),
+    )
+    eligible = {
+        decision.candidate.key for decision in policy.decisions if decision.allowed
+    }
     return [
         _ImpactMember(
             recipient.id,
-            recipient.address,
+            address,
             recipient.step_id,
-            _campaign_recipient_blocker(
-                recipient.subscriber, recipient.address, blocked
-            )
-            is None
-            and recipient.subscriber.marketing_opt_in
-            and (
-                not check_queue_policy
-                or _campaign_can_queue(
-                    db,
-                    campaign=campaign,
-                    subscriber=recipient.subscriber,
-                    address=recipient.address,
-                )
-            ),
+            (recipient.subscriber_id, address) in eligible,
         )
-        for recipient in recipients
+        for recipient, address in destinations
     ]
 
 
@@ -1332,7 +1358,7 @@ def _send_preview(
     campaign: Campaign,
     batch_size: int,
     members: list[_ImpactMember],
-    remaining: list[_ImpactMember],
+    additional_pending: int,
     verified_sender: tuple[dict[str, object], str | None] | None = None,
     verified_steps: list[CampaignStep] | None = None,
 ) -> CampaignImpactPreview:
@@ -1342,15 +1368,13 @@ def _send_preview(
         action="send",
         requested_scope=str(batch_size),
         members=members,
-        remaining=remaining,
+        additional_pending=additional_pending,
         verified_sender=verified_sender,
         verified_steps=verified_steps,
         blocker=(
             _AUDIENCE_REBUILD_MESSAGE
             if _audience_rebuild_required(campaign)
-            else (
-                "Campaign is not sendable" if not _campaign_sendable(campaign) else None
-            )
+            else _staff_send_blocker(campaign, now=_now())
         ),
     )
 
@@ -1359,23 +1383,57 @@ def preview_campaign_send(
     db: Session, *, campaign_id: UUID, batch_size: int
 ) -> CampaignImpactPreview:
     campaign = _campaign_or_404(db, campaign_id)
-    pending = _pending_campaign_recipients(db, campaign_id=campaign.id)
+    recipients = _pending_campaign_recipients(
+        db, campaign_id=campaign.id, batch_size=batch_size
+    )
     return _send_preview(
         db,
         campaign=campaign,
         batch_size=batch_size,
-        members=_pending_impact(
-            db,
-            campaign=campaign,
-            recipients=pending[:batch_size],
-        ),
-        remaining=_pending_impact(
-            db,
-            campaign=campaign,
-            recipients=pending[batch_size:],
-            check_queue_policy=False,
-        ),
+        members=_pending_impact(db, campaign=campaign, recipients=recipients),
+        additional_pending=_additional_pending(db, campaign.id, len(recipients)),
     )
+
+
+def _schedule_impact_members(
+    db: Session, *, campaign: Campaign
+) -> Iterator[_ImpactMember]:
+    batch_size = 500
+    subscribers = (
+        _segment_query(db, campaign)
+        .options(joinedload(Subscriber.reseller))
+        .yield_per(batch_size)
+    )
+    for batch in batched(subscribers, batch_size):
+        candidates = _project_audience_candidates(
+            db, campaign=campaign, subscribers=list(batch)
+        )
+        historical = {
+            subscriber_id
+            for (subscriber_id,) in db.query(CampaignRecipient.subscriber_id)
+            .filter(CampaignRecipient.campaign_id == campaign.id)
+            .filter(CampaignRecipient.step_id.is_(None))
+            .filter(
+                CampaignRecipient.subscriber_id.in_(
+                    item.subscriber.id for item in candidates
+                )
+            )
+            .filter(
+                or_(
+                    CampaignRecipient.status != CampaignRecipientStatus.pending.value,
+                    CampaignRecipient.attempt_count != 0,
+                    CampaignRecipient.last_attempt_at.is_not(None),
+                )
+            )
+        }
+        for candidate in candidates:
+            if candidate.subscriber.id not in historical:
+                yield _ImpactMember(
+                    candidate.subscriber.id,
+                    candidate.address,
+                    None,
+                    candidate.blocked_reason is None,
+                )
 
 
 def _schedule_preview(
@@ -1395,21 +1453,6 @@ def _schedule_preview(
     elif not resolve_boolean(db, SettingDomain.comms, "campaign_processing_enabled"):
         blocker = "Scheduled campaign admission is disabled."
 
-    pending = _pending_campaign_recipients(db, campaign_id=campaign.id)
-    members = _pending_impact(
-        db, campaign=campaign, recipients=pending, check_queue_policy=False
-    )
-    existing = _base_recipient_subscribers(db, campaign_id=campaign.id)
-    members.extend(
-        _ImpactMember(
-            candidate.subscriber.id,
-            candidate.address,
-            None,
-            candidate.blocked_reason is None,
-        )
-        for candidate in _audience_candidates(db, campaign=campaign)
-        if candidate.subscriber.id not in existing
-    )
     return _impact_preview(
         db,
         campaign=campaign,
@@ -1419,7 +1462,9 @@ def _schedule_preview(
             if scheduled_at.utcoffset() is not None
             else scheduled_at.isoformat()
         ),
-        members=members,
+        members=_schedule_impact_members(db, campaign=campaign)
+        if blocker is None
+        else (),
         blocker=blocker,
     )
 
@@ -1481,6 +1526,21 @@ def _campaign_sendable(campaign: Campaign | CampaignDetailRead) -> bool:
     }
 
 
+def _staff_send_blocker(campaign: Campaign, *, now: datetime) -> str | None:
+    if not _staff_send_state_allowed(campaign):
+        return "This campaign cannot be sent manually in its current status."
+    if not within_send_window(campaign, now):
+        return "This campaign is outside its send window."
+    return None
+
+
+def _staff_send_state_allowed(campaign: Campaign | CampaignDetailRead) -> bool:
+    return campaign.scheduled_at is None and campaign.status in {
+        CampaignStatus.draft.value,
+        CampaignStatus.sending.value,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class CampaignStaffActions:
     edit: bool
@@ -1508,7 +1568,7 @@ def staff_campaign_actions(campaign: CampaignDetailRead) -> CampaignStaffActions
     return CampaignStaffActions(
         edit=edit,
         edit_steps=edit and campaign.campaign_type == CampaignType.nurture.value,
-        send=_campaign_sendable(campaign),
+        send=_staff_send_state_allowed(campaign),
         pause=transition_allowed(CampaignStatus.paused),
         cancel=transition_allowed(CampaignStatus.canceled),
     )
@@ -1535,16 +1595,16 @@ def send_campaign_batch(
     current_time = now or _now()
     if not _campaign_sendable(campaign):
         raise HTTPException(status_code=409, detail="Campaign is not sendable")
-    if require_review and confirmation_token is None:
-        raise _preview_conflict()
+    if require_review or confirmation_token is not None:
+        if confirmation_token is None or _staff_send_blocker(
+            campaign, now=current_time
+        ):
+            raise _preview_conflict()
     if _audience_rebuild_required(campaign):
         raise _preview_conflict()
-    pending = _pending_campaign_recipients(
-        db,
-        campaign_id=campaign.id,
-        batch_size=batch_size if confirmation_token is None else None,
+    recipients = _pending_campaign_recipients(
+        db, campaign_id=campaign.id, batch_size=batch_size
     )
-    recipients = pending[:batch_size]
     campaign_steps = list_campaign_steps(db, campaign.id)
     sender = _sender_delivery_metadata(db, campaign) if recipients else ({}, None)
     approved: set[UUID] | None = None
@@ -1556,11 +1616,8 @@ def send_campaign_batch(
                 campaign=campaign,
                 batch_size=batch_size,
                 members=members,
-                remaining=_pending_impact(
-                    db,
-                    campaign=campaign,
-                    recipients=pending[batch_size:],
-                    check_queue_policy=False,
+                additional_pending=_additional_pending(
+                    db, campaign.id, len(recipients)
                 ),
                 verified_sender=sender,
                 verified_steps=campaign_steps,
@@ -1575,18 +1632,24 @@ def send_campaign_batch(
     # Re-check suppression at send time, not just at audience-build time: an
     # unsubscribe can land in between, and a suppressed address must never be
     # handed to the transport.
+    destinations = [
+        (recipient, *_current_destination(campaign, recipient))
+        for recipient in recipients
+    ]
     blocked = _blocked_addresses(
         db,
         channel=campaign.channel,
-        addresses=[recipient.address for recipient in recipients],
+        addresses=[address for _, address, _ in destinations],
     )
     steps = {step.id: step for step in campaign_steps}
     delivery_metadata, from_address = sender
 
     queued = sent = failed = skipped = suppressed = 0
-    for recipient in recipients:
-        blocker = _campaign_recipient_blocker(
-            recipient.subscriber, recipient.address, blocked
+    for recipient, address, email in destinations:
+        blocker = (
+            _campaign_recipient_blocker(recipient.subscriber, address, blocked)
+            if address is not None
+            else "destination_changed_or_missing"
         )
         if blocker == "suppressed":
             recipient.status = CampaignRecipientStatus.suppressed.value
@@ -1606,6 +1669,9 @@ def send_campaign_batch(
             suppressed += 1
             continue
 
+        assert address is not None
+        recipient.address = address
+        recipient.email = email
         recipient.attempt_count += 1
         recipient.last_attempt_at = current_time
         rendered = _render_message_for_recipient(
@@ -1785,7 +1851,7 @@ def process_due_campaigns(
         try:
             with db.begin_nested():
                 if was_scheduled:
-                    build_recipient_list(db, campaign.id)
+                    build_recipient_list(db, campaign.id, reconcile_current=True)
                 result = send_campaign_batch(db, campaign.id, now=current_time)
                 queued += result.queued
                 sent += result.sent

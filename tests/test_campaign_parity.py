@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditEvent
+from app.models.catalog import BillingMode
 from app.models.comms_campaign import (
     CampaignRecipient,
     CampaignRecipientStatus,
@@ -1193,3 +1194,89 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
         )
         == 1
     )
+
+
+def test_due_campaign_reconciles_changed_membership_and_destination(
+    db_session: Session,
+) -> None:
+    excluded = _subscriber(db_session, email="outside@example.com")
+    retained = _subscriber(db_session, email="former@example.com")
+    _enable_periodic_campaign_admission(db_session)
+    scheduled_at = datetime.now(UTC) + timedelta(days=1)
+    campaign = _campaign(
+        db_session,
+        scheduled_at=scheduled_at,
+        segment_filter={"billing_mode": "prepaid"},
+    )
+    assert comms_campaigns.build_recipient_list(db_session, campaign.id).created == 2
+
+    excluded.billing_mode = BillingMode.postpaid
+    retained.email = "current@example.com"
+    db_session.flush()
+    result = comms_campaigns.process_due_campaigns(db_session, now=scheduled_at)
+
+    assert result["queued"] == 1
+    rows = comms_campaigns.list_campaign_recipients(db_session, campaign.id)
+    assert [(row.subscriber_id, row.address) for row in rows] == [
+        (retained.id, "current@example.com")
+    ]
+    assert rows[0].notification_id is not None
+    notification = db_session.get(Notification, rows[0].notification_id)
+    assert notification is not None and notification.recipient == "current@example.com"
+
+
+def test_staff_send_preview_is_invalidated_by_a_destination_change(
+    db_session: Session,
+) -> None:
+    subscriber = _subscriber(db_session, email="previous@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign.id)
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=100
+    )
+    assert preview.confirmation_token
+    subscriber.email = "updated@example.com"
+    db_session.flush()
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.send_campaign_batch(
+            db_session,
+            campaign_id=campaign.id,
+            confirmation_token=preview.confirmation_token,
+            require_review=True,
+        )
+    refreshed = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=100
+    )
+    assert refreshed.confirmation_token
+    assert refreshed.confirmation_token != preview.confirmation_token
+    result = comms_campaigns.send_campaign_batch(
+        db_session,
+        campaign_id=campaign.id,
+        confirmation_token=refreshed.confirmation_token,
+        require_review=True,
+    )
+    assert result.queued == 1
+    recipients = comms_campaigns.list_campaign_recipients(db_session, campaign.id)
+    assert [recipient.address for recipient in recipients] == ["updated@example.com"]
+
+
+@pytest.mark.parametrize("status", [CampaignStatus.paused, CampaignStatus.scheduled])
+def test_staff_send_refuses_paused_or_scheduled_campaigns(
+    db_session: Session, status: CampaignStatus
+) -> None:
+    _subscriber(db_session, email="target@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign.id)
+    campaign.status = status.value
+    db_session.flush()
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=100
+    )
+    assert preview.confirmation_token is None
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.send_campaign_batch(
+            db_session,
+            campaign_id=campaign.id,
+            confirmation_token="b" * 64,
+            require_review=True,
+        )

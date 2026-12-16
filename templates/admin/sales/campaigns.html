@@ -162,7 +162,7 @@
                         <details><summary class="cursor-pointer {{ link }}">Build audience</summary>
                             <form method="post" action="{{ path }}/audience" class="mt-2 grid gap-2">
                                 {% include "components/forms/csrf_input.html" %}
-                                <p class="text-sm">Add eligible subscribers to the existing audience. No messages are sent.</p>
+                                <p class="text-sm">Build the audience from eligible subscribers. If targeting changed, the build reconciles pending recipients. No messages are sent.</p>
                                 <label>Recipient limit <input name="limit" type="number" min="1" max="10000" class="{{ control }}"></label>
                                 <button type="submit" class="{{ control }}">Confirm audience build</button>
                             </form>

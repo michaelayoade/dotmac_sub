@@ -215,3 +215,21 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     )
     assert confirmed.status_code == 303
     assert writes == [campaign_id]
+
+
+@pytest.mark.anyio
+async def test_missing_email_subject_preserves_draft(
+    campaign_ui: AsyncClient,
+) -> None:
+    response = await campaign_ui.post(
+        "/admin/sales/campaigns/new",
+        data={
+            "name": "Keep this campaign name",
+            "channel": "email",
+            "body_text": "Keep the complete email draft",
+        },
+    )
+    assert response.status_code == 400
+    assert "Email subject is required" in response.text
+    assert "Keep this campaign name" in response.text
+    assert "Keep the complete email draft" in response.text

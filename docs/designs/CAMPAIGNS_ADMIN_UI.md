@@ -90,3 +90,12 @@ Schedule and marketing suppression mutations also use durable staff request
 receipts. Campaigns owns schedule decisions and Eligibility owns suppression
 decisions. Exact retries return the original outcome and conflicting inputs
 return 409. The workspace generates a separate key for each suppression form.
+
+Send review fingerprints the selected batch, including each current destination,
+and reports the count of additional pending rows. The worker checks destination
+and delivery policy again when it queues each message. Schedule review streams
+the current segment in bounded batches to fingerprint membership. At due time
+Campaigns reconciles the unattempted base audience against current eligibility
+and destinations. Attempts and delivery history retain their recorded addresses.
+Staff cannot manually send scheduled or paused campaigns, and manual send
+confirmation observes the configured send window.

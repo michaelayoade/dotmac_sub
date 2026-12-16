@@ -39,7 +39,15 @@ def test_draft_validation_and_review_recovery(
 
     name = f"Campaign review {uuid4().hex}"
     campaign_name.fill(name)
-    page.get_by_label("Message", exact=True).fill("Synthetic browser test draft")
+    message = page.get_by_label("Message", exact=True)
+    message.fill("Synthetic browser test draft")
+    subject.fill("")
+    with page.expect_navigation() as missing_subject:
+        submit.click()
+    assert missing_subject.value is not None and missing_subject.value.status == 400
+    expect(page.get_by_role("alert")).to_contain_text("Email subject is required")
+    expect(message).to_have_value("Synthetic browser test draft")
+    subject.fill("Keep this subject")
     submit.click()
     expect(page.get_by_role("heading", name=name)).to_be_visible()
     detail = page.url.split("?")[0]
@@ -136,3 +144,58 @@ def test_campaign_api_requires_draft_and_fresh_schedule_review(
     remaining_draft = CampaignRead.model_validate(saved.json())
     assert remaining_draft.status == "draft"
     assert remaining_draft.scheduled_at is None
+
+
+def test_campaign_workspace_sender_suppression_step_and_recipient_routes(
+    admin_page: Page, settings: E2ESettings
+) -> None:
+    page = admin_page
+    base = f"{settings.base_url}/admin/sales/campaigns"
+    suffix = uuid4().hex[:10]
+
+    page.goto(f"{base}/senders")
+    sender = page.locator('form[action$="/senders"][method="post"]')
+    sender.get_by_label("Name").fill(f"Campaign test sender {suffix}")
+    sender.get_by_label("Sender key").fill(f"test-{suffix}")
+    sender.get_by_role("button", name="Save sender").click()
+    expect(page.get_by_text("Sender saved.", exact=True)).to_be_visible()
+    page.get_by_role("link", name=f"Edit Campaign test sender {suffix}").click()
+    page.get_by_role("button", name="Save sender").click()
+    expect(page.get_by_text("Sender saved.", exact=True)).to_be_visible()
+
+    page.goto(f"{base}/suppressions")
+    suppress = page.locator('form[action$="/suppressions"][method="post"]')
+    address = f"suppress-{suffix}@example.com"
+    suppress.get_by_label("Address").fill(address)
+    suppress.locator('input[name="confirmed"]').check()
+    suppress.get_by_role("button", name="Suppress marketing").click()
+    expect(
+        page.get_by_text("Marketing suppression recorded.", exact=True)
+    ).to_be_visible()
+    row = page.get_by_role("row").filter(has_text=address)
+    row.get_by_text("Remove", exact=True).click()
+    row.get_by_role("button", name="Confirm removal").click()
+    expect(
+        page.get_by_text("Marketing suppression removed.", exact=True)
+    ).to_be_visible()
+
+    page.goto(f"{base}/new")
+    page.get_by_label("Campaign name").fill(f"Route smoke {suffix}")
+    page.get_by_label("Campaign type").select_option("nurture")
+    page.get_by_label("Subject", exact=True).fill("Route smoke")
+    page.get_by_label("Message", exact=True).fill("Synthetic route smoke test")
+    page.get_by_role("button", name="Create draft").click()
+    expect(page.get_by_role("heading", name=f"Route smoke {suffix}")).to_be_visible()
+    page.get_by_role("link", name="Sequence", exact=True).click()
+    page.get_by_label("Name").fill(f"Nurture step {suffix}")
+    page.get_by_role("button", name="Save step").click()
+    expect(page.get_by_text("Step saved.", exact=True)).to_be_visible()
+    step = page.get_by_role("row").filter(has_text=f"Nurture step {suffix}")
+    step.get_by_role("link", name="Edit").click()
+    page.get_by_role("button", name="Save step").click()
+    expect(page.get_by_text("Step saved.", exact=True)).to_be_visible()
+    step.get_by_text("Delete", exact=True).click()
+    step.get_by_role("button", name="Confirm deletion").click()
+    expect(page.get_by_text("Step deleted.", exact=True)).to_be_visible()
+    page.get_by_role("link", name="Recipients", exact=True).click()
+    expect(page.get_by_text("No recipients found", exact=True)).to_be_visible()
