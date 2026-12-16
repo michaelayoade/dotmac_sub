@@ -101,12 +101,8 @@ class CustomerAvailabilityPeriodTemplateTests(unittest.TestCase):
         elements.feed(self.admin_html())
         self.assertEqual(elements.card_bodies, ["uptime", "downtime"])
         self.assertEqual(len(elements.pairs), 1)
-        self.assertEqual(
-            elements.pairs[0]["data-availability-customer"], CUSTOMER_ID
-        )
-        self.assertEqual(
-            elements.pairs[0]["data-availability-subscriptions"], "[]"
-        )
+        self.assertEqual(elements.pairs[0]["data-availability-customer"], CUSTOMER_ID)
+        self.assertEqual(elements.pairs[0]["data-availability-subscriptions"], "[]")
 
     def test_unavailable_values_remain_explicit_and_day_precision_is_disclosed(self) -> None:
         html = self.admin_html()
@@ -116,9 +112,7 @@ class CustomerAvailabilityPeriodTemplateTests(unittest.TestCase):
         self.assertIn('role="status"', html)
         self.assertIn('role="alert"', html)
         self.assertIn("Apply date range", html)
-        self.assertIn(
-            "usage_start_date=2026-09-01&amp;usage_end_date=2026-09-30", html
-        )
+        self.assertIn("usage_start_date=2026-09-01&amp;usage_end_date=2026-09-30", html)
 
     def test_customer_portal_keeps_its_existing_filter(self) -> None:
         context = asdict(UsageTemplateInput())
