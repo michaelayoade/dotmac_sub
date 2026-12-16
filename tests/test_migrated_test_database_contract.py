@@ -115,7 +115,7 @@ def test_repository_heads_match_alembics_effective_dependency_heads() -> None:
     # effective branch heads in its version table.
     assert repository_heads() == frozenset(
         {
-            "720_tr069_cpe_server_link_serial_page_index",
+            "722_merge_table_and_bulk_history",
             "bi_0011_settlement_earmarks",
             "cl_0001_collections",
             "ib_0003_transport_refs",

@@ -2951,7 +2951,12 @@ def test_olts_list_page_data_paginates_and_clamps_out_of_range_page(db_session):
     descending = web_network_core_devices_service.olts_list_page_data(
         db_session,
         list_query=web_network_core_devices_service.OLTS_LIST.build_query(
-            sort_by="name", sort_dir="desc", page=1, per_page=10
+            search=None,
+            filters={},
+            sort_by="name",
+            sort_dir="desc",
+            page=1,
+            per_page=10,
         ),
     )
     assert descending["page_meta"].total_items == 11

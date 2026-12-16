@@ -2283,11 +2283,16 @@ DOMAIN = DomainSOT(
         SOTService(
             name="customer.financial_position",
             module="app.services.customer_financial_position",
+            implementation_modules=(
+                "app.services.customer_financial_ledger",
+                "app.services.customer_financial_event_page",
+            ),
             owns=(
                 "distinct invoice-receivable and prepaid-funding summaries",
                 "customer-visible financial position",
                 "bounded cohort financial projections",
                 "currency-typed complete billing headline projection",
+                "bounded customer financial event page",
             ),
             depends_on=(
                 "financial.credit_notes",
@@ -2368,6 +2373,18 @@ DOMAIN = DomainSOT(
                             "canonical payment and refund documents",
                             "canonical collectible invoice documents",
                             "canonical paid prepaid consumption documents",
+                            "canonical credit and adjustment evidence",
+                        ),
+                    ),
+                    ConcernContract(
+                        name="bounded customer financial event page",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "reviewed prepaid reconstruction position",
+                            "canonical payment and refund documents",
+                            "canonical collectible invoice documents",
+                            "canonical paid prepaid consumption documents",
+                            "canonical renewal debit evidence",
                             "canonical credit and adjustment evidence",
                         ),
                     ),
@@ -2458,7 +2475,7 @@ DOMAIN = DomainSOT(
                     ),
                 ),
                 errors=ErrorContract(
-                    domain_codes=(),
+                    domain_codes=("customer.financial_position.invalid_page",),
                     mapping_owner=(
                         "billing, access, reporting, portal, and reconciliation adapters"
                     ),
@@ -2487,14 +2504,16 @@ DOMAIN = DomainSOT(
                             "prepaid consumption is never left as reusable funding"
                         ),
                         drift_signal=(
-                            "scalar and bounded-cohort results differ, or a paid prepaid "
+                            "scalar, bounded-cohort or paged financial results differ, or a paid prepaid "
                             "invoice total remains in spendable funding without an exact "
                             "direct-renewal precedence match, or a pre-opening settlement "
                             "application is debited again after the opening"
                         ),
                         rebuild_operation=(
                             "list_customer_financial_events and "
-                            "customer_financial_balances_by_currency recompute the view"
+                            "customer_financial_balances_by_currency recompute the view; "
+                            "customer_financial_event_page.page rebuilds bounded rows and "
+                            "full currency totals from the same native cohorts"
                         ),
                         repair_owner="customer.financial_position",
                     ),
@@ -2524,9 +2543,12 @@ DOMAIN = DomainSOT(
                 design_refs=(
                     "docs/SOT_RELATIONSHIP_MAP.md",
                     "docs/FINANCIAL_ACCESS_ENFORCEMENT.md",
+                    "docs/designs/CUSTOMER_FINANCIAL_EVENT_PAGING.md",
                 ),
                 test_refs=(
                     "tests/test_customer_financial_ledger.py",
+                    "tests/test_customer_financial_page.py",
+                    "tests/architecture/test_customer_financial_page_boundary.py",
                     "tests/architecture/test_prepaid_funding_reconstruction_ownership.py",
                 ),
             ),

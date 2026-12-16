@@ -388,6 +388,13 @@ class NotificationDelivery(Base):
     __tablename__ = "notification_deliveries"
     __table_args__ = (
         Index(
+            "ix_notification_deliveries_history_lookup",
+            "notification_id",
+            "status",
+            "is_active",
+            "occurred_at",
+        ),
+        Index(
             "uq_notification_deliveries_provider_message",
             "provider",
             "provider_message_id",

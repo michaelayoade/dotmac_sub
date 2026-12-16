@@ -679,7 +679,7 @@ def test_period_review_guidance_explains_manual_approval_and_reserved_cash() -> 
 
 def test_every_help_guide_has_complete_action_sections() -> None:
     guides = (*WORKFLOW_GUIDANCE, *HELP_ONLY_GUIDANCE)
-    assert len(guides) == 77
+    assert len(guides) == 78
     for guide in guides:
         actions = help_actions_for(guide)
         assert actions, guide.id
@@ -904,3 +904,14 @@ def test_settings_hub_pages_explain_section_saves_and_preservation() -> None:
     smtp = guidance_for_path("/admin/system/email")
     assert smtp is not None and smtp.id == "smtp-senders"
     assert "Settings Hub > Notifications" in " ".join(smtp.steps)
+
+
+def test_notification_guidance_explains_bulk_history_and_recipient_filters() -> None:
+    guide = guidance_for_path("/admin/notifications/bulk-message-history/example")
+    assert guide is not None and guide.id == "notifications"
+    text = " ".join((*guide.steps, *guide.notes))
+    assert "Bulk history" in text
+    assert "Initiated at" in text
+    assert "provider acceptance is not confirmed delivery" in text
+    assert "Filters apply before pagination" in text
+    assert "summary totals always cover the complete send" in text

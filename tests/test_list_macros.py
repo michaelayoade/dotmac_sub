@@ -12,6 +12,7 @@ from app.services.list_query import (
     ListQuery,
     PageMeta,
 )
+from app.ui import UI_TEMPLATE_DIRECTORY
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 
@@ -37,7 +38,10 @@ def _query(*, sort_by: str, sort_dir: str, page: int = 3) -> ListQuery:
 
 
 def _environment() -> Environment:
-    return Environment(loader=FileSystemLoader(str(TEMPLATES)), autoescape=True)
+    return Environment(
+        loader=FileSystemLoader([str(TEMPLATES), str(UI_TEMPLATE_DIRECTORY)]),
+        autoescape=True,
+    )
 
 
 def _render_sort(sort_by: str, sort_dir: str, key: str) -> str:
@@ -105,3 +109,16 @@ def test_list_pagination_can_return_to_an_anchored_section():
     assert "Showing 26&ndash;50 of 1,240 identities" in html
     assert 'action="/admin/referrals#latest-identities"' in html
     assert "page=3&amp;per_page=25#latest-identities" in html
+
+
+def test_customer_ledger_pager_targets_only_the_lazy_panel():
+    query = _query(sort_by="created_at", sort_dir="desc", page=2)
+    template = _environment().from_string(
+        "{% from 'components/ui/list_macros.html' import list_pagination %}"
+        "{{ list_pagination(lq, meta, '/admin/customers/test/billing/ledger', "
+        "hx_target='#customer-billing-ledger') }}"
+    )
+    html = template.render(lq=query, meta=PageMeta.from_query(query, 80))
+    assert 'hx-target="#customer-billing-ledger"' in html
+    assert 'hx-boost="true"' in html
+    assert 'hx-push-url="false"' in html

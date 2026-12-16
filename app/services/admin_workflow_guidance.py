@@ -379,6 +379,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "Customer pages use a short-lived notification-choice snapshot; use the bulk notification setup workflow when provider templates need to be refreshed.",
             "Impersonation is privileged and audited. Never use it to bypass normal approval or billing controls.",
             "MFA setup requires the customer's own active session; it cannot be completed while impersonating them. Repeating a reset while MFA factors and recovery material remain cleared does not end sessions created afterward.",
+            "The billing ledger shows ten entries at a time. Moving between pages keeps the complete account totals; a running balance belongs to the currency shown on that entry.",
         ),
         route_templates=(
             "/admin/customers/{customer_type}/{customer_id}/**",
@@ -642,6 +643,20 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ),
     ),
     _guide(
+        "pon-interface-list",
+        "Network and access",
+        "Find and review PON interfaces",
+        "NOC and network operations",
+        "Review modeled ports and discovered PON interfaces without losing the scope of their totals.",
+        ("/admin/network/pon-interfaces",),
+        "Search for an OLT, interface, alias or description, then choose the OLT and status filters you need.",
+        "Summary tiles count the current search and OLT scope. Select a status or Aliased tile to open its matching rows; changing pages does not change those totals.",
+        "Choose a page size and use the page controls to see more matches. Use Columns to choose visible fields and scroll horizontally when extra columns are selected.",
+        notes=(
+            "A modeled port without a monitoring observation shows an unknown status. A discovered interface does not become a modeled port just because it appears in this list.",
+        ),
+    ),
+    _guide(
         "olt-operational-health",
         "Network and access",
         "Interpret OLT operational health",
@@ -656,6 +671,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         notes=(
             "A fresh successful native OLT poll can confirm operation even when an older ping or linked monitoring record is stale.",
             "A linked monitoring record contributes fallback evidence only while that record is active and its polling observation is current.",
+            "Use search and the Working, Not working or Attention filter to find an OLT. Fleet health and PON totals stay visible while you move between pages; the attention preview shows up to six OLTs.",
         ),
     ),
     _guide(
@@ -1275,6 +1291,9 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Search for the customer, service, gateway, or session involved in the request.",
         "Open the exact VPN record and review assignment, connection state, address, and recent evidence.",
         "Use the permitted configuration or lifecycle action, confirm the target and reason, then verify the result.",
+        notes=(
+            "Search OpenVPN clients by name or address and use the connection-state filter. Page controls apply to all matching clients, including clients already saved before another client was added.",
+        ),
     ),
     _guide(
         "work-orders",
@@ -1484,7 +1503,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Communications and system administrators",
         "Manage templates, policies, delivery queues, and notification evidence.",
         ("/admin/notifications",),
-        "Choose Templates, Policies, Queue, or Delivery Logs for the task you need to perform.",
+        "Choose Templates, Policies, Queue, or Delivery Logs for the task you need to perform. Queue and History breadcrumbs link back to Templates; History opens Bulk history.",
         "Search and open the exact notification record before editing or retrying anything.",
         "Create or edit templates and policies, choose the purpose that matches the customer message, preview the result, then save and verify it.",
         "For manual customer-page sends, suspended or blocked accounts may receive only account, billing, service, or credentials messages; canceled and disabled accounts receive none.",
@@ -1494,6 +1513,9 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Before a controlled payment email adoption, review the receipt and invoice-paid comparison report, including both template IDs, purpose, conditions, and active state.",
         "An authorized operator can copy both reviewed payment email templates once, then rerun the comparison. Resolve conflicts before retrying; customer delivery uses the current templates until the separate cutover.",
         notes=(
+            "Bulk history shows sends initiated by your signed-in staff account. Initiated at is when the system accepted the send request; provider acceptance is not confirmed delivery. Filter by template or reference, channel, status, and UTC request dates.",
+            "An Incomplete evidence row means receipt metadata or linked delivery evidence is missing. Unknown totals are not zero deliveries. Other sends remain accessible; contact an administrator to reconcile the evidence without resending messages.",
+            "Open Details for recipient outcomes. Search recipients or filter their delivery status, then use Previous, Next, and the Rows selector below the table. Filters apply before pagination; the summary totals always cover the complete send. Suppressed and skipped totals are separate from delivery failures.",
             "After the reviewed payment email cutover, Template Studio's published versions own receipt and invoice-paid email wording. The old email content is sealed; notification purpose, conditions, and active routing remain in Sub.",
             "Payment email publication is an authorized operator API operation, not a control on this page. It requires the expected published version; reload and review the current version if another publication changed it.",
             "One eligible receipt and invoice-paid notice proved to come from the same payment may share one email. Collection can wait up to 60 seconds and delivery still observes quiet hours. The receipt reference and link remain in the email; payment SMS is sent individually.",
@@ -1551,6 +1573,8 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         notes=(
             "Page links keep the current search and filters in the address, so refresh, Back, and Forward return to the selected page.",
             "If a page cannot load, the current rows remain visible; retry the request after reviewing the error.",
+            "Reseller portal rows are for review and do not have staff bulk-action checkboxes. Open View Reseller to manage their reseller record.",
+            "Use Columns to choose the visible fields. Additional columns scroll horizontally; hiding a column does not change the account or access permissions.",
         ),
     ),
     _guide(
@@ -2029,6 +2053,23 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
     "cross-app-drift": (
         _action("review-drift", "Review drift findings", 0, 1),
         _action("review-router-posture", "Review router posture", 2, 3),
+    ),
+    "pon-interface-list": (
+        _action(
+            "find-pon-interfaces", "Find interfaces", 0, permission="network:olt:read"
+        ),
+        _action(
+            "review-pon-cohorts",
+            "Review interface totals",
+            1,
+            permission="network:olt:read",
+        ),
+        _action(
+            "page-pon-interfaces",
+            "Choose columns and pages",
+            2,
+            permission="network:olt:read",
+        ),
     ),
     "olt-operational-health": (
         _action("compare-olts", "Compare OLT health", 0),
@@ -3020,6 +3061,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
             "ip-pool-labels",
             "cross-app-drift",
             "olt-operational-health",
+            "pon-interface-list",
             "ont-wifi-pppoe-actions",
             "cpe-detail-wifi-actions",
             "vpn",

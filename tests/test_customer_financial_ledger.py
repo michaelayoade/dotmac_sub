@@ -41,6 +41,7 @@ from app.services.prepaid_service_renewals import (
     confirm_prepaid_service_renewal,
     preview_prepaid_service_renewal,
 )
+from tests.customer_financial_page_helpers import assert_customer_financial_page_parity
 from tests.prepaid_funding_helpers import (
     create_test_settled_payment_credit,
     ensure_test_prepaid_contract,
@@ -124,6 +125,8 @@ def test_canonical_ledger_ignores_archived_mirror_and_uses_native_documents(
         subscriber.id: {"NGN": Decimal("15.00")}
     }
 
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
+
 
 def test_settlement_net_is_customer_value_not_gross_provider_charge(
     db_session, subscriber
@@ -163,6 +166,8 @@ def test_settlement_net_is_customer_value_not_gross_provider_charge(
         subscriber.id: {"NGN": Decimal("10000.00")}
     }
 
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
+
 
 def test_settlement_customer_value_applies_refund_once(db_session, subscriber):
     payment = Payment(
@@ -194,6 +199,8 @@ def test_settlement_customer_value_applies_refund_once(db_session, subscriber):
         subscriber.id: {"NGN": Decimal("8000.00")}
     }
 
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
+
 
 def test_legacy_payment_without_settlement_keeps_gross_fallback(db_session, subscriber):
     payment = Payment(
@@ -213,6 +220,8 @@ def test_legacy_payment_without_settlement_keeps_gross_fallback(db_session, subs
     assert customer_financial_balances_by_currency(db_session, [subscriber.id]) == {
         subscriber.id: {"NGN": Decimal("10700.00")}
     }
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_canonical_ledger_includes_native_real_adjustments_only(db_session, subscriber):
@@ -245,6 +254,8 @@ def test_canonical_ledger_includes_native_real_adjustments_only(db_session, subs
     assert customer_financial_balances_by_currency(db_session, [subscriber.id]) == {
         subscriber.id: {"NGN": Decimal("120.00")}
     }
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_reviewed_opening_position_replaces_older_native_projections(
@@ -289,6 +300,8 @@ def test_reviewed_opening_position_replaces_older_native_projections(
         "Post-cutover service adjustment",
     ]
     assert calculate_customer_balance(db_session, subscriber.id) == Decimal("75.00")
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_reviewed_opening_position_keeps_late_recorded_backdated_money(
@@ -345,6 +358,8 @@ def test_reviewed_opening_position_keeps_late_recorded_backdated_money(
     assert verified_prepaid_funding_balance(db_session, subscriber.id) == Decimal(
         "125.00"
     )
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_paid_prepaid_invoice_consumes_payment_from_canonical_position(
@@ -434,6 +449,8 @@ def test_paid_prepaid_invoice_consumes_payment_from_canonical_position(
     assert preview.quarantined_count == 0
     assert len(preview.fingerprint) == 64
 
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
+
 
 def test_invoice_backed_prepaid_renewal_has_one_customer_position_debit(
     db_session, subscriber, subscription
@@ -492,6 +509,8 @@ def test_invoice_backed_prepaid_renewal_has_one_customer_position_debit(
     assert preview.projected_count == 1
     assert preview.already_represented_count == 0
     assert preview.quarantined_count == 0
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_malformed_paid_prepaid_invoice_is_quarantined_not_projected(
@@ -557,6 +576,8 @@ def test_malformed_paid_prepaid_invoice_is_quarantined_not_projected(
     assert preview.items[0].reason == "paid_invoice_has_balance"
     assert calculate_customer_balance(db_session, subscriber.id) == Decimal("100.00")
 
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
+
 
 def test_paid_prepaid_invoice_without_settlement_is_quarantined_not_debited(
     db_session, subscriber, subscription
@@ -611,6 +632,8 @@ def test_paid_prepaid_invoice_without_settlement_is_quarantined_not_debited(
     assert preview.quarantined_count == 1
     assert preview.items[0].reason == "missing_exact_settlement_evidence"
     assert calculate_customer_balance(db_session, subscriber.id) == Decimal("0.00")
+
+    assert_customer_financial_page_parity(db_session, account_id=subscriber.id)
 
 
 def test_bulk_balance_matches_canonical_multi_currency_refund_rules(

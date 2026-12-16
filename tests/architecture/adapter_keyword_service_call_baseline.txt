@@ -46,7 +46,6 @@ app/web/admin/network_firmware_catalog.py 1
 app/web/admin/network_olts_inventory.py 1
 app/web/admin/network_olts_profiles.py 1
 app/web/admin/network_onts_actions.py 2
-app/web/admin/surveys.py 1
 app/web/admin/system.py 1
 app/web/auth/routes.py 7
 app/web/customer/auth.py 2

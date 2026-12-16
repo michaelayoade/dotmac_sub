@@ -15,8 +15,10 @@ caller-owned transaction; the participant never completes it.
 ## Bound source and artifact
 
 The disposable entry fixture requires Sub head
-`720_tr069_cpe_server_link_serial_page_index`. Revisions 715 through 720 add
-read-path lookup indexes without changing the Kernel table collision set. The original source and
+`722_merge_table_and_bulk_history`. Revisions 715 through 720 add read-path lookup indexes; the parallel bulk-history
+revision also expands the job ledger where absent. Revision 722 joins those lineages. Revision 721
+adds OpenVPN client rows and an allocation lock; neither changes the Kernel
+table collision set. The original source and
 artifact measurements below describe the lineage proof at its initial checkpoint.
 
 The source checkpoint is Sub

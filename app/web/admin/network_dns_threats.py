@@ -38,7 +38,7 @@ def _base_context(
     }
 
 
-@router.get("/dns-threats", response_class=HTMLResponse)
+@router.get("/dns-threats", response_class=HTMLResponse, response_model=None)
 def dns_threats_list(
     request: Request,
     search: str | None = None,

@@ -22,6 +22,9 @@ from app.services.sot_registry.domains.network.infrastructure_catalogue import (
 from app.services.sot_registry.domains.network.network_control import (
     SERVICES as NETWORK_CONTROL_SERVICES,
 )
+from app.services.sot_registry.domains.network.olt_fleet import (
+    SERVICES as OLT_FLEET_SERVICES,
+)
 from app.services.sot_registry.domains.network.ont_assignments import (
     SERVICES as ONT_ASSIGNMENTS_SERVICES,
 )
@@ -30,6 +33,9 @@ from app.services.sot_registry.domains.network.outage_completion_evidence import
 )
 from app.services.sot_registry.domains.network.outages_and_ip import (
     SERVICES as OUTAGES_AND_IP_SERVICES,
+)
+from app.services.sot_registry.domains.network.pon_snapshot import (
+    SERVICES as PON_SNAPSHOT_SERVICES,
 )
 from app.services.sot_registry.domains.network.subscriber_state import (
     SERVICES as SUBSCRIBER_STATE_SERVICES,
@@ -46,6 +52,8 @@ DOMAIN = DomainSOT(
     ),
     services=(
         *FOUNDATION_SERVICES,
+        *PON_SNAPSHOT_SERVICES,
+        *OLT_FLEET_SERVICES,
         *INFRASTRUCTURE_CATALOGUE_SERVICES,
         *FIBER_PLANT_SERVICES,
         *ONT_ASSIGNMENTS_SERVICES,

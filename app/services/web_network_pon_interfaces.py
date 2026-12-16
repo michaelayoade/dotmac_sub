@@ -3,48 +3,29 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from typing import TypedDict
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.network import OLTDevice, OntAssignment, PonPort
+from app.models.network import OLTDevice, PonPort
 from app.models.network_monitoring import (
-    DeviceInterface,
     InterfaceStatus,
-    NetworkDevice,
 )
 from app.schemas.status_presentation import StatusTone
 from app.services.common import coerce_uuid
 from app.services.list_query import (
-    ListDefinition,
-    ListFieldDefinition,
     ListQuery,
     PageMeta,
 )
+from app.services.network.pon_snapshot import PON_INTERFACES_LIST, PonSnapshotQuery
+from app.services.network.pon_snapshot import page as snapshot_page
 from app.services.ui_contracts import Kpi, StateValue
 
-_PON_TOKENS = ("pon", "gpon", "epon", "xgpon", "xgs")
 _ALIAS_PREFIX = "[[alias:"
 _ALIAS_SUFFIX = "]]"
-
-PON_INTERFACES_LIST = ListDefinition(
-    key="pon-interfaces",
-    fields=(
-        ListFieldDefinition("search", "Search", searchable=True),
-        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
-        ListFieldDefinition("olt_id", "OLT", filterable=True),
-        ListFieldDefinition("aliased", "Aliased", filterable=True),
-        ListFieldDefinition("olt_name", "OLT", sortable=True),
-        ListFieldDefinition("name", "Interface", sortable=True),
-        ListFieldDefinition("subscriber_count", "Subscribers", sortable=True),
-    ),
-    default_sort="olt_name",
-    default_sort_dir="asc",
-)
 
 
 class PonInterfacesPageData(TypedDict):
@@ -57,11 +38,6 @@ class PonInterfacesPageData(TypedDict):
     page_meta: PageMeta
 
 
-def _is_pon_like(text: str | None) -> bool:
-    lowered = str(text or "").lower()
-    return any(token in lowered for token in _PON_TOKENS)
-
-
 def _extract_pon_hint(value: str | None) -> str | None:
     if not value:
         return None
@@ -69,100 +45,6 @@ def _extract_pon_hint(value: str | None) -> str | None:
     if match:
         return match.group(1)
     return None
-
-
-def _normalize_pon_key(value: str | None) -> str:
-    text = str(value or "").strip()
-    hint = _extract_pon_hint(text)
-    if hint:
-        return hint.lower()
-    return re.sub(r"[^a-z0-9]+", "", text.lower())
-
-
-def _resolve_monitoring_devices(
-    db: Session, olts: list[OLTDevice]
-) -> dict[str, NetworkDevice]:
-    ips = {str(olt.mgmt_ip).strip() for olt in olts if olt.mgmt_ip}
-    hostnames = {str(olt.hostname).strip().lower() for olt in olts if olt.hostname}
-    names = {str(olt.name).strip().lower() for olt in olts if olt.name}
-    if not (ips or hostnames or names):
-        return {}
-    devices = list(
-        db.scalars(
-            select(NetworkDevice).where(
-                NetworkDevice.is_active.is_(True),
-                or_(
-                    NetworkDevice.mgmt_ip.in_(ips),
-                    func.lower(NetworkDevice.hostname).in_(hostnames),
-                    func.lower(NetworkDevice.name).in_(names),
-                ),
-            )
-        ).all()
-    )
-    by_ip = {
-        str(device.mgmt_ip).strip(): device
-        for device in devices
-        if getattr(device, "mgmt_ip", None)
-    }
-    by_hostname = {
-        str(device.hostname).strip().lower(): device
-        for device in devices
-        if getattr(device, "hostname", None)
-    }
-    by_name = {
-        str(device.name).strip().lower(): device
-        for device in devices
-        if getattr(device, "name", None)
-    }
-
-    resolved: dict[str, NetworkDevice] = {}
-    for olt in olts:
-        device = None
-        mgmt_ip = str(getattr(olt, "mgmt_ip", "") or "").strip()
-        hostname = str(getattr(olt, "hostname", "") or "").strip().lower()
-        name = str(getattr(olt, "name", "") or "").strip().lower()
-        if mgmt_ip:
-            device = by_ip.get(mgmt_ip)
-        if device is None and hostname:
-            device = by_hostname.get(hostname)
-        if device is None and name:
-            device = by_name.get(name)
-        if device is not None:
-            resolved[str(olt.id)] = device
-    return resolved
-
-
-def _load_monitoring_interfaces(
-    db: Session,
-    monitoring_devices: dict[str, NetworkDevice],
-) -> dict[str, list[DeviceInterface]]:
-    device_ids = [device.id for device in monitoring_devices.values()]
-    if not device_ids:
-        return {}
-    interfaces = list(
-        db.scalars(
-            select(DeviceInterface)
-            .where(
-                DeviceInterface.device_id.in_(device_ids),
-                or_(
-                    *(
-                        column.ilike(f"%{token}%")
-                        for column in (
-                            DeviceInterface.name,
-                            DeviceInterface.description,
-                        )
-                        for token in _PON_TOKENS
-                    )
-                ),
-            )
-            .order_by(DeviceInterface.name.asc())
-        ).all()
-    )
-    grouped: dict[str, list[DeviceInterface]] = defaultdict(list)
-    for iface in interfaces:
-        if _is_pon_like(f"{iface.name or ''} {iface.description or ''}"):
-            grouped[str(iface.device_id)].append(iface)
-    return grouped
 
 
 def _status_label(status: str) -> str:
@@ -241,14 +123,6 @@ def merge_pon_port_notes(notes: str | None, alias: str | None) -> str | None:
     return merged or None
 
 
-def _row_matches_search(row: dict[str, object], search: str) -> bool:
-    haystack = " ".join(
-        str(row.get(key) or "")
-        for key in ("olt_name", "olt_ip", "name", "alias", "description", "status")
-    ).lower()
-    return search.lower() in haystack
-
-
 def build_page_data(
     db: Session,
     *,
@@ -275,184 +149,47 @@ def build_page_data(
     if filters["aliased"] and filters["aliased"] != "1":
         raise ValueError("Unsupported PON alias filter")
 
-    olt_stmt = (
-        select(OLTDevice)
-        .where(OLTDevice.is_active.is_(True))
-        .order_by(OLTDevice.name.asc())
+    result = snapshot_page(
+        db=db,
+        query=PonSnapshotQuery(
+            list_query=effective_query,
+            olt_id=coerce_uuid(filters["olt_id"]) if filters["olt_id"] else None,
+        ),
     )
-    if filters["olt_id"]:
-        olt_stmt = olt_stmt.where(OLTDevice.id == coerce_uuid(filters["olt_id"]))
-    olts = list(db.scalars(olt_stmt).all())
-    olts_by_id = {str(olt.id): olt for olt in olts}
-
-    port_stmt = (
-        select(PonPort)
-        .where(PonPort.is_active.is_(True))
-        .order_by(PonPort.olt_id.asc(), PonPort.name.asc())
-    )
-    if filters["olt_id"]:
-        port_stmt = port_stmt.where(PonPort.olt_id == coerce_uuid(filters["olt_id"]))
-    pon_ports = list(db.scalars(port_stmt).all())
-
-    missing_olt_ids = {
-        port.olt_id for port in pon_ports if str(port.olt_id) not in olts_by_id
-    }
-    if missing_olt_ids:
-        for missing_olt in db.scalars(
-            select(OLTDevice).where(
-                OLTDevice.id.in_(missing_olt_ids), OLTDevice.is_active.is_(True)
-            )
-        ).all():
-            olts.append(missing_olt)
-            olts_by_id[str(missing_olt.id)] = missing_olt
-
-    monitoring_devices = _resolve_monitoring_devices(db, olts)
-    monitoring_interfaces = _load_monitoring_interfaces(db, monitoring_devices)
-
-    assignment_stmt = (
-        select(OntAssignment.pon_port_id, func.count(OntAssignment.id))
-        .join(PonPort, PonPort.id == OntAssignment.pon_port_id)
-        .where(OntAssignment.active.is_(True), PonPort.is_active.is_(True))
-        .group_by(OntAssignment.pon_port_id)
-    )
-    if filters["olt_id"]:
-        assignment_stmt = assignment_stmt.where(
-            PonPort.olt_id == coerce_uuid(filters["olt_id"])
-        )
-    assignment_counts = {
-        str(port_id): int(count) for port_id, count in db.execute(assignment_stmt)
-    }
-
+    effective_query, page_meta = result.list_query, result.page_meta
     rows: list[dict[str, object]] = []
-    matched_monitoring_keys: set[tuple[str, str]] = set()
-
-    interfaces_by_olt: dict[str, list[DeviceInterface]] = defaultdict(list)
-    interface_by_pon_key: dict[str, dict[str, DeviceInterface]] = defaultdict(dict)
-    for olt_key, device in monitoring_devices.items():
-        interfaces_by_olt[olt_key] = monitoring_interfaces.get(str(device.id), [])
-        for iface in interfaces_by_olt[olt_key]:
-            key = _normalize_pon_key(iface.name)
-            if key:
-                interface_by_pon_key[olt_key].setdefault(key, iface)
-
-    for port in pon_ports:
-        olt = olts_by_id.get(str(port.olt_id))
-        port_key = _normalize_pon_key(port.name)
-        iface_match = interface_by_pon_key.get(str(port.olt_id), {}).get(port_key)
-        if iface_match and port_key:
-            matched_monitoring_keys.add((str(port.olt_id), port_key))
-
-        status_value = (
-            iface_match.status.value
-            if iface_match and iface_match.status
-            else InterfaceStatus.unknown.value
+    for item in result.rows:
+        olt_key = str(item.olt_id)
+        rows.append(
+            {
+                "kind": item.kind,
+                "pon_port_id": str(item.pon_port_id) if item.pon_port_id else None,
+                "olt_id": olt_key,
+                "olt_name": item.olt_name,
+                "olt_ip": item.olt_ip,
+                "name": item.name,
+                "alias": item.alias,
+                "description": item.description,
+                "status": item.status,
+                "status_label": _status_label(item.status),
+                "status_state": _status_state(
+                    item.status, monitoring_seen=item.monitoring_seen
+                ),
+                "subscriber_count": item.subscriber_count,
+                "monitoring_seen": item.monitoring_seen,
+                "onts_url": (
+                    f"/admin/network/onts?olt_id={olt_key}&pon_port_id={item.pon_port_id}"
+                    if item.pon_port_id
+                    else f"/admin/network/onts?olt_id={olt_key}&pon_hint={_extract_pon_hint(item.name) or item.name}"
+                ),
+            }
         )
-        row = {
-            "kind": "modeled",
-            "pon_port_id": str(port.id),
-            "olt_id": str(port.olt_id),
-            "olt_name": getattr(olt, "name", "Unknown OLT"),
-            "olt_ip": getattr(olt, "mgmt_ip", None),
-            "name": port.name,
-            "alias": parse_pon_port_notes(getattr(port, "notes", None))[0],
-            "description": (iface_match.description if iface_match else None)
-            or parse_pon_port_notes(getattr(port, "notes", None))[1],
-            "status": status_value,
-            "status_label": _status_label(status_value),
-            "status_state": _status_state(
-                status_value, monitoring_seen=iface_match is not None
-            ),
-            "subscriber_count": assignment_counts.get(str(port.id), 0),
-            "monitoring_seen": iface_match is not None,
-            "onts_url": f"/admin/network/onts?olt_id={port.olt_id}&pon_port_id={port.id}",
-        }
-        rows.append(row)
-
-    for olt_key, interfaces in interfaces_by_olt.items():
-        olt = olts_by_id.get(olt_key)
-        for iface in interfaces:
-            iface_key = _normalize_pon_key(iface.name)
-            if iface_key and (olt_key, iface_key) in matched_monitoring_keys:
-                continue
-            rows.append(
-                {
-                    "kind": "discovered",
-                    "pon_port_id": None,
-                    "olt_id": olt_key,
-                    "olt_name": getattr(olt, "name", "Unknown OLT"),
-                    "olt_ip": getattr(olt, "mgmt_ip", None),
-                    "name": iface.name,
-                    "alias": None,
-                    "description": iface.description,
-                    "status": iface.status.value
-                    if iface.status
-                    else InterfaceStatus.unknown.value,
-                    "status_label": _status_label(
-                        iface.status.value
-                        if iface.status
-                        else InterfaceStatus.unknown.value
-                    ),
-                    "status_state": _status_state(
-                        iface.status.value
-                        if iface.status
-                        else InterfaceStatus.unknown.value,
-                        monitoring_seen=True,
-                    ),
-                    "subscriber_count": 0,
-                    "monitoring_seen": True,
-                    "onts_url": f"/admin/network/onts?olt_id={olt_key}&pon_hint={_extract_pon_hint(iface.name) or iface.name}",
-                }
-            )
-
-    # The summary tiles count the search + OLT cohort, BEFORE the status/aliased
-    # narrowing, so each KPI figure matches exactly the rows its cohort_url
-    # drills into (KPI-parity). The table itself still applies every filter.
-    if filters["search"]:
-        rows = [row for row in rows if _row_matches_search(row, filters["search"])]
-    if filters["olt_id"]:
-        rows = [row for row in rows if row.get("olt_id") == filters["olt_id"]]
-    scope_rows = rows
-
-    table_rows = scope_rows
-    if filters["status"] in {"up", "down", "unknown"}:
-        table_rows = [
-            row for row in table_rows if row.get("status") == filters["status"]
-        ]
-    if filters["aliased"]:
-        table_rows = [row for row in table_rows if row.get("alias")]
-    rows = list(table_rows)
-
-    rows.sort(
-        key=lambda row: (
-            str(row.get("olt_name") or "").lower(),
-            0 if row.get("kind") == "modeled" else 1,
-            0 if row.get("alias") else 1,
-            str(row.get("alias") or "").lower(),
-            str(row.get("name") or "").lower(),
-        )
-    )
-    if effective_query.sort_by != "olt_name" or effective_query.sort_dir != "asc":
-        sort_key = effective_query.sort_by
-        rows.sort(
-            key=lambda row: (
-                int(str(row.get(sort_key) or 0))
-                if sort_key == "subscriber_count"
-                else str(row.get(sort_key) or "").lower()
-            ),
-            reverse=effective_query.sort_dir == "desc",
-        )
-    page_meta = PageMeta.from_query(effective_query, len(rows))
-    effective_query = effective_query.with_page(page_meta.page)
-    rows = rows[
-        effective_query.offset : effective_query.offset + effective_query.per_page
-    ]
-
     stats = {
-        "total": len(scope_rows),
-        "up": sum(1 for row in scope_rows if row.get("status") == "up"),
-        "down": sum(1 for row in scope_rows if row.get("status") == "down"),
-        "unknown": sum(1 for row in scope_rows if row.get("status") == "unknown"),
-        "aliased": sum(1 for row in scope_rows if row.get("alias")),
+        "total": result.totals.total,
+        "up": result.totals.up,
+        "down": result.totals.down,
+        "unknown": result.totals.unknown,
+        "aliased": result.totals.aliased,
     }
 
     filter_search = filters["search"] or None
@@ -496,9 +233,15 @@ def build_page_data(
         ),
     }
 
+    # Explicit legacy filter options; scalar labels only, no device enrichment.
+    options = select(OLTDevice.id, OLTDevice.name).where(OLTDevice.is_active.is_(True))
+    if filters["olt_id"]:
+        options = options.where(OLTDevice.id == coerce_uuid(filters["olt_id"]))
     olt_options = [
-        {"id": str(olt.id), "name": olt.name}
-        for olt in sorted(olts_by_id.values(), key=lambda item: item.name.lower())
+        {"id": str(row.id), "name": row.name}
+        for row in db.execute(
+            options.order_by(func.lower(OLTDevice.name), OLTDevice.id)
+        )
     ]
 
     return {

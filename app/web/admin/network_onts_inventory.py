@@ -193,6 +193,7 @@ def ont_assignment_subscription_options(
     "/onts",
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("network:ont:read"))],
+    response_model=None,
 )
 def onts_list(
     request: Request,

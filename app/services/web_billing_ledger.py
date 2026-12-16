@@ -26,15 +26,21 @@ from app.models.billing import (
 )
 from app.models.subscriber import Reseller, Subscriber
 from app.schemas.status_presentation import StatusTone
+from app.services import customer_financial_event_page as financial_page
 from app.services import display_format
 from app.services import web_billing_customers as web_billing_customers_service
 from app.services.billing import ledger as billing_ledger_service
 from app.services.common import validate_enum
-from app.services.customer_financial_ledger import (
-    CustomerFinancialEvent,
-    list_customer_financial_events,
+from app.services.customer_financial_event_page import (
+    CustomerFinancialPageQuery,
+    CustomerFinancialPageRow,
 )
-from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.ui_contracts import Kpi, StateValue
 
 logger = logging.getLogger(__name__)
@@ -138,9 +144,11 @@ class CustomerLedgerView:
     page_end: int
     previous_page_url: str | None
     next_page_url: str | None
+    list_query: ListQuery
+    page_meta: PageMeta
 
 
-def _customer_financial_event_display_id(event: CustomerFinancialEvent) -> str | UUID:
+def _customer_financial_event_display_id(event: CustomerFinancialPageRow) -> str | UUID:
     """Keep legacy ledger links UUID-shaped while preserving canonical event IDs."""
     prefix, _, raw_id = event.id.partition(":")
     if prefix == "ledger":
@@ -151,10 +159,9 @@ def _customer_financial_event_display_id(event: CustomerFinancialEvent) -> str |
     return event.id
 
 
-def _customer_financial_event_detail_url(event: CustomerFinancialEvent) -> str:
+def _customer_financial_event_detail_url(event: CustomerFinancialPageRow) -> str:
     """Link an audit row to its source document where one exists."""
     prefix, _, raw_id = event.id.partition(":")
-    raw = event.raw
     if prefix == "payment":
         return f"/admin/billing/payments/{raw_id}"
     if prefix in {"invoice", "prepaid-invoice-consumption"}:
@@ -163,14 +170,11 @@ def _customer_financial_event_detail_url(event: CustomerFinancialEvent) -> str:
         return f"/admin/billing/ledger/{raw_id}"
     if prefix == "credit-note":
         return f"/admin/billing/credits/{raw_id}"
-    if prefix == "external-allocation":
-        invoice = getattr(raw, "invoice", None)
-        if invoice is not None:
-            return f"/admin/billing/invoices/{invoice.id}"
-    if prefix == "invoice-writeoff":
-        invoice = getattr(raw, "invoice", None)
-        if invoice is not None:
-            return f"/admin/billing/invoices/{invoice.id}"
+    if (
+        prefix in {"external-allocation", "invoice-writeoff"}
+        and event.linked_invoice_id is not None
+    ):
+        return f"/admin/billing/invoices/{event.linked_invoice_id}"
     return "/admin/billing/ledger"
 
 
@@ -643,68 +647,44 @@ def build_customer_ledger_view(
     this customer-scoped tab is the audit trail for the customer's position.
     """
 
-    events = list_customer_financial_events(db, query.account_id, currency=None)
-    credit_amounts: dict[str, Decimal] = {}
-    debit_amounts: dict[str, Decimal] = {}
-    for event in events:
-        target = (
-            credit_amounts
-            if event.entry_type == LedgerEntryType.credit
-            else debit_amounts
-        )
-        _add_grouped_amount(
-            target,
-            currency=event.currency,
-            amount=event.amount,
-        )
-
-    credit_count = sum(event.entry_type == LedgerEntryType.credit for event in events)
-    debit_count = sum(event.entry_type == LedgerEntryType.debit for event in events)
-    net_amounts = dict(credit_amounts)
-    for currency, amount in debit_amounts.items():
-        net_amounts[currency] = net_amounts.get(currency, Decimal("0")) - amount
-    total_entries = len(events)
-    total_pages = max(
-        1,
-        (total_entries + CUSTOMER_LEDGER_PAGE_SIZE - 1) // CUSTOMER_LEDGER_PAGE_SIZE,
+    result = financial_page.page(
+        db=db,
+        query=CustomerFinancialPageQuery(
+            account_id=query.account_id,
+            list_query=financial_page.CUSTOMER_EVENT_LIST.build_query(
+                search=None,
+                filters={},
+                page=query.page,
+                per_page=CUSTOMER_LEDGER_PAGE_SIZE,
+            ),
+        ),
     )
-    page = min(query.page, total_pages)
-    offset = (page - 1) * CUSTOMER_LEDGER_PAGE_SIZE
-    # Rows are newest-first. Walk backward from the canonical closing position
-    # so every displayed row shows the balance immediately after that event.
-    # The canonical reader already returns ascending (occurred_at, id) order;
-    # stop after the requested page instead of sorting or walking all events.
-    balance_by_currency = {
-        str(currency): Decimal(str(amount or 0))
-        for currency, amount in net_amounts.items()
+    credit_amounts = {
+        item.currency: item.credits for item in result.totals if item.credit_count
     }
-    page_events: list[CustomerFinancialEvent] = []
-    page_balances: list[Decimal] = []
-    for position, event in enumerate(reversed(events)):
-        if position >= offset + CUSTOMER_LEDGER_PAGE_SIZE:
-            break
-        currency = display_format.currency_code(event.currency)
-        current = balance_by_currency.get(currency, Decimal("0"))
-        if position >= offset:
-            page_events.append(event)
-            page_balances.append(current)
-        balance_by_currency[currency] = current - event.signed_amount
-
-    entries: list[CustomerLedgerEntryView] = []
-    for event, running_balance in zip(page_events, page_balances, strict=True):
-        entries.append(
-            CustomerLedgerEntryView(
-                id=_customer_financial_event_display_id(event),
-                entry_type=event.entry_type,
-                source=event.source,
-                amount=event.amount,
-                currency=display_format.currency_code(event.currency),
-                description=event.memo,
-                occurred_at=event.occurred_at,
-                detail_url=_customer_financial_event_detail_url(event),
-                running_balance=running_balance,
-            )
+    debit_amounts = {
+        item.currency: item.debits for item in result.totals if item.debit_count
+    }
+    net_amounts = {item.currency: item.credits - item.debits for item in result.totals}
+    credit_count = sum(item.credit_count for item in result.totals)
+    debit_count = sum(item.debit_count for item in result.totals)
+    meta = result.page_meta
+    total_entries, total_pages, page = meta.total_items, meta.total_pages, meta.page
+    offset = result.list_query.offset
+    entries = tuple(
+        CustomerLedgerEntryView(
+            id=_customer_financial_event_display_id(event),
+            entry_type=event.entry_type,
+            source=event.source,
+            amount=event.amount,
+            currency=event.currency,
+            description=event.memo,
+            occurred_at=event.occurred_at,
+            detail_url=_customer_financial_event_detail_url(event),
+            running_balance=event.running_balance,
         )
+        for event in result.rows
+    )
 
     summary = CustomerLedgerSummary(
         credit_count=credit_count,
@@ -732,6 +712,8 @@ def build_customer_ledger_view(
         page_end=page_end,
         previous_page_url=(f"{page_url}?page={page - 1}" if page > 1 else None),
         next_page_url=(f"{page_url}?page={page + 1}" if page < total_pages else None),
+        list_query=result.list_query,
+        page_meta=result.page_meta,
     )
 
 

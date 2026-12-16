@@ -40,6 +40,7 @@ def _base_context(
     "/cpes",
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("network:cpe:read"))],
+    response_model=None,
 )
 def cpe_list(
     request: Request,

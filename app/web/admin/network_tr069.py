@@ -67,7 +67,7 @@ def _break_glass_refusal(
     )
 
 
-@router.get("/tr069", response_class=HTMLResponse)
+@router.get("/tr069", response_class=HTMLResponse, response_model=None)
 def tr069_dashboard(
     request: Request,
     acs_server_id: str | None = None,

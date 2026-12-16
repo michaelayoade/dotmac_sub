@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
-from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.network import OLTDevice, OltServicePort, PonPort
+from app.models.network import OLTDevice, OltServicePort
 from app.models.network_monitoring import (
-    DeviceInterface,
     NetworkDevice,
     NetworkDeviceLifecycleState,
     PopSite,
@@ -25,6 +24,7 @@ from app.services.core_device_archive import ARCHIVE_SCOPE
 from app.services.device_operational_status import (
     NOT_WORKING,
     WORKING,
+    OperationalStatus,
     annotate_operational_status,
     derive_nas_operational_status,
     derive_olt_operational_status,
@@ -36,10 +36,15 @@ from app.services.list_query import (
     ListDefinition,
     ListFieldDefinition,
     ListQuery,
-    PageMeta,
 )
 from app.services.nas import NasDevices
 from app.services.network import cpe as cpe_service
+from app.services.network import olt_fleet_page
+from app.services.network.olt_fleet_page import (
+    OLTS_LIST,
+    OltFleetIdentity,
+    OltFleetQuery,
+)
 from app.services.router_management.inventory import RouterInventory
 from app.services.status_presentation import device_operational_status_presentation
 from app.services.ui_contracts import Action, Kpi, StateValue
@@ -64,21 +69,6 @@ NETWORK_DEVICE_LIST_DEFINITION = ListDefinition(
     default_sort="name",
     default_sort_dir="asc",
     default_per_page=25,
-)
-
-OLTS_LIST = ListDefinition(
-    key="admin-network-olts",
-    fields=(
-        ListFieldDefinition("name", "OLT", searchable=True, sortable=True),
-        ListFieldDefinition("hostname", "Hostname", searchable=True),
-        ListFieldDefinition("vendor", "Vendor", searchable=True, sortable=True),
-        ListFieldDefinition("model", "Model", searchable=True),
-        ListFieldDefinition("mgmt_ip", "Management IP", searchable=True),
-        ListFieldDefinition("pon_ports", "PON ports", sortable=True),
-        ListFieldDefinition("status", "Status", filterable=True),
-    ),
-    default_sort="name",
-    default_sort_dir="asc",
 )
 
 
@@ -913,100 +903,81 @@ def olts_list_page_data(
         raise ValueError("OLT list definition is required")
     search = effective_query.search
     status = effective_query.filter_value("status")
-    raw_olts = list(
-        db.scalars(
-            select(OLTDevice)
-            .where(OLTDevice.is_active.is_(True))
-            .order_by(OLTDevice.name.asc())
-        ).all()
-    )
-
-    olt_stats = {
-        str(olt_id): {"pon_ports": int(count)}
-        for olt_id, count in db.execute(
-            select(PonPort.olt_id, func.count(PonPort.id))
-            .where(PonPort.is_active.is_(True))
-            .group_by(PonPort.olt_id)
+    normalized_status = (status or "").strip().lower()
+    if normalized_status not in {
+        "",
+        "attention",
+        "up",
+        "online",
+        "healthy",
+        WORKING,
+        "down",
+        "offline",
+        NOT_WORKING,
+    }:
+        raise ValueError("Unsupported OLT status")
+    # Preserve the existing inactive-stub compatibility promotion, but only
+    # fetch unmatched identities in bounded batches. Matched fleet rows never
+    # hydrate monitoring ORM entities before page selection.
+    while pending := olt_fleet_page.unmatched_promotions(db=db):
+        devices = list(
+            db.scalars(select(NetworkDevice).where(NetworkDevice.id.in_(pending)))
         )
-    }
-
-    promoted_olts = [
-        device
-        for device in db.scalars(
-            select(NetworkDevice).order_by(NetworkDevice.name)
-        ).all()
-        if device.is_active and _network_device_is_olt_candidate(device)
-    ]
-    promoted_olt_records = [
-        resolve_olt_device_for_network_device(db, device) for device in promoted_olts
-    ]
-    all_olts_by_id = {str(olt.id): olt for olt in raw_olts}
-    for olt in promoted_olt_records:
-        all_olts_by_id[str(olt.id)] = olt
-
-    all_olts = sorted(
-        all_olts_by_id.values(), key=lambda olt: str(olt.name or "").lower()
+        for device in devices:
+            resolve_olt_device_for_network_device(db, device)
+    result = olt_fleet_page.page(
+        db=db,
+        query=OltFleetQuery(
+            list_query=effective_query,
+            observed_at=datetime.now(UTC),
+            warm_stale=warmer_is_stale(),
+        ),
     )
-    monitoring_devices = list(db.scalars(select(NetworkDevice)).all())
-
-    by_mgmt_ip = {d.mgmt_ip: d for d in monitoring_devices if d.mgmt_ip}
-    by_hostname = {d.hostname: d for d in monitoring_devices if d.hostname}
-    by_name = {d.name: d for d in monitoring_devices if d.name}
-
-    linked_monitoring_by_olt_id: dict[str, NetworkDevice] = {}
-    for olt in all_olts:
-        linked = None
-        if olt.mgmt_ip:
-            linked = by_mgmt_ip.get(olt.mgmt_ip)
-        if linked is None and olt.hostname:
-            linked = by_hostname.get(olt.hostname)
-        if linked is None and olt.name:
-            linked = by_name.get(olt.name)
-        if linked is not None:
-            linked_monitoring_by_olt_id[str(olt.id)] = linked
-
-    warm_stale = warmer_is_stale()
-
-    linked_ids = [d.id for d in linked_monitoring_by_olt_id.values() if d.id]
-    pon_like_interface_counts: dict[str, int] = {}
-    if linked_ids:
-        pon_name = func.lower(func.coalesce(DeviceInterface.name, ""))
-        pon_description = func.lower(func.coalesce(DeviceInterface.description, ""))
-        pon_like_interface_counts = {
-            str(device_id): int(count)
-            for device_id, count in db.execute(
-                select(DeviceInterface.device_id, func.count(DeviceInterface.id))
-                .where(
-                    DeviceInterface.device_id.in_(linked_ids),
-                    or_(
-                        *(
-                            column.contains(token)
-                            for column in (pon_name, pon_description)
-                            for token in ("pon", "gpon", "epon", "xgpon", "xgs")
-                        )
-                    ),
-                )
-                .group_by(DeviceInterface.device_id)
+    effective_query, page_meta = result.list_query, result.page_meta
+    selected = (*result.identities, *result.attention)
+    olt_ids = {item.olt_id for item in selected}
+    monitoring_ids = {
+        item.monitoring_id for item in selected if item.monitoring_id is not None
+    }
+    loaded_olts = (
+        {
+            olt.id: olt
+            for olt in db.scalars(select(OLTDevice).where(OLTDevice.id.in_(olt_ids)))
+        }
+        if olt_ids
+        else {}
+    )
+    loaded_monitoring = (
+        {
+            device.id: device
+            for device in db.scalars(
+                select(NetworkDevice).where(NetworkDevice.id.in_(monitoring_ids))
             )
         }
+        if monitoring_ids
+        else {}
+    )
+    by_mgmt_ip = {
+        device.mgmt_ip: device
+        for device in loaded_monitoring.values()
+        if device.mgmt_ip
+    }
+    by_hostname = {
+        device.hostname: device
+        for device in loaded_monitoring.values()
+        if device.hostname
+    }
+    by_name = {
+        device.name: device for device in loaded_monitoring.values() if device.name
+    }
 
-    # Apply detail-page style fallback: if no modeled PON ports exist for an OLT,
-    # use discovered SNMP interfaces with PON-like naming.
-    for olt in all_olts:
-        olt_id = str(olt.id)
-        db_count = int(olt_stats.get(olt_id, {}).get("pon_ports", 0))
-        linked = linked_monitoring_by_olt_id.get(olt_id)
-        snmp_count = (
-            pon_like_interface_counts.get(str(linked.id), 0)
-            if linked and linked.id
-            else 0
+    def build_row(identity: OltFleetIdentity) -> dict[str, object]:
+        olt = loaded_olts[identity.olt_id]
+        linked = (
+            loaded_monitoring.get(identity.monitoring_id)
+            if identity.monitoring_id
+            else None
         )
-        resolved_count = db_count if db_count > 0 else snmp_count
-        olt_stats[olt_id] = {"pon_ports": resolved_count}
-
-    olts = []
-    for olt in all_olts:
-        linked = linked_monitoring_by_olt_id.get(str(olt.id))
         status_label, status_variant = _find_linked_monitoring_status(
             olt=olt,
             by_mgmt_ip=by_mgmt_ip,
@@ -1021,10 +992,8 @@ def olts_list_page_data(
             enabled=bool(linked and linked.snmp_enabled),
             last_ok=(linked.last_snmp_ok if linked else None),
         )
-        operational = derive_olt_operational_status(
-            olt,
-            linked_device=linked,
-            warm_stale=warm_stale,
+        operational = OperationalStatus(
+            identity.status, identity.reason, None, False, None
         )
         if operational.alarming or operational.impaired:
             health_state = "attention"
@@ -1044,108 +1013,47 @@ def olts_list_page_data(
         # values, matching the empty overlay the unconfigured path produced.
         runtime_health: dict[str, object] = {}
 
-        olts.append(
-            {
-                "id": str(olt.id),
-                "name": olt.name,
-                "hostname": olt.hostname,
-                "vendor": olt.vendor,
-                "model": olt.model,
-                "mgmt_ip": olt.mgmt_ip,
-                "is_active": bool(olt.is_active),
-                "runtime_status_label": status_label,
-                "runtime_status_variant": status_variant,
-                "runtime_health_label": health_label,
-                "runtime_health_state": health_state,
-                "runtime_health_reason": health_reason,
-                "operational_status": operational.status,
-                "runtime_operational_reason": operational.reason,
-                "status_presentation": operational.presentation,
-                "runtime_ping_label": ping_label,
-                "runtime_ping_state": ping_state,
-                "runtime_snmp_label": snmp_label,
-                "runtime_snmp_state": snmp_state,
-                "runtime_source": runtime_health.get("runtime_source", "Local"),
-                "runtime_last_seen_at": runtime_health.get("runtime_last_seen_at"),
-                "runtime_trigger_summary": runtime_health.get(
-                    "runtime_trigger_summary"
-                ),
-                "runtime_ont_online": runtime_health.get("runtime_ont_online"),
-                "runtime_ont_offline": runtime_health.get("runtime_ont_offline"),
-                "runtime_ont_total": runtime_health.get("runtime_ont_total"),
-                "runtime_ont_online_pct": runtime_health.get("runtime_ont_online_pct"),
-                "runtime_low_signal": runtime_health.get("runtime_low_signal"),
-                "runtime_pon_up": runtime_health.get("runtime_pon_up"),
-                "runtime_pon_total": runtime_health.get("runtime_pon_total"),
-                "pon_ports": olt_stats.get(str(olt.id), {}).get("pon_ports", 0),
-                "imported_service_ports": 0,
-                "imported_service_ports_at": None,
-                "detail_url": f"/admin/network/olts/{olt.id}",
-                "edit_url": f"/admin/network/olts/{olt.id}/edit",
-            }
-        )
+        return {
+            "id": str(olt.id),
+            "name": olt.name,
+            "hostname": olt.hostname,
+            "vendor": olt.vendor,
+            "model": olt.model,
+            "mgmt_ip": olt.mgmt_ip,
+            "is_active": bool(olt.is_active),
+            "runtime_status_label": status_label,
+            "runtime_status_variant": status_variant,
+            "runtime_health_label": health_label,
+            "runtime_health_state": health_state,
+            "runtime_health_reason": health_reason,
+            "operational_status": operational.status,
+            "runtime_operational_reason": operational.reason,
+            "status_presentation": operational.presentation,
+            "runtime_ping_label": ping_label,
+            "runtime_ping_state": ping_state,
+            "runtime_snmp_label": snmp_label,
+            "runtime_snmp_state": snmp_state,
+            "runtime_source": runtime_health.get("runtime_source", "Local"),
+            "runtime_last_seen_at": runtime_health.get("runtime_last_seen_at"),
+            "runtime_trigger_summary": runtime_health.get("runtime_trigger_summary"),
+            "runtime_ont_online": runtime_health.get("runtime_ont_online"),
+            "runtime_ont_offline": runtime_health.get("runtime_ont_offline"),
+            "runtime_ont_total": runtime_health.get("runtime_ont_total"),
+            "runtime_ont_online_pct": runtime_health.get("runtime_ont_online_pct"),
+            "runtime_low_signal": runtime_health.get("runtime_low_signal"),
+            "runtime_pon_up": runtime_health.get("runtime_pon_up"),
+            "runtime_pon_total": runtime_health.get("runtime_pon_total"),
+            "pon_ports": identity.pon_ports,
+            "imported_service_ports": 0,
+            "imported_service_ports_at": None,
+            "detail_url": f"/admin/network/olts/{olt.id}",
+            "edit_url": f"/admin/network/olts/{olt.id}/edit",
+        }
 
-    term = (search or "").strip().lower()
-    filtered_olts = olts
-    if term:
-        filtered_olts = [
-            item
-            for item in filtered_olts
-            if term in str(item.get("name") or "").lower()
-            or term in str(item.get("hostname") or "").lower()
-            or term in str(item.get("vendor") or "").lower()
-            or term in str(item.get("model") or "").lower()
-            or term in str(item.get("mgmt_ip") or "").lower()
-        ]
-
-    normalized_status = (status or "").strip().lower()
-    if normalized_status == "attention":
-        filtered_olts = [
-            item
-            for item in filtered_olts
-            if item.get("runtime_health_state") == "attention"
-        ]
-    elif normalized_status in {"up", "online", "healthy", WORKING}:
-        filtered_olts = [
-            item for item in filtered_olts if item.get("operational_status") == WORKING
-        ]
-    elif normalized_status in {"down", "offline", NOT_WORKING}:
-        filtered_olts = [
-            item
-            for item in filtered_olts
-            if item.get("operational_status") == NOT_WORKING
-        ]
-
-    if normalized_status and normalized_status not in {
-        "attention",
-        "up",
-        "online",
-        "healthy",
-        WORKING,
-        "down",
-        "offline",
-        NOT_WORKING,
-    }:
-        raise ValueError("Unsupported OLT status")
-    sort_key = effective_query.sort_by
-    filtered_olts.sort(
-        key=lambda item: (
-            int(item.get(sort_key) or 0)
-            if sort_key == "pon_ports"
-            else str(item.get(sort_key) or "").casefold(),
-            str(item.get("id") or ""),
-        ),
-        reverse=effective_query.sort_dir == "desc",
-    )
-    filtered_total = len(filtered_olts)
-    page_meta = PageMeta.from_query(effective_query, filtered_total)
-    effective_query = effective_query.with_page(page_meta.page)
-    current_page = effective_query.page
-    total_pages = page_meta.total_pages
-    paged_olts = filtered_olts[
-        effective_query.offset : effective_query.offset + effective_query.per_page
-    ]
-    page_olt_ids = [UUID(str(olt["id"])) for olt in paged_olts]
+    paged_olts = [build_row(item) for item in result.identities]
+    attention_summary = [build_row(item) for item in result.attention]
+    olt_stats = {str(item.olt_id): {"pon_ports": item.pon_ports} for item in selected}
+    page_olt_ids = [item.olt_id for item in result.identities]
     if page_olt_ids:
         service_port_summaries = {
             str(olt_id): (int(count), latest)
@@ -1164,26 +1072,17 @@ def olts_list_page_data(
             olt["imported_service_ports"] = count
             olt["imported_service_ports_at"] = latest
 
-    attention_items = [
-        item for item in olts if item.get("runtime_health_state") == "attention"
-    ]
-    working_count = sum(1 for item in olts if item.get("operational_status") == WORKING)
-    not_working_count = sum(
-        1 for item in olts if item.get("operational_status") == NOT_WORKING
-    )
-    total_pon_ports = sum(int(item.get("pon_ports") or 0) for item in olts)
-
+    filtered_total = page_meta.total_items
+    current_page, total_pages = page_meta.page, page_meta.total_pages
     stats = {
         "total": filtered_total,
-        "fleet_total": len(olts),
-        "active": sum(1 for o in filtered_olts if o["is_active"]),
-        "attention": len(attention_items),
-        "working": working_count,
-        "not_working": not_working_count,
-        "total_pon_ports": total_pon_ports,
+        "fleet_total": result.totals.fleet_total,
+        "active": result.totals.active,
+        "attention": result.totals.attention,
+        "working": result.totals.working,
+        "not_working": result.totals.not_working,
+        "total_pon_ports": result.totals.total_pon_ports,
     }
-
-    attention_summary = attention_items[:6]
 
     return {
         "olts": paged_olts,

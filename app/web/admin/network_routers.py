@@ -43,7 +43,7 @@ def _toast_response(message: str, toast_type: str, status_code: int = 204) -> Re
     )
 
 
-@router.get("", response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse, response_model=None)
 def router_list(
     request: Request,
     status: str | None = None,

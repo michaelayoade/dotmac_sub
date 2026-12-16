@@ -15,6 +15,8 @@ from app.services.dynamic_filters import (
     build_filter_expression,
     parse_filter_payload,
 )
+from app.services.list_query import PageMeta
+from app.services.system_user_directory import build_query as directory_query
 from app.services.web_system_users import USER_DOCTYPE, USER_FILTER_SPECS, list_users
 from app.web.admin.system import templates
 
@@ -210,10 +212,22 @@ def test_users_table_page_links_preserve_filters_and_page_size():
             "query_string": b"search=Alex&status=active&offset=25&limit=25",
         }
     )
+    query = directory_query(
+        search="Alex",
+        role=None,
+        status="active",
+        filter_payload=None,
+        sort="last_name",
+        direction="asc",
+        offset=25,
+        limit=25,
+    ).list_query
     markup = unescape(
         templates.get_template("admin/system/users/_table_content.html").render(
             request=request,
             users=[],
+            list_query=query,
+            page_meta=PageMeta.from_query(query, 55),
             total=55,
             offset=25,
             limit=25,
@@ -226,8 +240,12 @@ def test_users_table_page_links_preserve_filters_and_page_size():
         )
     )
 
-    assert "Showing 26–50 of 55 users" in markup
+    assert "Showing 26 to 50 of 55 users" in markup
     assert "Page 2 of 3" in markup
-    assert "search=Alex&status=active&offset=0&limit=25" in markup
-    assert "search=Alex&status=active&offset=50&limit=25" in markup
+    assert (
+        "search=Alex&status=active&sort=last_name&dir=asc&page=1&per_page=25" in markup
+    )
+    assert (
+        "search=Alex&status=active&sort=last_name&dir=asc&page=3&per_page=25" in markup
+    )
     assert 'hx-push-url="true"' in markup

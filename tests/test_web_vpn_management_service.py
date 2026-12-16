@@ -25,3 +25,39 @@ def test_build_openvpn_client_config_embeds_required_sections():
     assert "<ca>" in config
     assert "<cert>" in config
     assert "<key>" in config
+
+
+def test_openvpn_wizard_rejects_nonstaff_principal_before_admission() -> None:
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    import pytest
+    from fastapi import HTTPException, Request
+    from sqlalchemy.orm import Session
+
+    from app.web.admin.wireguard import vpn_client_wizard_submit
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/admin/network/vpn/clients/new",
+            "headers": [],
+        }
+    )
+    request.state.auth = {"principal_id": str(uuid4()), "principal_type": "reseller"}
+    db = Mock(spec=Session)
+    with pytest.raises(HTTPException) as caught:
+        vpn_client_wizard_submit(
+            request=request,
+            db=db,
+            protocol="openvpn",
+            name="Denied",
+            server_id=None,
+            peer_address=None,
+            remote_host=None,
+            remote_port=None,
+            command_id=uuid4(),
+        )
+    assert caught.value.status_code == 401
+    assert not db.mock_calls

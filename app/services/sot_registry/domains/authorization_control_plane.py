@@ -457,6 +457,106 @@ STAFF_ADMISSION_SERVICE = SOTService(
     ),
 )
 
+_USER_DIRECTORY_INPUTS = (
+    "staff identities and role bindings",
+    "reseller portal identities",
+    "credential and MFA facts",
+    "typed directory filters and page",
+)
+_USER_DIRECTORY_SERVICES: tuple[SOTService, ...] = (
+    SOTService(
+        name="auth.user_directory",
+        module="app.services.system_user_directory",
+        implementation_modules=("app.services.system_user_directory_policy",),
+        owns=("bounded mixed staff and reseller user directory",),
+        depends_on=(
+            "auth.staff_provisioning",
+            "auth.rbac_catalog",
+            "auth.password_authentication",
+            "customer.accounts",
+            "ui.list_contracts",
+        ),
+        contract=ServiceContract(
+            concerns=(
+                ConcernContract(
+                    name="bounded mixed staff and reseller user directory",
+                    role=OwnerRole.RESOLVER,
+                    input_names=_USER_DIRECTORY_INPUTS,
+                ),
+            ),
+            authoritative_inputs=(
+                AuthorityInput(
+                    name=_USER_DIRECTORY_INPUTS[0],
+                    owner="auth.staff_provisioning",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="SystemUser plus auth.rbac_catalog SystemUserRole and Role records",
+                ),
+                AuthorityInput(
+                    name=_USER_DIRECTORY_INPUTS[1],
+                    owner="customer.accounts",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Subscriber identities classified as reseller; never staff bulk-action targets",
+                ),
+                AuthorityInput(
+                    name=_USER_DIRECTORY_INPUTS[2],
+                    owner="auth.password_authentication",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Page-scoped UserCredential scalar standing/last-login and active enabled MFAMethod facts; secret material is never selected",
+                ),
+                AuthorityInput(
+                    name=_USER_DIRECTORY_INPUTS[3],
+                    owner="ui.list_contracts",
+                    kind=AuthorityKind.CONTROL_INPUT,
+                    source="Validated immutable UserFilterRules and ListQuery with legacy offset/limit compatibility",
+                ),
+            ),
+            transaction=TransactionContract(
+                mode=TransactionMode.READ_ONLY,
+                boundary="Caller session; exact SQL count and identity page before page-scoped enrichment; no identity writes or transaction completion",
+                locking="No read locks",
+                idempotency="Identical committed inputs and sort/window produce identical source-qualified rows",
+                retries="Caller retries transient reads; invalid grammar or scope fails closed",
+            ),
+            errors=ErrorContract(
+                domain_codes=("auth.user_directory.invalid_query",),
+                mapping_owner="system users web adapter",
+                fail_closed_on=(
+                    "unsupported filter values, field, operator, sort or page bound",
+                ),
+            ),
+            projections=(
+                ProjectionContract(
+                    name="mixed user directory page",
+                    input_names=_USER_DIRECTORY_INPUTS,
+                    writer="auth.user_directory",
+                    freshness="Rebuilt from committed records on each query",
+                    stale_behavior="No independent credential standing or cached permission interpretation",
+                    drift_signal="Mixed-source filter/sort/count, authentication display or bulk-action parity mismatch",
+                    rebuild_operation="Repeat the typed directory query",
+                    repair_owner="auth.user_directory",
+                ),
+            ),
+            migration=MigrationContract(
+                state=AuthorityMigrationState.CUT_OVER,
+                old_owner="full Python staff/reseller merge and authentication enrichment",
+                new_owner="auth.user_directory",
+                verification="Mixed source exact-count/page, dynamic filter, nullable/literal, bounded hydration, MFA/role and PostgreSQL proofs",
+                cutover_gate="List adapters use typed SQL identity page and shared list shell",
+                fallback_retirement="Full mixed-source ORM collection and Python filter/sort path removed",
+            ),
+            steward="identity and access administration",
+            design_refs=("docs/designs/SYSTEM_USER_DIRECTORY_PAGING.md",),
+            test_refs=(
+                "tests/test_system_user_directory.py",
+                "tests/test_dynamic_filters_users.py",
+                "tests/integration/test_system_user_directory.py",
+                "tests/architecture/test_system_user_directory_boundary.py",
+            ),
+        ),
+    ),
+)
+
+
 DOMAIN = DomainSOT(
     domain="authorization_control_plane",
     # `oidc` joins `local` here because this domain implements it: the
@@ -466,6 +566,7 @@ DOMAIN = DomainSOT(
     authentication_mechanisms=("local", "oidc"),
     setting_domains=("auth",),
     services=(
+        *_USER_DIRECTORY_SERVICES,
         SOTService(
             name="auth.user_passwords",
             module="app.services.user_passwords",

@@ -21,8 +21,9 @@ from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select, union_all
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Query, Session, aliased
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import FromClause
 
 from app.models.billing import (
     AccountAdjustment,
@@ -711,23 +712,24 @@ def _baseline_event(baseline: PrepaidFundingBaseline) -> CustomerFinancialEvent:
     )
 
 
-def list_customer_financial_events(
-    db: Session,
-    account_id: str | UUID,
-    *,
-    start: datetime | None = None,
-    end: datetime | None = None,
-    currency: str | None = "NGN",
-) -> list[CustomerFinancialEvent]:
-    """List reviewed opening positions plus canonical native events.
+@dataclass(frozen=True, slots=True)
+class _NativeFinancialQueries:
+    """One definition of the canonical native-source cohorts for full and paged reads."""
 
-    An active prepaid opening position replaces facts both economically occurred
-    and recorded by Sub through its timestamp. It is not a fallback: the
-    position is a signed, materialized Sub fact. A late-recorded, backdated fact
-    still changes it because ``created_at`` crossed the authority boundary even
-    when the business occurrence timestamp did not.
-    """
-    account_uuid = coerce_uuid(account_id)
+    baselines: Query[PrepaidFundingBaseline]
+    payments: Query[Payment]
+    allocations: Query[PaymentAllocation]
+    invoices: Query[Invoice]
+    prepaid: Query[Invoice]
+    writeoffs: Query[InvoiceClosure]
+    notes: Query[CreditNote]
+    entries: Query[LedgerEntry]
+
+
+def _native_financial_queries(
+    db: Session, *, account_id: UUID, currency: str | None
+) -> _NativeFinancialQueries:
+    account_uuid = account_id
     baseline_query = db.query(PrepaidFundingBaseline).filter(
         PrepaidFundingBaseline.account_id == account_uuid,
         PrepaidFundingBaseline.is_active.is_(True),
@@ -736,9 +738,7 @@ def list_customer_financial_events(
         baseline_query = baseline_query.filter(
             PrepaidFundingBaseline.currency == currency
         )
-    baselines = baseline_query.all()
-    baseline_by_currency = {baseline.currency: baseline for baseline in baselines}
-    events: list[CustomerFinancialEvent] = []
+
     payment_query = (
         db.query(Payment)
         .filter(Payment.account_id == account_uuid)
@@ -755,9 +755,6 @@ def list_customer_financial_events(
     )
     if currency is not None:
         payment_query = payment_query.filter(Payment.currency == currency)
-    events.extend(
-        event for payment in payment_query.all() if (event := _payment_event(payment))
-    )
 
     allocation_query = (
         db.query(PaymentAllocation)
@@ -779,11 +776,6 @@ def list_customer_financial_events(
     )
     if currency is not None:
         allocation_query = allocation_query.filter(Payment.currency == currency)
-    events.extend(
-        event
-        for allocation in allocation_query.all()
-        if (event := _external_allocation_event(allocation))
-    )
 
     invoice_query = (
         db.query(Invoice)
@@ -813,7 +805,6 @@ def list_customer_financial_events(
     )
     if currency is not None:
         invoice_query = invoice_query.filter(Invoice.currency == currency)
-    events.extend(_invoice_event(invoice) for invoice in invoice_query.all())
 
     prepaid_consumption_query = (
         db.query(Invoice)
@@ -826,19 +817,6 @@ def list_customer_financial_events(
         prepaid_consumption_query = prepaid_consumption_query.filter(
             Invoice.currency == currency
         )
-    for invoice in prepaid_consumption_query.all():
-        baseline = baseline_by_currency.get(invoice.currency or "NGN")
-        amount = _money(invoice.total)
-        if baseline is not None:
-            amount = round_money(
-                amount
-                - _settlement_amount_recorded_through(
-                    db,
-                    invoice=invoice,
-                    boundary=baseline.position_at,
-                )
-            )
-        events.append(_paid_prepaid_invoice_consumption_event(invoice, amount=amount))
 
     writeoff_query = (
         db.query(InvoiceClosure)
@@ -850,7 +828,6 @@ def list_customer_financial_events(
     )
     if currency is not None:
         writeoff_query = writeoff_query.filter(InvoiceClosure.currency == currency)
-    events.extend(_invoice_writeoff_event(closure) for closure in writeoff_query.all())
 
     credit_note_query = (
         db.query(CreditNote)
@@ -868,7 +845,6 @@ def list_customer_financial_events(
     )
     if currency is not None:
         credit_note_query = credit_note_query.filter(CreditNote.currency == currency)
-    events.extend(_credit_note_event(note) for note in credit_note_query.all())
 
     ledger_query = (
         db.query(LedgerEntry)
@@ -910,6 +886,78 @@ def list_customer_financial_events(
     )
     if currency is not None:
         ledger_query = ledger_query.filter(LedgerEntry.currency == currency)
+
+    return _NativeFinancialQueries(
+        baselines=baseline_query,
+        payments=payment_query,
+        allocations=allocation_query,
+        invoices=invoice_query,
+        prepaid=prepaid_consumption_query,
+        writeoffs=writeoff_query,
+        notes=credit_note_query,
+        entries=ledger_query,
+    )
+
+
+def list_customer_financial_events(
+    db: Session,
+    account_id: str | UUID,
+    *,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    currency: str | None = "NGN",
+) -> list[CustomerFinancialEvent]:
+    """List reviewed opening positions plus canonical native events.
+
+    An active prepaid opening position replaces facts both economically occurred
+    and recorded by Sub through its timestamp. It is not a fallback: the
+    position is a signed, materialized Sub fact. A late-recorded, backdated fact
+    still changes it because ``created_at`` crossed the authority boundary even
+    when the business occurrence timestamp did not.
+    """
+    account_uuid = coerce_uuid(account_id)
+    queries = _native_financial_queries(db, account_id=account_uuid, currency=currency)
+    baseline_query = queries.baselines
+    baselines = baseline_query.all()
+    baseline_by_currency = {baseline.currency: baseline for baseline in baselines}
+    events: list[CustomerFinancialEvent] = []
+    payment_query = queries.payments
+    events.extend(
+        event for payment in payment_query.all() if (event := _payment_event(payment))
+    )
+
+    allocation_query = queries.allocations
+    events.extend(
+        event
+        for allocation in allocation_query.all()
+        if (event := _external_allocation_event(allocation))
+    )
+
+    invoice_query = queries.invoices
+    events.extend(_invoice_event(invoice) for invoice in invoice_query.all())
+
+    prepaid_consumption_query = queries.prepaid
+    for invoice in prepaid_consumption_query.all():
+        baseline = baseline_by_currency.get(invoice.currency or "NGN")
+        amount = _money(invoice.total)
+        if baseline is not None:
+            amount = round_money(
+                amount
+                - _settlement_amount_recorded_through(
+                    db,
+                    invoice=invoice,
+                    boundary=baseline.position_at,
+                )
+            )
+        events.append(_paid_prepaid_invoice_consumption_event(invoice, amount=amount))
+
+    writeoff_query = queries.writeoffs
+    events.extend(_invoice_writeoff_event(closure) for closure in writeoff_query.all())
+
+    credit_note_query = queries.notes
+    events.extend(_credit_note_event(note) for note in credit_note_query.all())
+
+    ledger_query = queries.entries
     events.extend(
         event for entry in ledger_query.all() if (event := _ledger_event(entry))
     )
@@ -934,6 +982,117 @@ def list_customer_financial_events(
         ),
         key=lambda event: (event.occurred_at, event.id),
     )
+
+
+def _prepaid_consumption_amount_expr(
+    boundary: datetime | ColumnElement[datetime] | None,
+    *,
+    correlate: FromClause | None = None,
+) -> ColumnElement[Decimal]:
+    """One SQL owner for the canonical pre-opening settlement correction."""
+    prepaid_consumption_amount: ColumnElement[Decimal] = cast(
+        ColumnElement[Decimal], Invoice.total
+    )
+    if boundary is not None:
+        reviewed_invoice_entry = aliased(LedgerEntry)
+        reviewed_consumption_entry = aliased(LedgerEntry)
+        pre_boundary_payment_amount = (
+            select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
+            .select_from(PaymentAllocation)
+            .join(Payment, Payment.id == PaymentAllocation.payment_id)
+            .outerjoin(
+                reviewed_invoice_entry,
+                reviewed_invoice_entry.id == PaymentAllocation.ledger_entry_id,
+            )
+            .outerjoin(
+                reviewed_consumption_entry,
+                reviewed_consumption_entry.id
+                == PaymentAllocation.consumption_ledger_entry_id,
+            )
+            .where(
+                PaymentAllocation.invoice_id == Invoice.id,
+                PaymentAllocation.is_active.is_(True),
+                Payment.is_active.is_(True),
+                Payment.status.in_(
+                    (
+                        PaymentStatus.succeeded,
+                        PaymentStatus.partially_refunded,
+                        PaymentStatus.refunded,
+                    )
+                ),
+                or_(
+                    PaymentAllocation.created_at <= boundary,
+                    and_(
+                        reviewed_invoice_entry.is_active.is_(True),
+                        reviewed_consumption_entry.is_active.is_(True),
+                        Invoice.billing_period_end.is_not(None),
+                        Invoice.billing_period_end <= boundary,
+                        reviewed_invoice_entry.affects_customer_position.is_(False),
+                        reviewed_consumption_entry.affects_customer_position.is_(False),
+                        reviewed_invoice_entry.invoice_id == Invoice.id,
+                        reviewed_consumption_entry.invoice_id.is_(None),
+                        reviewed_invoice_entry.payment_id == Payment.id,
+                        reviewed_consumption_entry.payment_id == Payment.id,
+                        reviewed_invoice_entry.entry_type == LedgerEntryType.credit,
+                        reviewed_consumption_entry.entry_type == LedgerEntryType.debit,
+                        reviewed_invoice_entry.source == LedgerSource.payment,
+                        reviewed_consumption_entry.source == LedgerSource.other,
+                        reviewed_invoice_entry.amount == PaymentAllocation.amount,
+                        reviewed_consumption_entry.amount == PaymentAllocation.amount,
+                        func.coalesce(
+                            reviewed_invoice_entry.effective_date,
+                            reviewed_invoice_entry.created_at,
+                        )
+                        <= boundary,
+                        func.coalesce(
+                            reviewed_consumption_entry.effective_date,
+                            reviewed_consumption_entry.created_at,
+                        )
+                        <= boundary,
+                    ),
+                ),
+            )
+            .correlate(Invoice, *(() if correlate is None else (correlate,)))
+            .scalar_subquery()
+        )
+        pre_boundary_credit_note_amount = (
+            select(func.coalesce(func.sum(CreditNoteApplication.amount), 0))
+            .select_from(CreditNoteApplication)
+            .join(CreditNote, CreditNote.id == CreditNoteApplication.credit_note_id)
+            .where(
+                CreditNoteApplication.invoice_id == Invoice.id,
+                CreditNote.is_active.is_(True),
+                CreditNote.status.in_(
+                    (
+                        CreditNoteStatus.issued,
+                        CreditNoteStatus.partially_applied,
+                        CreditNoteStatus.applied,
+                    )
+                ),
+                CreditNoteApplication.created_at <= boundary,
+            )
+            .correlate(Invoice, *(() if correlate is None else (correlate,)))
+            .scalar_subquery()
+        )
+        pre_boundary_opening_amount = (
+            select(func.coalesce(func.sum(PrepaidOpeningFundingConsumption.amount), 0))
+            .where(
+                PrepaidOpeningFundingConsumption.invoice_id == Invoice.id,
+                PrepaidOpeningFundingConsumption.created_at <= boundary,
+            )
+            .correlate(Invoice, *(() if correlate is None else (correlate,)))
+            .scalar_subquery()
+        )
+        pre_boundary_settlement = (
+            pre_boundary_payment_amount
+            + pre_boundary_credit_note_amount
+            + pre_boundary_opening_amount
+        )
+        prepaid_consumption_amount = case(
+            (pre_boundary_settlement >= Invoice.total, Decimal("0.00")),
+            else_=Invoice.total - pre_boundary_settlement,
+        )
+    return prepaid_consumption_amount
 
 
 def customer_financial_balances_by_currency(
@@ -1082,108 +1241,7 @@ def customer_financial_balances_by_currency(
         )
     add(invoice_query.group_by(Invoice.account_id, invoice_currency).all())
 
-    prepaid_consumption_amount: ColumnElement[Any] = cast(
-        ColumnElement[Any], Invoice.total
-    )
-    if start is not None:
-        reviewed_invoice_entry = aliased(LedgerEntry)
-        reviewed_consumption_entry = aliased(LedgerEntry)
-        pre_boundary_payment_amount = (
-            select(func.coalesce(func.sum(PaymentAllocation.amount), 0))
-            .select_from(PaymentAllocation)
-            .join(Payment, Payment.id == PaymentAllocation.payment_id)
-            .outerjoin(
-                reviewed_invoice_entry,
-                reviewed_invoice_entry.id == PaymentAllocation.ledger_entry_id,
-            )
-            .outerjoin(
-                reviewed_consumption_entry,
-                reviewed_consumption_entry.id
-                == PaymentAllocation.consumption_ledger_entry_id,
-            )
-            .where(
-                PaymentAllocation.invoice_id == Invoice.id,
-                PaymentAllocation.is_active.is_(True),
-                Payment.is_active.is_(True),
-                Payment.status.in_(
-                    (
-                        PaymentStatus.succeeded,
-                        PaymentStatus.partially_refunded,
-                        PaymentStatus.refunded,
-                    )
-                ),
-                or_(
-                    PaymentAllocation.created_at <= start,
-                    and_(
-                        reviewed_invoice_entry.is_active.is_(True),
-                        reviewed_consumption_entry.is_active.is_(True),
-                        Invoice.billing_period_end.is_not(None),
-                        Invoice.billing_period_end <= start,
-                        reviewed_invoice_entry.affects_customer_position.is_(False),
-                        reviewed_consumption_entry.affects_customer_position.is_(False),
-                        reviewed_invoice_entry.invoice_id == Invoice.id,
-                        reviewed_consumption_entry.invoice_id.is_(None),
-                        reviewed_invoice_entry.payment_id == Payment.id,
-                        reviewed_consumption_entry.payment_id == Payment.id,
-                        reviewed_invoice_entry.entry_type == LedgerEntryType.credit,
-                        reviewed_consumption_entry.entry_type == LedgerEntryType.debit,
-                        reviewed_invoice_entry.source == LedgerSource.payment,
-                        reviewed_consumption_entry.source == LedgerSource.other,
-                        reviewed_invoice_entry.amount == PaymentAllocation.amount,
-                        reviewed_consumption_entry.amount == PaymentAllocation.amount,
-                        func.coalesce(
-                            reviewed_invoice_entry.effective_date,
-                            reviewed_invoice_entry.created_at,
-                        )
-                        <= start,
-                        func.coalesce(
-                            reviewed_consumption_entry.effective_date,
-                            reviewed_consumption_entry.created_at,
-                        )
-                        <= start,
-                    ),
-                ),
-            )
-            .correlate(Invoice)
-            .scalar_subquery()
-        )
-        pre_boundary_credit_note_amount = (
-            select(func.coalesce(func.sum(CreditNoteApplication.amount), 0))
-            .select_from(CreditNoteApplication)
-            .join(CreditNote, CreditNote.id == CreditNoteApplication.credit_note_id)
-            .where(
-                CreditNoteApplication.invoice_id == Invoice.id,
-                CreditNote.is_active.is_(True),
-                CreditNote.status.in_(
-                    (
-                        CreditNoteStatus.issued,
-                        CreditNoteStatus.partially_applied,
-                        CreditNoteStatus.applied,
-                    )
-                ),
-                CreditNoteApplication.created_at <= start,
-            )
-            .correlate(Invoice)
-            .scalar_subquery()
-        )
-        pre_boundary_opening_amount = (
-            select(func.coalesce(func.sum(PrepaidOpeningFundingConsumption.amount), 0))
-            .where(
-                PrepaidOpeningFundingConsumption.invoice_id == Invoice.id,
-                PrepaidOpeningFundingConsumption.created_at <= start,
-            )
-            .correlate(Invoice)
-            .scalar_subquery()
-        )
-        pre_boundary_settlement = (
-            pre_boundary_payment_amount
-            + pre_boundary_credit_note_amount
-            + pre_boundary_opening_amount
-        )
-        prepaid_consumption_amount = case(
-            (pre_boundary_settlement >= Invoice.total, Decimal("0.00")),
-            else_=Invoice.total - pre_boundary_settlement,
-        )
+    prepaid_consumption_amount = _prepaid_consumption_amount_expr(start)
 
     prepaid_consumption_query = (
         db.query(

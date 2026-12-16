@@ -1,6 +1,6 @@
 """Admin VPN management web routes."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -14,6 +14,9 @@ from app.services import web_vpn_management as web_vpn_management_service
 from app.services import web_vpn_peers as web_vpn_peers_service
 from app.services import web_vpn_servers as web_vpn_servers_service
 from app.services.auth_dependencies import require_method_permission
+from app.services.domain_errors import DomainError
+from app.services.openvpn_contracts import CreateOpenVPNClient
+from app.services.owner_commands import CommandContext
 from app.tasks.vpn import run_vpn_control_job, run_vpn_health_scan
 
 templates = Jinja2Templates(directory="templates")
@@ -105,7 +108,7 @@ def vpn_index(
             peer_page=page,
             peer_per_page=per_page,
         )
-    except ValueError as exc:
+    except (ValueError, DomainError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return templates.TemplateResponse(
         "admin/network/vpn/index.html",
@@ -697,8 +700,35 @@ def vpn_client_wizard_submit(
     peer_address: str | None = Form(None),
     remote_host: str | None = Form(None),
     remote_port: int | None = Form(None),
+    command_id: UUID | None = Form(None),
 ) -> HTMLResponse:
     """Create VPN client and generate configuration output."""
+    openvpn_command = None
+    if web_vpn_management_service.normalize_protocol(protocol) == "openvpn":
+        auth = getattr(request.state, "auth", None) or {}
+        if auth.get("principal_type") != "system_user":
+            raise HTTPException(status_code=401, detail="Staff principal is required")
+        try:
+            principal_id = UUID(str(auth.get("principal_id") or ""))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=401, detail="Staff principal is required"
+            ) from exc
+        request_id = command_id or uuid4()
+        openvpn_command = CreateOpenVPNClient(
+            context=CommandContext(
+                command_id=request_id,
+                correlation_id=request_id,
+                actor=str(principal_id),
+                scope="network:vpn:write",
+                reason="Create OpenVPN client",
+                idempotency_key=str(request_id),
+            ),
+            principal_id=principal_id,
+            name=name,
+            remote_host=remote_host,
+            remote_port=remote_port,
+        )
     return templates.TemplateResponse(
         "admin/network/vpn/client_wizard.html",
         {
@@ -713,6 +743,7 @@ def vpn_client_wizard_submit(
                 remote_port=remote_port,
                 actor_id=_get_actor_id(request),
                 request=request,
+                openvpn_command=openvpn_command,
             ),
         },
     )

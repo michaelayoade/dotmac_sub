@@ -255,6 +255,7 @@ def pon_interface_save_alias(
     "/olts",
     response_class=HTMLResponse,
     dependencies=[Depends(require_permission("network:olt:read"))],
+    response_model=None,
 )
 def olts_list(
     request: Request,

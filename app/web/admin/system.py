@@ -1426,12 +1426,15 @@ def users_list(
     order_by: str | None = Query("last_name"),
     order_dir: str | None = Query("asc"),
     page: int = Query(1, ge=1),
-    per_page: int = Query(25, ge=10, le=500),
+    per_page: int = Query(25, ge=5, le=500),
     offset: int | None = Query(None, ge=0),
     limit: int | None = Query(None, ge=5, le=500),
+    sort: str | None = None,
+    dir: str | None = None,
     db: Session = Depends(get_db),
 ):
     """List system users."""
+    canonical_paging = offset is None
     if limit is None:
         limit = per_page
     if offset is None:
@@ -1443,10 +1446,11 @@ def users_list(
         role=role,
         status=status,
         filters=filters,
-        order_by=order_by,
-        order_dir=order_dir,
+        order_by=sort if sort is not None else order_by,
+        order_dir=dir if dir is not None else order_dir,
         offset=offset,
         limit=limit,
+        canonical_paging=canonical_paging,
     )
 
     if request.headers.get("HX-Request"):
@@ -1493,18 +1497,28 @@ def users_search(
     order_dir: str | None = Query("asc"),
     offset: int = Query(0, ge=0),
     limit: int = Query(25, ge=5, le=500),
+    page: int | None = Query(None, ge=1),
+    per_page: int | None = Query(None, ge=5, le=500),
+    sort: str | None = None,
+    dir: str | None = None,
     db: Session = Depends(get_db),
 ):
+    canonical_paging = page is not None
+    if per_page is not None:
+        limit = per_page
+    if page is not None:
+        offset = (page - 1) * limit
     state = web_system_users_service.build_users_page_state(
         db,
         search=search,
         role=role,
         status=status,
         filters=filters,
-        order_by=order_by,
-        order_dir=order_dir,
+        order_by=sort if sort is not None else order_by,
+        order_dir=dir if dir is not None else order_dir,
         offset=offset,
         limit=limit,
+        canonical_paging=canonical_paging,
     )
     return templates.TemplateResponse(
         "admin/system/users/_table_content.html",
@@ -1532,18 +1546,28 @@ def users_filter(
     order_dir: str | None = Query("asc"),
     offset: int = Query(0, ge=0),
     limit: int = Query(25, ge=5, le=500),
+    page: int | None = Query(None, ge=1),
+    per_page: int | None = Query(None, ge=5, le=500),
+    sort: str | None = None,
+    dir: str | None = None,
     db: Session = Depends(get_db),
 ):
+    canonical_paging = page is not None
+    if per_page is not None:
+        limit = per_page
+    if page is not None:
+        offset = (page - 1) * limit
     state = web_system_users_service.build_users_page_state(
         db,
         search=search,
         role=role,
         status=status,
         filters=filters,
-        order_by=order_by,
-        order_dir=order_dir,
+        order_by=sort if sort is not None else order_by,
+        order_dir=dir if dir is not None else order_dir,
         offset=offset,
         limit=limit,
+        canonical_paging=canonical_paging,
     )
     return templates.TemplateResponse(
         "admin/system/users/_table_content.html",

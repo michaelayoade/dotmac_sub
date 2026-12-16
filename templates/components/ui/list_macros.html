@@ -30,7 +30,7 @@
 
 {# Shared picker, scroller and page footer. The caller supplies screen-specific
    header/body cells. Fixed small tables may omit list_query/page_meta. #}
-{% macro list_table(table_id, list_query=none, page_meta=none, base_url='', entity='results', table_class='min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700') %}
+{% macro list_table(table_id, list_query=none, page_meta=none, base_url='', entity='results', table_class='min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700', hx_target=none, hx_swap='innerHTML', hx_push_url=false) %}
 {{ table_column_picker(table_id) }}
 <div class="dmui-table-scroll">
     <table class="{{ table_class }}" data-dmui-table="{{ table_id }}">
@@ -38,7 +38,7 @@
     </table>
 </div>
 {% if list_query is not none and page_meta is not none %}
-{{ list_pagination(list_query, page_meta, base_url, entity=entity, control_id=table_id) }}
+{{ list_pagination(list_query, page_meta, base_url, entity=entity, control_id=table_id, hx_target=hx_target, hx_swap=hx_swap, hx_push_url=hx_push_url) }}
 {% endif %}
 {% endmacro %}
 
@@ -94,7 +94,7 @@
 
 {# Canonical list footer: result announcement, page-size state, and navigation
    all come from ListQuery/PageMeta. No caller assembles query strings. #}
-{% macro list_pagination(list_query, page_meta, base_url, entity='results', anchor=None, compact_range=false, control_id=none) %}
+{% macro list_pagination(list_query, page_meta, base_url, entity='results', anchor=None, compact_range=false, control_id=none, hx_target=none, hx_swap='innerHTML', hx_push_url=false) %}
 {% set _fragment = '#' ~ anchor if anchor else '' %}
 {% set _control_id = control_id or list_query.definition.key %}
 {% if page_meta.total_items > 0 %}
@@ -121,7 +121,7 @@
                 </select>
             </form>
             {% if page_meta.total_pages > 1 %}
-            <nav class="flex items-center gap-1" aria-label="{{ entity|capitalize }} pagination">
+            <nav class="flex items-center gap-1" aria-label="{{ entity|capitalize }} pagination"{% if hx_target %} hx-boost="true" hx-target="{{ hx_target }}" hx-swap="{{ hx_swap }}" hx-push-url="{{ 'true' if hx_push_url else 'false' }}"{% endif %}>
                 {% if page_meta.has_previous %}
                 <a href="{{ list_query.url(base_url, page=page_meta.page - 1) }}{{ _fragment }}" aria-label="Previous page"
                    class="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-400 dark:hover:bg-slate-700">Previous</a>

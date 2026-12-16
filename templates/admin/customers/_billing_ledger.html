@@ -1,4 +1,4 @@
-{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_table %}
 	<div class="space-y-4" data-testid="customer-ledger-panel" data-account-id="{{ customer_ledger.account_id }}">
 	    <div class="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm dark:border-slate-700/70 dark:bg-slate-800 sm:flex-row sm:items-center sm:justify-between">
 	        <div>
@@ -39,10 +39,11 @@
 	            {% endif %}
 	        </div>
 	        {% if customer_ledger.entries %}
-	        <div class="overflow-x-auto">
-	            {{ table_column_picker("sub-admin-customers-billing-ledger-1") }}
-	            <table class="min-w-full divide-y divide-slate-100 dark:divide-slate-700" data-dmui-table="sub-admin-customers-billing-ledger-1">
-	                <thead class="bg-slate-50 dark:bg-slate-900/40">
+	        {% call list_table('sub-admin-customers-billing-ledger-1', customer_ledger.list_query,
+            customer_ledger.page_meta, '/admin/customers/person/' ~ customer_ledger.account_id ~ '/billing/ledger',
+            entity='customer ledger entries', table_class='min-w-full divide-y divide-slate-100 dark:divide-slate-700',
+            hx_target='#customer-billing-ledger') %}
+                <thead class="bg-slate-50 dark:bg-slate-900/40">
 	                    <tr>
 	                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Entry</th>
 	                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Type</th>
@@ -72,44 +73,13 @@
 	                    </tr>
 	                    {% endfor %}
 	                </tbody>
-	            </table>
-	        </div>
+	        {% endcall %}
 	        {% else %}
 	        <div class="px-5 py-12 text-center">
 	            <p class="text-sm font-semibold text-slate-900 dark:text-white">No ledger activity yet</p>
 	            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Customer credits and debits will appear here when billing activity occurs.</p>
 	        </div>
 	        {% endif %}
-	        {% if customer_ledger.total_entries > customer_ledger.per_page %}
-	        <div class="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 dark:border-slate-700 sm:flex-row sm:items-center sm:justify-between">
-	            <p class="text-sm text-slate-500 dark:text-slate-400">Page {{ customer_ledger.page }} of {{ customer_ledger.total_pages }}</p>
-	            <nav class="flex items-center gap-2" aria-label="Customer ledger pagination">
-	                {% if customer_ledger.previous_page_url %}
-	                <a href="{{ customer_ledger.previous_page_url }}"
-	                   hx-get="{{ customer_ledger.previous_page_url }}"
-	                   hx-target="#customer-billing-ledger"
-	                   hx-swap="innerHTML"
-	                   hx-push-url="false"
-	                   class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
-	                    Previous
-	                </a>
-	                {% else %}
-	                <span aria-disabled="true" class="inline-flex cursor-not-allowed items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-600">Previous</span>
-	                {% endif %}
-	                {% if customer_ledger.next_page_url %}
-	                <a href="{{ customer_ledger.next_page_url }}"
-	                   hx-get="{{ customer_ledger.next_page_url }}"
-	                   hx-target="#customer-billing-ledger"
-	                   hx-swap="innerHTML"
-	                   hx-push-url="false"
-	                   class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
-	                    Next
-	                </a>
-	                {% else %}
-	                <span aria-disabled="true" class="inline-flex cursor-not-allowed items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-600">Next</span>
-	                {% endif %}
-	            </nav>
-	        </div>
-	        {% endif %}
+
 	    </div>
 	</div>

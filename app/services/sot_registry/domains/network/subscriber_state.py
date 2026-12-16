@@ -513,6 +513,7 @@ SERVICES: tuple[SOTService, ...] = (
     SOTService(
         name="network.device_state",
         module="app.services.device_operational_status",
+        implementation_modules=("app.services.device_operational_status_sql",),
         owns=(
             "binary NOC-facing device operational outcome",
             "device operational status vocabulary and reason classification",
@@ -653,10 +654,13 @@ SERVICES: tuple[SOTService, ...] = (
             steward="network operations",
             design_refs=(
                 "docs/designs/DEVICE_OPERATIONAL_STATUS.md",
+                "docs/designs/OLT_FLEET_PAGING.md",
                 "docs/designs/SCHEDULER_CONTROL_LIFECYCLE.md",
             ),
             test_refs=(
                 "tests/test_device_operational_status.py",
+                "tests/test_olt_fleet_page.py",
+                "tests/integration/test_olt_fleet_page.py",
                 "tests/test_operational_status_per_type.py",
                 "tests/architecture/test_binary_device_operational_lifecycle.py",
             ),
