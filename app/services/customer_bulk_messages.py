@@ -543,7 +543,8 @@ _HISTORY_SCOPE_SQL = """
 WITH scoped AS (
     SELECT j.id AS record_id, j.job_id AS request_id, j.payload_json AS payload,
            j.created_at, t.name AS template_name,
-           COALESCE(j.payload_json->>'accepted_at', '') AS initiated_key,
+           substring(COALESCE(j.payload_json->>'accepted_at',''),1,19) || '.' ||
+           rpad(COALESCE(substring(j.payload_json->>'accepted_at' FROM '[.]([0-9]+)'),''),6,'0') AS initiated_key,
            COALESCE(
              json_typeof(j.payload_json->'counts'->'notification_ids') = 'array'
              AND j.payload_json->>'state' IN ('accepted','preparing','queued','failed')
@@ -557,7 +558,7 @@ WITH scoped AS (
       WHEN j.payload_json->'spec'->>'template_id' ~ :uuid_pattern
       THEN CAST(j.payload_json->'spec'->>'template_id' AS uuid) END
     WHERE j.job_type = :job_type AND j.owner_actor_id = :actor_id
-      AND (:request_id = '' OR j.job_id = :request_id OR CAST(j.id AS text) = :request_id)
+      AND (:request_id = '' OR j.job_id = :request_id OR j.id = CAST(NULLIF(:request_id,'') AS uuid))
       AND (:channel = '' OR j.payload_json->'spec'->>'channel' = :channel)
       AND (:date_from = '' OR substring(j.payload_json->>'accepted_at',1,10) >= :date_from)
       AND (:date_to = '' OR substring(j.payload_json->>'accepted_at',1,10) <= :date_to)
@@ -684,11 +685,13 @@ def _history_params(
 
 def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
     """Validate persistence evidence for one row; never poison another receipt."""
-    reference = UUID(str(record["record_id"]))
+    try:
+        reference = UUID(str(record["request_id"]))
+    except ValueError:
+        reference = UUID(str(record["record_id"]))
     try:
         receipt = BulkHistoryReceiptEvidence.model_validate(record["receipt_evidence"])
-        reference = UUID(str(record["request_id"]))
-    except (ValidationError, ValueError):
+    except ValidationError:
         _LOGGER.warning(
             "bulk_history_incomplete_evidence",
             extra={"request_id": str(reference), "evidence_error": "invalid_receipt"},
@@ -710,12 +713,19 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
             evidence_error="invalid_receipt",
         )
     incomplete = int(cast(int, record["missing"])) > 0 or not record["basic_valid"]
+    evidence_error: Literal["missing_notifications", "invalid_receipt"] | None = (
+        "missing_notifications"
+        if int(cast(int, record["missing"])) > 0
+        else "invalid_receipt"
+        if incomplete
+        else None
+    )
     if incomplete:
         _LOGGER.warning(
             "bulk_history_incomplete_evidence",
             extra={
                 "request_id": str(reference),
-                "evidence_error": "missing_notifications",
+                "evidence_error": evidence_error,
             },
         )
     return BulkHistoryRow(
@@ -734,7 +744,7 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
         canceled=None if incomplete else int(cast(int, record["canceled"])),
         suppressed=receipt.suppressed_count,
         skipped=receipt.skipped_count,
-        evidence_error="missing_notifications" if incomplete else None,
+        evidence_error=evidence_error,
         first_sent_at=None
         if incomplete
         else cast(datetime | None, record["first_sent_at"]),

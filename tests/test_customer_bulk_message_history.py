@@ -1,7 +1,7 @@
 """Pure contract and rendering checks; database acceptance lives in integration."""
 
 from datetime import UTC, date, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from jinja2 import (
@@ -66,7 +66,7 @@ def test_invalid_receipt_is_an_explicit_row_not_an_exception() -> None:
     record["receipt_evidence"] = {"accepted_at": "invalid"}
     result = owner._history_summary(record)
     assert result.evidence_error == "invalid_receipt"
-    assert result.request_id == record["record_id"]
+    assert result.request_id == UUID(str(record["request_id"]))
     assert result.recipients is None
 
 

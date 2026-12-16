@@ -8602,7 +8602,7 @@
         "app/services/crm_reporting.py:940",
         "app/services/crm_reporting.py:958",
         "app/services/customer_bulk_message_contracts.py:10",
-        "app/services/customer_bulk_messages.py:551",
+        "app/services/customer_bulk_messages.py:552",
         "app/services/customer_canonical_profile_patch.py:25",
         "app/services/customer_experience_handoffs.py:207",
         "app/services/customer_identity_normalization.py:10",

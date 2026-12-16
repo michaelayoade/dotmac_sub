@@ -706,3 +706,26 @@ def test_upgrade_installs_previously_absent_ledger(
         assert connection.execute(
             "SELECT count(*) FROM pg_constraint WHERE conrelid='system_jobs'::regclass AND conname='uq_system_jobs_type_job_id'"
         ).fetchone() == (1,)
+
+
+def test_initiated_order_handles_zero_and_fractional_seconds(
+    db_session: Session,
+) -> None:
+    actor = uuid4()
+    older = seed(db_session, actor, (NotificationStatus.queued,))
+    newer = seed(db_session, actor, (NotificationStatus.queued,))
+    row = db_session.query(SystemJob).filter_by(job_id=str(newer.request_id)).one()
+    row.payload_json = newer.model_copy(
+        update={"accepted_at": NOW.replace(microsecond=100000)}
+    ).model_dump(mode="json")
+    db_session.flush()
+    page = owner.history(
+        db=db_session,
+        query=owner.BulkHistoryQuery(
+            actor_id=actor, list_query=owner.build_history_query()
+        ),
+    )
+    assert tuple(item.request_id for item in page.rows) == (
+        newer.request_id,
+        older.request_id,
+    )
