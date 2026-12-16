@@ -644,6 +644,14 @@ implementation.
 
 ## Ticket SLA Current Operations Page Contract
 
+The NCC report SLA editor appears under Settings Hub Operations and is linked
+from NCC filing mappings. It lists each category with its subcategories and
+their selected deadline source. Category choices are ticket due date or custom
+whole hours from ticket creation. Subcategory choices add inherit category.
+The screen explains that saved rules apply to newly generated NCC outputs and
+shows validation errors when a save fails. Filing mappings still decide which
+NCC code applies to each ticket.
+
 - Audience and task: support leaders identify the live not-closed workload and
   the tickets currently breaching SLA by status, service team, and region.
 - Authority: `ui.ticket_sla_report` owns the typed read projection;

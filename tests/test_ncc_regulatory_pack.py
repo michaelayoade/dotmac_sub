@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.services import ncc_regulatory_pack
 
@@ -170,8 +170,8 @@ def test_financials_section_degrades_when_erp_unreachable(db_session):
 def test_complaints_section_uses_the_native_report(db_session):
     report = {"total_complaints": 3, "by_category": {"Billing": 3}}
     with patch(
-        "app.services.ncc_complaints_report.build_report",
-        lambda db, *, start, end: report,
+        "app.services.ncc_filing.report_for_pack",
+        lambda db, *, start, end: Mock(as_legacy_dict=Mock(return_value=report)),
     ):
         section = ncc_regulatory_pack.complaints_section(db_session, _START, _END)
 
@@ -184,7 +184,7 @@ def test_complaints_section_degrades_when_the_report_raises(db_session):
     def _raise(db, *, start, end):
         raise RuntimeError("no tickets")
 
-    with patch("app.services.ncc_complaints_report.build_report", _raise):
+    with patch("app.services.ncc_filing.report_for_pack", _raise):
         section = ncc_regulatory_pack.complaints_section(db_session, _START, _END)
     assert section["available"] is False
     assert "no tickets" in section["error"]

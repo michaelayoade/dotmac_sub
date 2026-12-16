@@ -29,7 +29,7 @@ actually classified?" quality check is kept — but it now degrades instead of
 substituting.
 
 **① is owned here, not fetched.** CRM built ① from its own tickets. Sub builds
-it from native tickets via ``ncc_complaints_report``.
+it from native tickets through the filing owner's published mapping projection.
 
 External/optional sections degrade gracefully — an unavailable upstream carries
 ``{"available": False, "error": ...}`` rather than failing the whole pack, so
@@ -55,14 +55,13 @@ def complaints_section(
 ) -> dict[str, Any]:
     """Summarise the NCC quarterly complaints return (①) from sub's tickets.
 
-    Delegates to ``ncc_complaints_report.build_report``, which owns the record
-    building, NCC categorisation and SLA derivation, so the pack and the filed
-    workbook always agree. The report's own keys are merged flat into the
-    section (matching the pack's section contract).
+    Delegates to the filing owner, which resolves the published NCC issue for
+    each complaint week before choosing the SLA rule. The report's own keys
+    are merged flat into the section (matching the pack's section contract).
     """
     period = {"start": start_dt.isoformat(), "end": end_dt.isoformat()}
     try:
-        from app.services import ncc_complaints_report
+        from app.services import ncc_filing
     except ImportError as exc:  # pragma: no cover - transitional
         logger.warning("NCC pack: complaints section unavailable: %s", exc)
         return {
@@ -72,7 +71,9 @@ def complaints_section(
         }
 
     try:
-        report = ncc_complaints_report.build_report(db, start=start_dt, end=end_dt)
+        report = ncc_filing.report_for_pack(
+            db=db, start=start_dt, end=end_dt
+        ).as_legacy_dict()
     except Exception as exc:
         logger.warning("NCC pack: complaints section unavailable: %s", exc)
         return {"available": False, "error": str(exc), "period": period}

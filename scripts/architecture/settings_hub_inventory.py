@@ -67,6 +67,16 @@ def tree(path: Path) -> ast.Module:
 
 
 def expression(node: ast.AST) -> str:
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "SettingDomain"
+        and len(node.args) == 1
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+        and not node.keywords
+    ):
+        return node.args[0].value
     if isinstance(node, ast.Attribute):
         return node.attr
     if isinstance(node, ast.Constant):
@@ -521,7 +531,14 @@ def route_tab(path: str) -> str:
         return "integrations"
     if any(
         token in path
-        for token in ("/ticket-settings", "/service-teams", "/tools", "/imports")
+        for token in (
+            "/ticket-settings",
+            "/service-teams",
+            "/tools",
+            "/imports",
+            "/settings-hub/ncc-sla",
+            "/ncc-sla-settings",
+        )
     ):
         return "operations"
     if any(
