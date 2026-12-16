@@ -201,3 +201,58 @@ helpers remain private collaborators in the customer adapter module. The receipt
 owner calls this participant directly. Its module has one declared owner, and
 the permanent dispatcher and materializer both declare receipt-based reliability
 contracts in `app/services/task_reliability.py`.
+
+
+## Bulk message history projection
+
+The Notification Queue breadcrumb links to Templates; Notification History links
+back through Templates and Queue, and opens Bulk Messaging History. This history
+is a separate read-only screen at `/admin/notifications/bulk-message-history`.
+Both history routes require notification read and customer send permissions and
+use the authenticated principal ID. They never broaden actor-scoped receipt access.
+
+`communications.customer_bulk_messages` owns typed history queries, rows and
+recipient detail. Receipt identifiers bind sends to notifications; no template/time
+heuristic reconstructs historic sends. Notification state owns current outcomes;
+active confirmed delivery observations supply timestamps. Provider-submitted
+messages remain awaiting confirmation; retryable failures remain pending. Missing
+linked notification evidence fails closed rather than suggesting completion.
+
+Each send is one row. Intended recipients use receipt matched_count. Outcome
+counts deduplicate audience/subscriber identity (falling back to normalized address)
+and prioritize delivered, active work, submitted, failed, canceled. Suppressed and
+skipped counts remain separate receipt facts. Counts are recipients, never attempts.
+Template names are current labels; persisted template UUID and request UUID
+are stable provenance. Unavailable templates retain their identifiers.
+
+History filters by template/reference search, channel, derived status and inclusive
+UTC request-date range before pagination. Stable order is requested time then UUID.
+Receipt batches of 100 bound notification queries, avoiding per-send queries.
+Exact derived filtering scans the actor's receipt history; this avoids
+a second persisted counter authority. Large histories may require a subsequent
+SQL projection optimization. Detail currently renders all unique recipients.
+
+Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
+responses. Refresh deterministically rebuilds from receipts and delivery evidence;
+no projection writes or sends occur. Missing receipt links or count parity are drift
+signals. The bulk-message owner repairs receipt/materialization evidence through
+its existing drain; delivery repairs remain with the notification owner. Historic
+sends without receipts are unavailable and must never be resent to create history.
+
+
+### Local validation for bulk history (2026-12-16)
+
+Repository-wide Ruff lint and formatting, Bandit, targeted owner type checks,
+manifest generation/validation, nine isolated unit cases and twenty focused
+architecture guards passed. The isolated unit harness uses SQLite only as the
+non-authoritative fast lane. Synthetic template previews were checked at 1440px
+and 390px: the table scrolls horizontally on mobile without page overflow.
+
+Full unit/application and integration acceptance remain unverified locally:
+standard conftest cannot import the missing pinned private `dotmac-billing`
+package; installed Kernel is 0.1.0a27 rather than pinned 0.1.0a107. Poetry, make,
+and import-linter are absent, and no disposable TEST_DATABASE_URL is configured.
+A type check following the installed application's imports also reports existing
+TemplateResponse signature errors under its mismatched dependency environment.
+Run all prescribed CI checks in the pinned development environment before
+publication. No deployment or transport was exercised by these local checks.

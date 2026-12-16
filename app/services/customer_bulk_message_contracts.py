@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+BulkMessageChannel = Literal["email", "sms", "push", "whatsapp"]
+
 
 class CustomerMessageFilters(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -38,7 +40,7 @@ class TemplateVariableSource(BaseModel):
 
 class BulkMessageSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    channel: Literal["email", "sms", "push", "whatsapp"]
+    channel: BulkMessageChannel
     template_id: UUID
     selection: CustomerMessageSelection | None = None
     customer_ids: tuple[UUID, ...] = ()
@@ -122,3 +124,58 @@ class BulkSendStatus(BaseModel):
     canceled_count: int = 0
     error: str | None = None
     status_url: str
+
+
+class BulkHistoryState(StrEnum):
+    preparing = "preparing"
+    queued = "queued"
+    sending = "sending"
+    awaiting_confirmation = "awaiting_confirmation"
+    completed = "completed"
+    completed_with_failures = "completed_with_failures"
+    failed = "failed"
+    no_deliveries = "no_deliveries"
+
+
+class BulkRecipientOutcome(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    notification_id: UUID
+    recipient: str
+    status: Literal[
+        "queued",
+        "sending",
+        "awaiting_confirmation",
+        "delivered",
+        "retrying",
+        "failed",
+        "canceled",
+    ]
+    delivered_at: datetime | None = None
+    sent_at: datetime | None = None
+    failure_reason: str | None = None
+
+
+class BulkHistoryRow(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    request_id: UUID
+    template_id: UUID
+    template_name: str
+    channel: BulkMessageChannel
+    requested_at: datetime
+    status: BulkHistoryState
+    recipients: int
+    delivered: int
+    failed: int
+    pending: int
+    suppressed: int
+    skipped: int
+    canceled: int
+    first_sent_at: datetime | None = None
+    last_delivered_at: datetime | None = None
+
+
+class BulkHistoryDetail(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    summary: BulkHistoryRow
+    recipients: tuple[BulkRecipientOutcome, ...]
+    preparation_error: str | None = None

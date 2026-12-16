@@ -1,0 +1,18 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Bulk Send Details - Admin{% endblock %}
+{% block content %}
+<div class="space-y-6">
+    {% with breadcrumb_page='bulk_detail', breadcrumb_title='Bulk Send Details' %}{% include 'admin/notifications/_breadcrumbs.html' %}{% endwith %}
+    <h1 class="text-2xl font-bold">{{ detail.summary.template_name }}</h1>
+    <p class="font-mono text-sm">{{ detail.summary.request_id }}</p>
+    <p>Status: {{ detail.summary.status.value | replace('_',' ') | title }} &middot; Recipients: {{ detail.summary.recipients }} &middot; Delivered: {{ detail.summary.delivered }} &middot; Failed: {{ detail.summary.failed }} &middot; Pending: {{ detail.summary.pending }}</p>
+    <p>Suppressed: {{ detail.summary.suppressed }} &middot; Skipped: {{ detail.summary.skipped }} &middot; Canceled: {{ detail.summary.canceled }}</p>
+    <p class="text-sm">Requested: {{ detail.summary.requested_at | app_datetime('%b %d, %Y %H:%M') }} &middot; First sent: {{ detail.summary.first_sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</p>
+    {% if detail.preparation_error %}<p role="alert" class="text-rose-700 dark:text-rose-300">Preparation failed: {{ detail.preparation_error }}</p>{% endif %}
+    <p class="text-sm text-slate-600 dark:text-slate-300">One row per recipient. Suppressed and skipped totals come from the preparation receipt; no delivery was attempted for them.</p>
+    <div class="overflow-x-auto rounded-lg border border-slate-300 dark:border-slate-600"><table class="min-w-full divide-y divide-slate-300 text-sm dark:divide-slate-600">
+        <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Recipient','Status','Sent at','Delivered at','Failure reason'] %}<th scope="col" class="px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for row in detail.recipients %}<tr><td class="px-4 py-3">{{ row.recipient }}</td><td class="px-4 py-3">{{ row.status | replace('_',' ') | title }}</td><td class="px-4 py-3">{{ row.sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</td><td class="px-4 py-3">{{ row.delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</td><td class="px-4 py-3">{{ row.failure_reason or 'None' }}</td></tr>{% else %}<tr><td colspan="5" class="px-4 py-8 text-center">No recipient deliveries have been materialized.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+{% endblock %}
