@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.models.notification import (
@@ -683,6 +684,11 @@ def _history_params(
     }
 
 
+def _history_record(record: RowMapping) -> dict[str, object]:
+    """Normalize DB result keys at the persistence boundary before validation."""
+    return {str(key): value for key, value in record.items()}
+
+
 def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
     """Validate persistence evidence for one row; never poison another receipt."""
     try:
@@ -800,7 +806,7 @@ def history(db: Session, *, query: BulkHistoryQuery) -> BulkHistoryPage:
         )
     records = db.execute(text(sql), params).mappings().all()
     return BulkHistoryPage(
-        rows=tuple(_history_summary(record) for record in records),
+        rows=tuple(_history_summary(_history_record(record)) for record in records),
         list_query=normalized,
         page_meta=meta,
         refreshed_at=datetime.now(UTC),
@@ -842,7 +848,7 @@ def history_detail(
     record = db.execute(text(summary_sql), params).mappings().one_or_none()
     if record is None:
         raise _error("not_found", "Bulk send request not found.")
-    summary = _history_summary(record)
+    summary = _history_summary(_history_record(record))
     meta = PageMeta.from_query(list_query, int(record["filtered_total"]))
     normalized = list_query.with_page(meta.page)
     params.update({"offset": normalized.offset, "limit": normalized.per_page})
