@@ -30,15 +30,15 @@ def test_ipam_ledger_data_default_facet_is_pools(db_session):
 def test_ipam_ledger_blocks_search_and_page_without_500_row_cutoff(db_session):
     marker = uuid4().hex[:8]
     pool = IpPool(
-        name=f"Page pool {marker}", ip_version=IPVersion.ipv4, cidr="198.51.100.0/24"
+        name=f"Page pool {marker}", ip_version=IPVersion.ipv4, cidr="192.0.2.0/24"
     )
     db_session.add(pool)
     db_session.flush()
     db_session.add_all(
-        IpBlock(pool_id=pool.id, cidr=f"198.51.{index + 100}.0/24")
+        IpBlock(pool_id=pool.id, cidr=f"192.0.2.{index + 100}/32")
         for index in range(27)
     )
-    db_session.add(IpBlock(pool_id=pool.id, cidr="198.51.200.0/24", is_active=False))
+    db_session.add(IpBlock(pool_id=pool.id, cidr="192.0.2.200/32", is_active=False))
     db_session.commit()
 
     query = ipam_ledger.IPAM_LEDGER_LIST.build_query(
@@ -52,6 +52,6 @@ def test_ipam_ledger_blocks_search_and_page_without_500_row_cutoff(db_session):
     assert data["row_count"] == 27
     assert data["page_meta"].page == 2
     assert [row["cidr"] for row in data["rows"]] == [
-        "198.51.125.0/24",
-        "198.51.126.0/24",
+        "192.0.2.125/32",
+        "192.0.2.126/32",
     ]

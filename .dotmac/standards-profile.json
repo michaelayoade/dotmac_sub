@@ -134,7 +134,7 @@
         "path": "tests/test_genieacs_services.py",
         "symbol": "<module>",
         "category": "outbound_transport",
-        "fingerprint": "cfc1341f06e824ad2bfc34a59d5adece457c40bea620b65d7badd43779956d99"
+        "fingerprint": "dca9111674449650e18c22334eb3c70c7e778b40894d79d9fb7d7be8c47bec6a"
       },
       {
         "path": "tests/test_integration_meta_social.py",
