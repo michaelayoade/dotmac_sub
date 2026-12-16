@@ -11,9 +11,9 @@
     {
       "id": "dependency-manifest",
       "source_path": "pyproject.toml",
-      "source_blob_sha256": "d68bbee817208406a599cb551c937a1a77def93708b737b4fe94472a8fe3ef85",
+      "source_blob_sha256": "d628444749f15d2c7b679c58fc1f3bde3d457445cb2e19a76166896708dc53a6",
       "selector": "whole-file.v1",
-      "extract_sha256": "d68bbee817208406a599cb551c937a1a77def93708b737b4fe94472a8fe3ef85"
+      "extract_sha256": "d628444749f15d2c7b679c58fc1f3bde3d457445cb2e19a76166896708dc53a6"
     },
     {
       "id": "dependency-lock",
