@@ -10,8 +10,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.audit import AuditEvent
 from app.models.comms_campaign import (
     CampaignRecipient,
     CampaignRecipientStatus,
@@ -1116,6 +1118,28 @@ def test_staff_send_replays_the_original_result(db_session: Session) -> None:
     assert send(1) == original
     with pytest.raises(DomainError, match="different campaign inputs"):
         send(2)
+    db_session.rollback()
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(CampaignRecipient)
+            .join(Notification, CampaignRecipient.notification_id == Notification.id)
+            .where(CampaignRecipient.campaign_id == campaign.id)
+        )
+        == 1
+    )
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.entity_type == "campaign",
+                AuditEvent.entity_id == str(campaign.id),
+                AuditEvent.action == "queue",
+            )
+        )
+        == 1
+    )
 
 
 def test_staff_schedule_replays_the_original_result(db_session: Session) -> None:
@@ -1151,3 +1175,17 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
                 update={"scheduled_at": scheduled_at + timedelta(hours=1)}
             )
         )
+    db_session.rollback()
+    assert _at(campaign.scheduled_at) == scheduled_at
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.entity_type == "campaign",
+                AuditEvent.entity_id == str(campaign.id),
+                AuditEvent.action == "scheduled",
+            )
+        )
+        == 1
+    )
