@@ -164,7 +164,7 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
         db: Session,
         campaign_id: UUID,
         batch_size: int,
-        confirmation_token: str,
+        confirmation_token: str | None,
         require_review: bool,
         audit_actor: AuditActor,
     ) -> comms_campaigns.CampaignSendResult:
@@ -179,7 +179,8 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
 
     monkeypatch.setattr(comms_campaigns, "send_campaign_batch_committed", send)
     missing = await campaign_ui.post(f"{path}/send", data={"batch_size": "1"})
-    assert missing.status_code == 422 and not writes
+    assert missing.status_code == 409 and not writes
+    assert "Review again" in missing.text
     stale = await campaign_ui.post(
         f"{path}/send",
         data={"batch_size": "1", "confirmation_token": "b" * 64},

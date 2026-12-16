@@ -616,12 +616,12 @@ def detail(
 
 class _BatchSend(BaseModel):
     batch_size: int = Field(100, ge=1, le=1000)
-    confirmation_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class _Schedule(BaseModel):
     scheduled_at: AwareDatetime
-    confirmation_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class _Audience(BaseModel):
