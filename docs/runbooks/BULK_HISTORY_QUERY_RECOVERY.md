@@ -20,6 +20,9 @@ Template escaping, breadcrumbs and pagination controls are exercised separately
 in `tests/test_customer_bulk_message_history.py`, keeping rendering outside the
 PostgreSQL lane. Load-fixture JSON values use explicit text/integer casts so
 PostgreSQL can resolve every polymorphic `json_build_object` parameter.
+The actor bind is explicitly cast to text in both the ledger column and JSON
+payload: reusing an uncast column bind with a text-cast JSON bind makes Psycopg's
+server-side parameter inference conflict between varchar and text.
 Migration-head evidence in the deployment descriptor, schema contract, reply-window
 rehearsal and disposable Kernel-entry fixture must identify revision 715.
 JUnit properties record first-page latency, detail latency and the JSON EXPLAIN ANALYZE/BUFFERS plan. Assert the

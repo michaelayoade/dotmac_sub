@@ -398,7 +398,7 @@ def _seed_load(db: Session, spec: _LoadSpec) -> None:
         text("""
         INSERT INTO system_jobs (id,job_type,job_id,status,owner_actor_id,payload_json,created_at,updated_at)
         SELECT CAST(md5(:prefix || ':j:' || j) AS uuid),'customer_bulk_message',
-               CAST(CAST(md5(:prefix || ':j:' || j) AS uuid) AS text),'queued',:actor,
+               CAST(CAST(md5(:prefix || ':j:' || j) AS uuid) AS text),'queued',CAST(:actor AS text),
                json_build_object('request_id',CAST(CAST(md5(:prefix || ':j:' || j) AS uuid) AS text),
                   'actor_id',CAST(:actor AS text),'fingerprint','load','state','queued',
                   'accepted_at',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
