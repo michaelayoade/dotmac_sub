@@ -39,6 +39,18 @@ jobs:
           set +x
           test -n "$POETRY_HTTP_BASIC_FORGEJO_PASSWORD"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python - <<'PY'
+          import base64
+          import os
+          import re
+          from urllib.request import Request, urlopen
+
+          credential = (os.environ["POETRY_HTTP_BASIC_FORGEJO_USERNAME"] + ":" + os.environ["POETRY_HTTP_BASIC_FORGEJO_PASSWORD"]).encode()
+          request = Request("https://registry.dotmac.io/api/packages/dotmac/pypi/simple/dotmac-ui/", headers={"Authorization": "Basic " + base64.b64encode(credential).decode()})
+          with urlopen(request, timeout=30) as response:
+              index = response.read().decode()
+          print("Published UI artifacts:", sorted(set(re.findall(r"dotmac_ui-[^<>\s\"/]+(?:whl|tar.gz)", index))))
+          PY
           cp poetry.lock "$RUNNER_TEMP/original.lock"
           poetry lock --no-interaction
           poetry check --lock
