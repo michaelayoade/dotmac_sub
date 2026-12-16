@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db import finish_read_transaction
 from app.models.audit import AuditEvent
 from app.models.catalog import BillingMode
 from app.models.comms_campaign import (
@@ -1089,14 +1090,15 @@ def test_staff_send_replays_the_original_result(db_session: Session) -> None:
     _subscriber(db_session, email="replay@example.com")
     campaign = _campaign(db_session)
     comms_campaigns.build_recipient_list(db_session, campaign_id=campaign.id)
+    campaign_id = campaign.id
+    db_session.commit()
     preview = comms_campaigns.preview_campaign_send(
-        db_session, campaign_id=campaign.id, batch_size=1
+        db_session, campaign_id=campaign_id, batch_size=1
     )
     assert preview.confirmation_token
     actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
 
-    campaign_id = campaign.id
-    db_session.commit()
+    finish_read_transaction(db_session)
 
     def send(size: int) -> comms_campaigns.CampaignSendResult:
         return comms_campaigns.send_campaign_batch_committed(
@@ -1144,8 +1146,10 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
     _enable_periodic_campaign_admission(db_session)
     campaign = _campaign(db_session)
     scheduled_at = datetime.now(UTC) + timedelta(days=1)
+    campaign_id = campaign.id
+    db_session.commit()
     preview = comms_campaigns.preview_campaign_schedule(
-        db_session, campaign_id=campaign.id, scheduled_at=scheduled_at
+        db_session, campaign_id=campaign_id, scheduled_at=scheduled_at
     )
     assert preview.confirmation_token
     actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
@@ -1153,8 +1157,7 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
         status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
     )
 
-    campaign_id = campaign.id
-    db_session.commit()
+    finish_read_transaction(db_session)
 
     def schedule(values: CampaignUpdate):
         return comms_campaigns.schedule_campaign_committed(
