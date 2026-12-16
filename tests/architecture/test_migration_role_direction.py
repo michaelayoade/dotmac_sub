@@ -99,7 +99,7 @@ def test_production_roles_job_is_part_of_the_required_tests_context() -> None:
     run = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert "scripts.ci.migrations_production_roles" in run
     image = job["services"]["postgres"]["image"]
-    assert image.startswith("postgis/postgis:16")
+    assert image == "mirror.gcr.io/postgis/postgis:16-3.4"
 
 
 def test_production_roles_lane_audits_and_proves_its_own_sensitivity() -> None:
