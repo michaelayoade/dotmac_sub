@@ -79,3 +79,14 @@ creation. Schedule and send confirmation use a fresh owner-issued preview.
 Changing the segment blocks confirmation until an audience rebuild removes
 excluded pending recipients that have never been attempted. The campaign
 continues to show historical delivery evidence.
+
+Campaigns owns the staff send receipt. The authenticated staff identity and
+request key identify the receipt. A fingerprint binds the campaign, batch size,
+and confirmation token. The owner records the result with the queue mutation
+and audit event in one transaction. The workspace uses the preview token as
+its request key. API clients can supply an Idempotency-Key header.
+
+Schedule and marketing suppression mutations also use durable staff request
+receipts. Campaigns owns schedule decisions and Eligibility owns suppression
+decisions. Exact retries return the original outcome and conflicting inputs
+return 409. The workspace generates a separate key for each suppression form.

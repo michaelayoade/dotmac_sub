@@ -259,16 +259,33 @@ def test_campaign_suppression_commands_audit_the_canonical_actor(
         address="audited@example.com",
         reason=SuppressionReason.manual,
         audit_actor=actor,
+        idempotency_key="suppress-retry",
     )
     assert suppressed.created_by == actor.actor_id
+    assert eligibility.suppress_committed(
+        db=db_session,
+        channel=EMAIL,
+        address="AUDITED@example.com",
+        reason=SuppressionReason.manual,
+        audit_actor=actor,
+        idempotency_key="suppress-retry",
+    ) == suppressed
     outcome = eligibility.remove_marketing_suppression_committed(
-        db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
+        db=db_session,
+        channel=EMAIL,
+        address=suppressed.address,
+        audit_actor=actor,
+        idempotency_key="remove-retry",
     )
     assert outcome is eligibility.MarketingSuppressionRemoval.REMOVED
     outcome = eligibility.remove_marketing_suppression_committed(
-        db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
+        db=db_session,
+        channel=EMAIL,
+        address=suppressed.address,
+        audit_actor=actor,
+        idempotency_key="remove-retry",
     )
-    assert outcome is eligibility.MarketingSuppressionRemoval.ABSENT
+    assert outcome is eligibility.MarketingSuppressionRemoval.REMOVED
     audit = db_session.scalars(
         select(AuditEvent).where(
             AuditEvent.entity_type == "communication_suppression",

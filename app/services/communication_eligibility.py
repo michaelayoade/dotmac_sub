@@ -44,6 +44,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -55,6 +56,7 @@ from app.models.notification import (
 )
 from app.schemas.notification import CommunicationSuppressionRead
 from app.services.audit_adapter import AuditActor, AuditRecord, audit_adapter
+from app.services.campaign_command_receipts import find_campaign_command
 from app.services.domain_errors import DomainError
 from app.services.owner_commands import (
     CommandContext,
@@ -253,6 +255,10 @@ class MarketingSuppressionRemoval(StrEnum):
     PROTECTED = "protected"
 
 
+class _RemovalReceipt(BaseModel):
+    outcome: MarketingSuppressionRemoval
+
+
 def _lock_suppression_address(
     db: Session, *, channel: NotificationChannel, address: str
 ) -> None:
@@ -264,7 +270,7 @@ def _lock_suppression_address(
         db.execute(select(func.pg_advisory_xact_lock(lock_key)))
 
 
-def suppress(
+def _apply_suppression(
     db: Session,
     *,
     channel: NotificationChannel | str,
@@ -274,7 +280,7 @@ def suppress(
     subscriber_id: UUID | str | None = None,
     note: str | None = None,
     created_by: str | None = None,
-) -> CommunicationSuppression:
+) -> tuple[CommunicationSuppression, bool]:
     """Record a suppression. Idempotent on (channel, address).
 
     Re-suppressing an address *escalates* scope (marketing -> all) but never
@@ -309,7 +315,8 @@ def suppress(
             # stays `marketing`, and we resume sending invoices to an address
             # that hard-bounced.
             db.flush()
-        return existing
+            return existing, True
+        return existing, False
 
     row = CommunicationSuppression(
         channel=resolved,
@@ -323,6 +330,30 @@ def suppress(
     )
     db.add(row)
     db.flush()
+    return row, True
+
+
+def suppress(
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    scope: SuppressionScope = SuppressionScope.marketing,
+    reason: SuppressionReason = SuppressionReason.unsubscribe,
+    subscriber_id: UUID | str | None = None,
+    note: str | None = None,
+    created_by: str | None = None,
+) -> CommunicationSuppression:
+    row, _ = _apply_suppression(
+        db,
+        channel=channel,
+        address=address,
+        scope=scope,
+        reason=reason,
+        subscriber_id=subscriber_id,
+        note=note,
+        created_by=created_by,
+    )
     return row
 
 
@@ -336,9 +367,25 @@ def suppress_committed(
     subscriber_id: UUID | str | None = None,
     note: str | None = None,
     audit_actor: AuditActor | None = None,
+    idempotency_key: str | None = None,
 ) -> CommunicationSuppressionRead:
     def operation() -> CommunicationSuppressionRead:
-        row = suppress(
+        resolved = _coerce_channel(channel)
+        normalized = normalize_address(resolved, address)
+        if not normalized:
+            raise InvalidSuppressionAddress
+        replay = find_campaign_command(
+            db,
+            actor_id=audit_actor.actor_id if audit_actor else None,
+            request_key=idempotency_key,
+            inputs=(
+                "suppress", resolved.value, normalized, scope.value, reason.value,
+                str(subscriber_id) if subscriber_id else None, note,
+            ),
+        )
+        if replay is not None and replay.original is not None:
+            return CommunicationSuppressionRead.model_validate(replay.original)
+        row, changed = _apply_suppression(
             db=db,
             channel=channel,
             address=address,
@@ -348,11 +395,14 @@ def suppress_committed(
             note=note,
             created_by=audit_actor.actor_id if audit_actor else None,
         )
-        if audit_actor is not None:
+        if audit_actor is not None and changed:
             _stage_suppression_audit(
                 db, actor=audit_actor, action="suppress", suppression_id=row.id
             )
-        return CommunicationSuppressionRead.model_validate(row)
+        result = CommunicationSuppressionRead.model_validate(row)
+        if replay is not None:
+            replay.record(db, result=result)
+        return result
 
     return execute_owner_command(
         db,
@@ -441,7 +491,26 @@ def remove_marketing_suppression_committed(
     channel: NotificationChannel | str,
     address: str,
     audit_actor: AuditActor | None = None,
+    idempotency_key: str | None = None,
 ) -> MarketingSuppressionRemoval:
+    def operation() -> MarketingSuppressionRemoval:
+        resolved = _coerce_channel(channel)
+        normalized = normalize_address(resolved, address)
+        replay = find_campaign_command(
+            db,
+            actor_id=audit_actor.actor_id if audit_actor else None,
+            request_key=idempotency_key,
+            inputs=("unsuppress", resolved.value, normalized),
+        )
+        if replay is not None and replay.original is not None:
+            return _RemovalReceipt.model_validate(replay.original).outcome
+        outcome = _remove_marketing_suppression(
+            db, channel=resolved, address=normalized, audit_actor=audit_actor
+        )
+        if replay is not None:
+            replay.record(db, result=_RemovalReceipt(outcome=outcome))
+        return outcome
+
     return execute_owner_command(
         db,
         definition=OwnerCommandDefinition(
@@ -450,9 +519,7 @@ def remove_marketing_suppression_committed(
             name="unsuppress_marketing",
         ),
         context=_suppression_context(audit_actor, "remove marketing suppression"),
-        operation=lambda: _remove_marketing_suppression(
-            db, channel=channel, address=address, audit_actor=audit_actor
-        ),
+        operation=operation,
     )
 
 

@@ -35,6 +35,7 @@ from app.schemas.campaigns import (
 )
 from app.services import comms_campaigns
 from app.services import communication_eligibility as eligibility
+from app.services.audit_adapter import AuditActor
 from app.services.domain_errors import DomainError
 from app.services.domain_settings import comms_settings
 from app.tasks import notifications as notification_tasks
@@ -1087,3 +1088,64 @@ def test_a_failed_send_records_the_reason_and_the_attempt(db_session, monkeypatc
     assert recipient.attempt_count == 1
     assert _at(recipient.last_attempt_at) == now
     assert campaign.failed_count == 1
+
+
+def test_staff_send_replays_the_original_result(db_session: Session) -> None:
+    _subscriber(db_session, email="replay@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign_id=campaign.id)
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=1
+    )
+    assert preview.confirmation_token
+    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
+
+    def send(size: int) -> comms_campaigns.CampaignSendResult:
+        return comms_campaigns.send_campaign_batch_committed(
+            db=db_session,
+            campaign_id=campaign.id,
+            batch_size=size,
+            confirmation_token=preview.confirmation_token,
+            require_review=True,
+            audit_actor=actor,
+            idempotency_key="retry-staff-send",
+        )
+
+    original = send(1)
+    assert original.queued == 1
+    assert send(1) == original
+    with pytest.raises(DomainError, match="different campaign inputs"):
+        send(2)
+
+
+def test_staff_schedule_replays_the_original_result(db_session: Session) -> None:
+    _subscriber(db_session, email="schedule-replay@example.com")
+    _enable_periodic_campaign_admission(db_session)
+    campaign = _campaign(db_session)
+    scheduled_at = datetime.now(UTC) + timedelta(days=1)
+    preview = comms_campaigns.preview_campaign_schedule(
+        db_session, campaign_id=campaign.id, scheduled_at=scheduled_at
+    )
+    assert preview.confirmation_token
+    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
+    payload = CampaignUpdate(
+        status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
+    )
+
+    def schedule(values: CampaignUpdate):
+        return comms_campaigns.schedule_campaign_committed(
+            db=db_session,
+            campaign_id=campaign.id,
+            payload=values,
+            confirmation_token=preview.confirmation_token,
+            audit_actor=actor,
+            idempotency_key="retry-staff-schedule",
+        )
+
+    original = schedule(payload)
+    assert original.status == CampaignStatus.scheduled.value
+    assert schedule(payload) == original
+    with pytest.raises(DomainError, match="different campaign inputs"):
+        schedule(
+            payload.model_copy(update={"scheduled_at": scheduled_at + timedelta(hours=1)})
+        )

@@ -1927,6 +1927,9 @@ transaction. Backfill, shadow parity, reader cutover, and compatibility-path
 retirement remain separate approvals. The complete boundary and cutover gates
 are `docs/PARTY_CONTACT_INBOX_PROJECTION.md`.
 
+Staff campaign send receipts belong to `communications.campaigns` and commit
+with the send result and its staff audit evidence.
+
 Migration 355 establishes the additive customer-lifecycle boundary. A Lead can
 identify a reviewed Party before any Subscriber account exists, and
 `sales.lead_lifecycle` owns its immutable structured origin and later reviewed

@@ -39,8 +39,10 @@ from app.models.team_inbox import (
 from app.schemas.campaigns import (
     CampaignCreate,
     CampaignDetailRead,
+    CampaignRead,
     CampaignSenderCreate,
     CampaignSenderUpdate,
+    CampaignSendRead,
     CampaignStepCreate,
     CampaignStepUpdate,
     CampaignUpdate,
@@ -60,6 +62,7 @@ from app.services.action_readiness import (
 )
 from app.services.audit_adapter import AuditActor, AuditRecord, audit_adapter
 from app.services.bulk_actions import membership_scope_token
+from app.services.campaign_command_receipts import find_campaign_command
 from app.services.common import coerce_uuid
 from app.services.communication_intents import (
     CommunicationClass,
@@ -2054,6 +2057,74 @@ def update_campaign_committed(
     return campaign
 
 
+def campaign_read(campaign: Campaign) -> CampaignRead:
+    return CampaignRead(
+        id=campaign.id,
+        crm_campaign_id=campaign.crm_campaign_id,
+        name=campaign.name,
+        campaign_type=campaign.campaign_type,
+        channel=campaign.channel,
+        status=campaign.status,
+        subject=campaign.subject,
+        scheduled_at=campaign.scheduled_at,
+        send_window_start_hour=campaign.send_window_start_hour,
+        send_window_end_hour=campaign.send_window_end_hour,
+        send_window_timezone=campaign.send_window_timezone,
+        sending_started_at=campaign.sending_started_at,
+        completed_at=campaign.completed_at,
+        total_recipients=campaign.total_recipients,
+        sent_count=campaign.sent_count,
+        delivered_count=campaign.delivered_count,
+        failed_count=campaign.failed_count,
+        opened_count=campaign.opened_count,
+        clicked_count=campaign.clicked_count,
+        campaign_sender_id=campaign.campaign_sender_id,
+        service_team_id=campaign.service_team_id,
+        metadata=campaign.metadata_,
+        created_at=campaign.created_at,
+        updated_at=campaign.updated_at,
+    )
+
+
+def schedule_campaign_committed(
+    db: Session,
+    *,
+    campaign_id: UUID,
+    payload: CampaignUpdate,
+    confirmation_token: str | None,
+    audit_actor: AuditActor,
+    idempotency_key: str | None = None,
+) -> CampaignRead:
+    replay = find_campaign_command(
+        db,
+        actor_id=audit_actor.actor_id,
+        request_key=idempotency_key,
+        inputs=(
+            "schedule",
+            str(campaign_id),
+            payload.model_dump(mode="json", exclude_unset=True),
+            confirmation_token,
+        ),
+    )
+    if replay is not None and replay.original is not None:
+        return CampaignRead.model_validate(replay.original)
+    campaign = update_campaign(
+        db,
+        campaign_id,
+        payload,
+        confirmation_token=confirmation_token,
+        require_review=True,
+    )
+    _stage_campaign_audit(
+        db, actor=audit_actor, action="scheduled", entity="campaign", entity_id=campaign.id
+    )
+    result = campaign_read(campaign)
+    if replay is not None:
+        replay.record(db, result=result)
+    db.commit()
+    return result
+
+
 def build_recipient_list_committed(
     db: Session,
     campaign_id: str | UUID,
@@ -2085,7 +2156,17 @@ def send_campaign_batch_committed(
     confirmation_token: str | None = None,
     require_review: bool = False,
     audit_actor: AuditActor | None = None,
+    idempotency_key: str | None = None,
 ) -> CampaignSendResult:
+    replay = find_campaign_command(
+        db,
+        actor_id=audit_actor.actor_id if audit_actor else None,
+        request_key=idempotency_key,
+        inputs=("send", str(campaign_id), batch_size, confirmation_token),
+    )
+    if replay is not None and replay.original is not None:
+        original = CampaignSendRead.model_validate(replay.original)
+        return CampaignSendResult(**original.model_dump())
     result = send_campaign_batch(
         db,
         campaign_id,
@@ -2097,6 +2178,8 @@ def send_campaign_batch_committed(
     _stage_campaign_audit(
         db, actor=audit_actor, action="queue", entity="campaign", entity_id=campaign_id
     )
+    if replay is not None:
+        replay.record(db, result=CampaignSendRead.model_validate(result, from_attributes=True))
     db.commit()
     return result
 

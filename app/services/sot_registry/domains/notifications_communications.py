@@ -2584,6 +2584,7 @@ DOMAIN = DomainSOT(
                 "periodic campaign admission decision",
                 "campaign sender and sequence lifecycle",
                 "campaign audience and recipient delivery state",
+                "committed staff campaign send receipts",
             ),
             depends_on=(
                 "communications.eligibility",

@@ -184,12 +184,14 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
         confirmation_token: str | None,
         require_review: bool,
         audit_actor: AuditActor,
+        idempotency_key: str | None,
     ) -> comms_campaigns.CampaignSendResult:
         if confirmation_token != token:
             raise comms_campaigns.DomainError(
                 code="campaign_preview_changed", message="Review a fresh preview."
             )
         assert require_review and batch_size == 1
+        assert idempotency_key == token
         assert audit_actor.label == "Campaign operator"
         writes.append(campaign_id)
         return comms_campaigns.CampaignSendResult(campaign_id, 1, 0, 0, 0, False)

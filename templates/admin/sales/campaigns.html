@@ -113,6 +113,7 @@
                                 {% include "components/forms/csrf_input.html" %}
                                 <input type="hidden" name="channel" value="{{ row.channel.value }}">
                                 <input type="hidden" name="address" value="{{ row.address }}">
+                                <input type="hidden" name="idempotency_key" value="{{ removal_keys[row.id] }}">
                                 <p>Marketing messages may reach this address again.</p>
                                 <button type="submit" class="{{ control }}">Confirm removal</button>
                             </form>

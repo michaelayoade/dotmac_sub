@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -448,6 +448,7 @@ def suppressions(
             _field("subscriber_id", "Subscriber ID"),
             _field("note", "Reason or source", kind=ActionFieldKind.textarea),
         ),
+        hidden=(ActionHiddenValue("idempotency_key", str(uuid4())),),
         confirmation="Confirm this marketing suppression for the specified address and channel.",
     )
     return _render(
@@ -455,6 +456,7 @@ def suppressions(
         db,
         view="suppressions",
         rows=rows[:PAGE_SIZE],
+        removal_keys={row.id: str(uuid4()) for row in rows[:PAGE_SIZE]},
         editor=editor,
         selected_channel=channel,
         pager=_pager(
@@ -770,6 +772,9 @@ def save_suppression(
     form: Annotated[FormData, Depends(_submitted)],
     actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
 ) -> Response:
+    request_key = form.get("idempotency_key")
+    idempotency_key = request_key if isinstance(request_key, str) else None
+
     def save(db: Session) -> tuple[str, str]:
         if request.url.path.endswith("/remove"):
             key = _payload(_SuppressionKey, form)
@@ -778,6 +783,7 @@ def save_suppression(
                 channel=key.channel,
                 address=key.address,
                 audit_actor=actor,
+                idempotency_key=idempotency_key,
             )
             removal = communication_eligibility.MarketingSuppressionRemoval
             messages = {
@@ -798,6 +804,7 @@ def save_suppression(
             subscriber_id=payload.subscriber_id,
             note=payload.note,
             audit_actor=actor,
+            idempotency_key=idempotency_key,
         )
         return f"{BASE}/suppressions", "Marketing suppression recorded."
 
@@ -880,6 +887,7 @@ def campaign_action(
                 confirmation_token=send.confirmation_token,
                 require_review=True,
                 audit_actor=actor,
+                idempotency_key=send.confirmation_token,
             )
             return target, f"{send_result.queued} messages queued."
         if action == "schedule":
@@ -887,20 +895,25 @@ def campaign_action(
             payload = CampaignUpdate(
                 status="scheduled", scheduled_at=schedule.scheduled_at
             )
-            token = schedule.confirmation_token
+            campaigns.schedule_campaign_committed(
+                db=db,
+                campaign_id=campaign_id,
+                payload=payload,
+                confirmation_token=schedule.confirmation_token,
+                audit_actor=actor,
+                idempotency_key=schedule.confirmation_token,
+            )
+            return target, "Campaign scheduled."
+        if action == "edit":
+            payload = _settings_payload(CampaignUpdate, form)
         else:
-            token = None
-            if action == "edit":
-                payload = _settings_payload(CampaignUpdate, form)
-            else:
-                payload = CampaignUpdate(
-                    status="paused" if action == "pause" else "canceled"
-                )
+            payload = CampaignUpdate(
+                status="paused" if action == "pause" else "canceled"
+            )
         campaigns.update_campaign_committed(
             db=db,
             campaign_id=campaign_id,
             payload=payload,
-            confirmation_token=token,
             require_review=True,
             audit_actor=actor,
         )
