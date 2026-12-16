@@ -14,8 +14,8 @@ caller-owned transaction; the participant never completes it.
 
 ## Bound source and artifact
 
-The disposable entry fixture requires Sub head `714_ncc_filing_profiles`.
-That revision adds tenant-scoped NCC filing profiles and mapping audit records
+The disposable entry fixture requires Sub head `715_campaign_command_receipts`.
+That revision adds campaign command receipts
 without changing the Kernel table collision set. The original source and
 artifact measurements below describe the lineage proof at its initial checkpoint.
 
