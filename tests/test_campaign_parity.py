@@ -40,6 +40,7 @@ from app.services import communication_eligibility as eligibility
 from app.services.audit_adapter import AuditActor
 from app.services.domain_errors import DomainError
 from app.services.domain_settings import comms_settings
+from app.services.subscriber import _default_reseller_id
 from app.tasks import notifications as notification_tasks
 
 
@@ -52,7 +53,9 @@ def _allow_immediate_notification_delivery(monkeypatch):
     )
 
 
-def _subscriber(db_session, *, email: str, first_name: str = "Ada") -> Subscriber:
+def _subscriber(
+    db_session: Session, *, email: str, first_name: str = "Ada"
+) -> Subscriber:
     subscriber = Subscriber(
         first_name=first_name,
         last_name="Nwosu",
@@ -61,6 +64,7 @@ def _subscriber(db_session, *, email: str, first_name: str = "Ada") -> Subscribe
         status=SubscriberStatus.active,
         is_active=True,
         marketing_opt_in=True,
+        reseller_id=_default_reseller_id(db_session),
     )
     db_session.add(subscriber)
     db_session.flush()
