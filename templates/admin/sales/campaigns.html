@@ -44,7 +44,11 @@
 
     {% if view == "error" %}
         <p role="alert" class="status-panel status-tone-negative rounded-lg border px-4 py-3 text-sm">{{ error }}</p>
-        {{ ui.action_button("Return to campaign workspace", target, variant="secondary", color="cyan") }}
+        {% if review_again %}
+            {{ ui.action_button("Review again", review_again, variant="secondary", color="cyan") }}
+        {% else %}
+            {{ ui.action_button("Return to campaign workspace", target, variant="secondary", color="cyan") }}
+        {% endif %}
     {% elif view in ("campaigns", "senders", "suppressions") %}
         <form method="get" class="flex flex-wrap items-end gap-3 {{ surface }}">
             {% if view == "campaigns" %}

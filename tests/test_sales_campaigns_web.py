@@ -168,7 +168,11 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
         require_review: bool,
         audit_actor: AuditActor,
     ) -> comms_campaigns.CampaignSendResult:
-        assert require_review and confirmation_token == token and batch_size == 1
+        if confirmation_token != token:
+            raise comms_campaigns.DomainError(
+                code="campaign_preview_changed", message="Review a fresh preview."
+            )
+        assert require_review and batch_size == 1
         assert audit_actor.label == "Campaign operator"
         writes.append(campaign_id)
         return comms_campaigns.CampaignSendResult(campaign_id, 1, 0, 0, 0, False)
@@ -176,6 +180,14 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     monkeypatch.setattr(comms_campaigns, "send_campaign_batch_committed", send)
     missing = await campaign_ui.post(f"{path}/send", data={"batch_size": "1"})
     assert missing.status_code == 422 and not writes
+    stale = await campaign_ui.post(
+        f"{path}/send",
+        data={"batch_size": "1", "confirmation_token": "b" * 64},
+    )
+    assert stale.status_code == 409 and not writes
+    assert "Review again" in stale.text
+    assert f'{path}?review=send&amp;batch_size=1' in stale.text
+
     confirmed = await campaign_ui.post(
         f"{path}/send",
         data={"batch_size": "1", "confirmation_token": token},

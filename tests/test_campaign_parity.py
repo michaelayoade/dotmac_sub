@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.models.comms_campaign import (
@@ -32,6 +33,7 @@ from app.schemas.campaigns import (
     CampaignSenderCreate,
     CampaignStepCreate,
     CampaignUpdate,
+    StaffCampaignCreate,
 )
 from app.services import comms_campaigns
 from app.services import communication_eligibility as eligibility
@@ -170,6 +172,53 @@ def test_confirmed_campaign_send_refuses_changed_eligibility(
         confirmation_token=fresh.confirmation_token,
     )
     assert (sent.queued, sent.suppressed) == (1, 1)
+
+
+def test_staff_campaign_creation_rejects_a_schedule() -> None:
+    with pytest.raises(ValidationError, match="Create a draft first"):
+        StaffCampaignCreate(
+            name="Fibre offer",
+            scheduled_at=datetime.now(UTC) + timedelta(days=1),
+        )
+
+
+def test_targeting_change_blocks_confirmation_until_audience_is_rebuilt(
+    db_session: Session,
+) -> None:
+    _subscriber(db_session, email="first@example.com")
+    _subscriber(db_session, email="second@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(
+        db_session, campaign_id=campaign.id, require_review=True
+    )
+    old_preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=10
+    )
+    assert old_preview.confirmation_token is not None
+    comms_campaigns.update_campaign(
+        db_session,
+        campaign_id=campaign.id,
+        payload=CampaignUpdate(segment_filter={"limit": 1}),
+        require_review=True,
+    )
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        comms_campaigns.send_campaign_batch(
+            db_session,
+            campaign_id=campaign.id,
+            batch_size=10,
+            confirmation_token=old_preview.confirmation_token,
+            require_review=True,
+        )
+
+    result = comms_campaigns.build_recipient_list(
+        db_session, campaign_id=campaign.id, require_review=True
+    )
+    preview = comms_campaigns.preview_campaign_send(
+        db_session, campaign_id=campaign.id, batch_size=10
+    )
+    assert result.total_recipients == preview.selected == 1
+    assert preview.confirmation_token is not None
+    assert preview.confirmation_token != old_preview.confirmation_token
 
 
 def test_schedule_confirmation_is_bound_to_content_audience_and_time(

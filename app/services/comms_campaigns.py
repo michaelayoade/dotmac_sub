@@ -465,7 +465,7 @@ def create_sender(db: Session, payload: CampaignSenderCreate) -> CampaignSender:
         name=payload.name,
         sender_key=payload.sender_key.strip().lower(),
         is_active=payload.is_active,
-        metadata_=payload.metadata or {},
+        metadata_=metadata,
     )
     db.add(sender)
     db.flush()
@@ -668,6 +668,9 @@ def create_campaign(
         if require_review:
             raise _preview_conflict()
         _assert_periodic_campaign_admission_enabled(db)
+    metadata = dict(payload.metadata or {})
+    metadata.pop(_AUDIENCE_REBUILD_REQUIRED, None)
+    metadata.pop("last_audience_build", None)
     campaign = Campaign(
         name=payload.name,
         campaign_type=payload.campaign_type,
@@ -698,6 +701,14 @@ def create_campaign(
     db.add(campaign)
     db.flush()
     return campaign
+
+
+_AUDIENCE_REBUILD_REQUIRED = "campaign_audience_rebuild_required"
+_AUDIENCE_REBUILD_MESSAGE = "Targeting changed. Rebuild the audience and review again."
+
+
+def _audience_rebuild_required(campaign: Campaign) -> bool:
+    return bool((campaign.metadata_ or {}).get(_AUDIENCE_REBUILD_REQUIRED))
 
 
 def update_campaign(
@@ -743,13 +754,28 @@ def update_campaign(
         and campaign.status != CampaignStatus.scheduled.value
     ):
         _assert_periodic_campaign_admission_enabled(db)
+    targeting_changed = (
+        "segment_filter" in changes
+        and (changes["segment_filter"] or {}) != (campaign.segment_filter or {})
+    )
+    rebuild_required = _audience_rebuild_required(campaign) or targeting_changed
     for field_name, value in changes.items():
         if field_name == "metadata":
-            campaign.metadata_ = value or {}
+            last_build = (campaign.metadata_ or {}).get("last_audience_build")
+            campaign.metadata_ = dict(value or {})
+            campaign.metadata_.pop(_AUDIENCE_REBUILD_REQUIRED, None)
+            campaign.metadata_.pop("last_audience_build", None)
+            if last_build is not None:
+                campaign.metadata_["last_audience_build"] = last_build
         elif field_name == "campaign_sender_id" and value is not None:
             campaign.campaign_sender_id = _sender_or_404(db, value).id
         else:
             setattr(campaign, field_name, value)
+    if rebuild_required:
+        campaign.metadata_ = {
+            **(campaign.metadata_ or {}),
+            _AUDIENCE_REBUILD_REQUIRED: True,
+        }
     _validate_campaign_values(campaign)
     db.flush()
     return campaign
@@ -864,8 +890,28 @@ def build_recipient_list(
     created = 0
     existing = 0
     skipped: Counter[str] = Counter()
+    reconcile = _audience_rebuild_required(campaign)
+    candidates = _audience_candidates(
+        db, campaign=campaign, limit=None if reconcile else limit
+    )
+    if reconcile:
+        eligible = {
+            candidate.subscriber.id
+            for candidate in candidates
+            if candidate.blocked_reason is None
+        }
+        for recipient in _pending_campaign_recipients(db, campaign_id=campaign.id):
+            if (
+                recipient.subscriber_id not in eligible
+                and recipient.last_attempt_at is None
+                and recipient.attempt_count == 0
+            ):
+                db.delete(recipient)
+        db.flush()
     recorded_subscribers = _base_recipient_subscribers(db, campaign_id=campaign.id)
-    for candidate in _audience_candidates(db, campaign=campaign, limit=limit):
+    if reconcile and limit is not None and limit > 0:
+        candidates = candidates[:limit]
+    for candidate in candidates:
         if candidate.blocked_reason:
             skipped[candidate.blocked_reason] += 1
             continue
@@ -888,6 +934,7 @@ def build_recipient_list(
 
     campaign.total_recipients = _countable_recipients(db, campaign)
     metadata = dict(campaign.metadata_ or {})
+    metadata.pop(_AUDIENCE_REBUILD_REQUIRED, None)
     metadata["last_audience_build"] = {
         "created": created,
         "existing": existing,
@@ -1200,6 +1247,7 @@ def _impact_preview(
                 action,
                 requested_scope,
                 detail.model_dump(mode="json"),
+                (campaign.metadata_ or {}).get("last_audience_build"),
                 sender,
                 [
                     (
@@ -1292,7 +1340,9 @@ def _send_preview(
         verified_sender=verified_sender,
         verified_steps=verified_steps,
         blocker=(
-            "Campaign is not sendable" if not _campaign_sendable(campaign) else None
+            _AUDIENCE_REBUILD_MESSAGE
+            if _audience_rebuild_required(campaign)
+            else ("Campaign is not sendable" if not _campaign_sendable(campaign) else None)
         ),
     )
 
@@ -1324,7 +1374,9 @@ def _schedule_preview(
     db: Session, *, campaign: Campaign, scheduled_at: datetime
 ) -> CampaignImpactPreview:
     blocker = None
-    if scheduled_at.utcoffset() is None or scheduled_at <= _now():
+    if _audience_rebuild_required(campaign):
+        blocker = _AUDIENCE_REBUILD_MESSAGE
+    elif scheduled_at.utcoffset() is None or scheduled_at <= _now():
         blocker = "Choose a future scheduled time with a timezone."
     elif campaign.sending_started_at is not None or campaign.status in {
         CampaignStatus.sending.value,
@@ -1476,6 +1528,8 @@ def send_campaign_batch(
     if not _campaign_sendable(campaign):
         raise HTTPException(status_code=409, detail="Campaign is not sendable")
     if require_review and confirmation_token is None:
+        raise _preview_conflict()
+    if _audience_rebuild_required(campaign):
         raise _preview_conflict()
     pending = _pending_campaign_recipients(
         db,

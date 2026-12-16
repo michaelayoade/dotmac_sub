@@ -37,12 +37,14 @@ is the new thing campaigns introduce, so the default for an unknown category is
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Iterable
+from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.notification import (
@@ -245,6 +247,23 @@ def suppression_reasons_for_addresses(
     }
 
 
+class MarketingSuppressionRemoval(StrEnum):
+    REMOVED = "removed"
+    ABSENT = "absent"
+    PROTECTED = "protected"
+
+
+def _lock_suppression_address(
+    db: Session, *, channel: NotificationChannel, address: str
+) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        identity = f"communication-suppression:{channel.value}:{address}".encode()
+        lock_key = int.from_bytes(
+            hashlib.sha256(identity).digest()[:8], byteorder="big", signed=True
+        )
+        db.execute(select(func.pg_advisory_xact_lock(lock_key)))
+
+
 def suppress(
     db: Session,
     *,
@@ -267,6 +286,7 @@ def suppress(
     if not normalized:
         raise InvalidSuppressionAddress
 
+    _lock_suppression_address(db, channel=resolved, address=normalized)
     existing = db.scalars(
         select(CommunicationSuppression)
         .where(
@@ -378,13 +398,13 @@ def unsuppress_committed(
     )
 
 
-def unsuppress_marketing(
+def _remove_marketing_suppression(
     db: Session,
     *,
     channel: NotificationChannel | str,
     address: str,
     audit_actor: AuditActor | None = None,
-) -> bool:
+) -> MarketingSuppressionRemoval:
     """Remove only a marketing-scoped suppression.
 
     Campaign administration is not authority to clear a hard bounce,
@@ -393,6 +413,7 @@ def unsuppress_marketing(
     """
     resolved = _coerce_channel(channel)
     normalized = normalize_address(resolved, address)
+    _lock_suppression_address(db, channel=resolved, address=normalized)
     row = db.scalars(
         select(CommunicationSuppression)
         .where(
@@ -401,15 +422,50 @@ def unsuppress_marketing(
         )
         .with_for_update()
     ).first()
-    if row is None or row.scope is not SuppressionScope.marketing:
-        return False
+    if row is None:
+        return MarketingSuppressionRemoval.ABSENT
+    if row.scope is not SuppressionScope.marketing:
+        return MarketingSuppressionRemoval.PROTECTED
     if audit_actor is not None:
         _stage_suppression_audit(
             db, actor=audit_actor, action="remove_suppression", suppression_id=row.id
         )
     db.delete(row)
     db.flush()
-    return True
+    return MarketingSuppressionRemoval.REMOVED
+
+
+def remove_marketing_suppression_committed(
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    audit_actor: AuditActor | None = None,
+) -> MarketingSuppressionRemoval:
+    return execute_owner_command(
+        db,
+        definition=OwnerCommandDefinition(
+            owner=_COMMAND_OWNER,
+            concern=_SUPPRESSION_CONCERN,
+            name="unsuppress_marketing",
+        ),
+        context=_suppression_context(audit_actor, "remove marketing suppression"),
+        operation=lambda: _remove_marketing_suppression(
+            db, channel=channel, address=address, audit_actor=audit_actor
+        ),
+    )
+
+
+def unsuppress_marketing(
+    db: Session,
+    *,
+    channel: NotificationChannel | str,
+    address: str,
+    audit_actor: AuditActor | None = None,
+) -> bool:
+    return _remove_marketing_suppression(
+        db, channel=channel, address=address, audit_actor=audit_actor
+    ) is MarketingSuppressionRemoval.REMOVED
 
 
 def unsuppress_marketing_committed(
@@ -419,18 +475,9 @@ def unsuppress_marketing_committed(
     address: str,
     audit_actor: AuditActor | None = None,
 ) -> bool:
-    return execute_owner_command(
-        db,
-        definition=OwnerCommandDefinition(
-            owner=_COMMAND_OWNER,
-            concern=_SUPPRESSION_CONCERN,
-            name="unsuppress_marketing",
-        ),
-        context=_suppression_context(audit_actor, "remove marketing suppression"),
-        operation=lambda: unsuppress_marketing(
-            db, channel=channel, address=address, audit_actor=audit_actor
-        ),
-    )
+    return remove_marketing_suppression_committed(
+        db, channel=channel, address=address, audit_actor=audit_actor
+    ) is MarketingSuppressionRemoval.REMOVED
 
 
 def unsuppress_by_id(

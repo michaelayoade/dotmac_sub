@@ -73,3 +73,9 @@ Campaigns currently uses the native subscriber audience. Prospect enrollment,
 shared progression and stop-on-reply or quote request depend on the separately
 governed Starter adoption. The existing email unsubscribe links remain
 recipient-facing.
+
+Staff create campaigns as drafts. The API rejects a scheduled time on
+creation. Schedule and send confirmation use a fresh owner-issued preview.
+Changing the segment blocks confirmation until an audience rebuild removes
+excluded pending recipients that have never been attempted. The campaign
+continues to show historical delivery evidence.

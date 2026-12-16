@@ -16,7 +16,6 @@ from app.models.notification import (
 from app.schemas.action_readiness import ActionReadinessRead
 from app.schemas.campaigns import (
     CampaignAudienceBuildRead,
-    CampaignCreate,
     CampaignDetailRead,
     CampaignImpactPreviewRead,
     CampaignRead,
@@ -30,13 +29,13 @@ from app.schemas.campaigns import (
     CampaignStepUpdate,
     CampaignUnsubscribeRead,
     CampaignUpdate,
+    StaffCampaignCreate,
     SuppressionCreate,
 )
 from app.schemas.common import ListResponse
 from app.schemas.notification import CommunicationSuppressionRead
 from app.services import comms_campaigns, communication_eligibility
 from app.services.audit_adapter import AuditActor
-from app.services.auth_dependencies import require_user_auth
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.response import list_response
@@ -45,12 +44,6 @@ router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 # Unsubscribe must work from an email client with no session. Mounted without
 # auth in app.main (dependency mode "none").
 public_router = APIRouter(prefix="/campaigns/public", tags=["campaigns"])
-
-
-def _actor_id(auth: dict) -> str | None:
-    if auth.get("principal_type") == "system_user":
-        return str(auth.get("principal_id"))
-    return None
 
 
 def _campaign_read(campaign) -> CampaignRead:
@@ -113,14 +106,16 @@ def _sender_read(sender) -> CampaignSenderRead:
 
 @router.post("", response_model=CampaignRead, status_code=status.HTTP_201_CREATED)
 def create_campaign(
-    payload: CampaignCreate,
-    auth=Depends(require_user_auth),
+    payload: StaffCampaignCreate,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
     campaign = comms_campaigns.create_campaign_committed(
-        db,
-        payload,
-        created_by_system_user_id=_actor_id(auth),
+        db=db,
+        payload=payload,
+        created_by_system_user_id=actor.actor_id,
+        require_review=True,
+        audit_actor=actor,
     )
     return _campaign_read(campaign)
 
@@ -173,10 +168,18 @@ def build_campaign_audience(
     campaign_id: UUID,
     limit: int | None = Query(default=None, ge=1, le=10000),
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    result = comms_campaigns.build_recipient_list_committed(
-        db, campaign_id, limit=limit
-    )
+    try:
+        result = comms_campaigns.build_recipient_list_committed(
+            db=db,
+            campaign_id=campaign_id,
+            limit=limit,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
     return CampaignAudienceBuildRead(**result.__dict__)
 
 
@@ -306,8 +309,18 @@ def create_campaign_step(
     campaign_id: UUID,
     payload: CampaignStepCreate,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    step = comms_campaigns.create_campaign_step_committed(db, campaign_id, payload)
+    try:
+        step = comms_campaigns.create_campaign_step_committed(
+            db=db,
+            campaign_id=campaign_id,
+            payload=payload,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
     return _step_read(step)
 
 
@@ -317,10 +330,19 @@ def update_campaign_step(
     step_id: UUID,
     payload: CampaignStepUpdate,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    step = comms_campaigns.update_campaign_step_committed(
-        db, campaign_id, step_id, payload
-    )
+    try:
+        step = comms_campaigns.update_campaign_step_committed(
+            db=db,
+            campaign_id=campaign_id,
+            step_id=step_id,
+            payload=payload,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
     return _step_read(step)
 
 
@@ -329,8 +351,18 @@ def delete_campaign_step(
     campaign_id: UUID,
     step_id: UUID,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    comms_campaigns.delete_campaign_step_committed(db, campaign_id, step_id)
+    try:
+        comms_campaigns.delete_campaign_step_committed(
+            db=db,
+            campaign_id=campaign_id,
+            step_id=step_id,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        raise HTTPException(status_code=409, detail=exc.message) from exc
 
 
 # --- Sender profiles --------------------------------------------------------
@@ -358,8 +390,9 @@ def list_campaign_senders(
 def create_campaign_sender(
     payload: CampaignSenderCreate,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    return _sender_read(comms_campaigns.create_sender_committed(db, payload))
+    return _sender_read(comms_campaigns.create_sender_committed(db=db, payload=payload, audit_actor=actor))
 
 
 @router.patch("/senders/{sender_id}", response_model=CampaignSenderRead)
@@ -367,8 +400,11 @@ def update_campaign_sender(
     sender_id: UUID,
     payload: CampaignSenderUpdate,
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    return _sender_read(comms_campaigns.update_sender_committed(db, sender_id, payload))
+    return _sender_read(comms_campaigns.update_sender_committed(
+            db=db, sender_id=sender_id, payload=payload, audit_actor=actor
+        ))
 
 
 # --- Suppression ------------------------------------------------------------

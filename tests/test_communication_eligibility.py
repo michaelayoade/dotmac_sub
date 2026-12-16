@@ -261,12 +261,14 @@ def test_campaign_suppression_commands_audit_the_canonical_actor(
         audit_actor=actor,
     )
     assert suppressed.created_by == actor.actor_id
-    assert eligibility.unsuppress_marketing_committed(
+    outcome = eligibility.remove_marketing_suppression_committed(
         db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
     )
-    assert not eligibility.unsuppress_marketing_committed(
+    assert outcome is eligibility.MarketingSuppressionRemoval.REMOVED
+    outcome = eligibility.remove_marketing_suppression_committed(
         db=db_session, channel=EMAIL, address=suppressed.address, audit_actor=actor
     )
+    assert outcome is eligibility.MarketingSuppressionRemoval.ABSENT
     audit = db_session.scalars(
         select(AuditEvent).where(
             AuditEvent.entity_type == "communication_suppression",

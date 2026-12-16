@@ -637,6 +637,8 @@ def _apply(
     request: Request,
     target: str,
     action: Callable[[Session], tuple[str, str]],
+    *,
+    review_again: str | None = None,
 ) -> Response:
     try:
         with db_session_adapter.owner_command_session() as db:
@@ -662,6 +664,12 @@ def _apply(
                 target=target,
                 error=error,
                 response_status=code,
+                review_again=(
+                    review_again
+                    if isinstance(exc, DomainError)
+                    and exc.code == "campaign_preview_changed"
+                    else None
+                ),
             )
     separator = "&" if "?" in destination else "?"
     return RedirectResponse(
@@ -731,18 +739,19 @@ def save_suppression(
     def save(db: Session) -> tuple[str, str]:
         if request.url.path.endswith("/remove"):
             key = _payload(_SuppressionKey, form)
-            removed = communication_eligibility.unsuppress_marketing_committed(
+            outcome = communication_eligibility.remove_marketing_suppression_committed(
                 db=db,
                 channel=key.channel,
                 address=key.address,
                 audit_actor=actor,
             )
-            return (
-                f"{BASE}/suppressions",
-                "Marketing suppression removed."
-                if removed
-                else "No marketing suppression was removed.",
-            )
+            removal = communication_eligibility.MarketingSuppressionRemoval
+            messages = {
+                removal.REMOVED: "Marketing suppression removed.",
+                removal.ABSENT: "Marketing suppression was already absent.",
+                removal.PROTECTED: "A broader suppression still protects this address.",
+            }
+            return f"{BASE}/suppressions", messages[outcome]
         if form.get("confirmed") != "yes":
             raise HTTPException(422, detail="Confirm the suppression first.")
         payload = _payload(SuppressionCreate, form)
@@ -868,4 +877,10 @@ def campaign_action(
             "cancel": "Campaign canceled.",
         }[action]
 
-    return _apply(request, target, execute)
+    review_again = None
+    if action in {"send", "schedule"}:
+        field = "batch_size" if action == "send" else "scheduled_at"
+        value = form.get(field)
+        if isinstance(value, str):
+            review_again = f"{target}?{urlencode({'review': action, field: value})}"
+    return _apply(request, target, execute, review_again=review_again)
