@@ -4,7 +4,7 @@ from typing import Any, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -380,18 +380,29 @@ def billing_ledger(
     end_date: str | None = Query(None),
     category: str | None = Query(None),
     partner_id: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
+    sort_by: str | None = Query(None, alias="sort"),
+    sort_dir: str | None = Query(None, alias="dir"),
     db: Session = Depends(get_db),
 ):
     entry_type = request.query_params.get("entry_type")
-    state = web_billing_ledger_service.build_ledger_entries_data(
-        db,
-        customer_ref=customer_ref,
-        entry_type=entry_type,
-        start_date=start_date,
-        end_date=end_date,
-        category=category,
-        partner_id=partner_id,
-    )
+    try:
+        state = web_billing_ledger_service.build_ledger_entries_data(
+            db,
+            customer_ref=customer_ref,
+            entry_type=entry_type,
+            start_date=start_date,
+            end_date=end_date,
+            category=category,
+            partner_id=partner_id,
+            page=page,
+            per_page=per_page,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     from app.web.admin import get_current_user, get_sidebar_stats
 
     return templates.TemplateResponse(

@@ -52,18 +52,25 @@ def pop_sites_list(
     request: Request,
     status: str | None = None,
     search: str | None = None,
+    sort_by: str | None = Query(None, alias="sort"),
+    sort_dir: str | None = Query(None, alias="dir"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
     """List all POP sites."""
-    page_data = web_network_pop_sites_service.list_page_data(
-        db,
-        status,
-        search=search,
-        page=page,
-        per_page=per_page,
-    )
+    try:
+        page_data = web_network_pop_sites_service.list_page_data(
+            db,
+            status,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            page=page,
+            per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     context = _base_context(request, db, active_page="pop-sites")
     context.update(page_data)
     return templates.TemplateResponse("admin/network/pop-sites/index.html", context)

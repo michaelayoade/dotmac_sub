@@ -84,6 +84,13 @@ class Tr069CpeDevice(Base):
     __tablename__ = "tr069_cpe_devices"
     __table_args__ = (
         Index(
+            "ix_tr069_cpe_devices_server_link_serial_id",
+            "acs_server_id",
+            "cpe_device_id",
+            "serial_number",
+            "id",
+        ),
+        Index(
             "uq_tr069_cpe_devices_active_ont_unit_id",
             "ont_unit_id",
             unique=True,

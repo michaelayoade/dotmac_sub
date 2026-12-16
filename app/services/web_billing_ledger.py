@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.billing import (
@@ -34,6 +34,7 @@ from app.services.customer_financial_ledger import (
     CustomerFinancialEvent,
     list_customer_financial_events,
 )
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.ui_contracts import Kpi, StateValue
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,21 @@ _CATEGORY_SOURCES: dict[str, tuple[LedgerSource, ...]] = {
 # double-count, so only issued_at strictly after this is merged.
 _LEDGER_CUTOVER = datetime(2026, 3, 15, 23, 59, 59, tzinfo=UTC)
 CUSTOMER_LEDGER_PAGE_SIZE = 10
+
+LEDGER_LIST = ListDefinition(
+    key="admin-billing-ledger",
+    fields=(
+        ListFieldDefinition("customer_ref", "Customer", filterable=True),
+        ListFieldDefinition("entry_type", "Type", filterable=True),
+        ListFieldDefinition("start_date", "Start date", filterable=True),
+        ListFieldDefinition("end_date", "End date", filterable=True),
+        ListFieldDefinition("category", "Category", filterable=True),
+        ListFieldDefinition("partner_id", "Partner", filterable=True),
+        ListFieldDefinition("occurred_at", "Date", sortable=True),
+    ),
+    default_sort="occurred_at",
+    default_sort_dir="desc",
+)
 
 
 @dataclass(frozen=True)
@@ -241,10 +257,6 @@ def _invoice_as_ledger_row(invoice: Invoice) -> SimpleNamespace:
     )
 
 
-def _display_date(entry) -> datetime:
-    return getattr(entry, "effective_date", None) or entry.created_at
-
-
 def _ledger_cohort_url(
     *,
     entry_type: str | None,
@@ -281,7 +293,11 @@ def build_ledger_entries_data(
     end_date: str | None = None,
     category: str | None = None,
     partner_id: str | None = None,
-    limit: int = 200,
+    page: int = 1,
+    per_page: int = 25,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
+    limit: int | None = None,
 ) -> dict[str, object]:
     date_range = _parse_date_range(start_date, end_date)
     default_currency = display_format.default_currency(db)
@@ -311,11 +327,21 @@ def build_ledger_entries_data(
         .filter(LedgerEntry.is_active.is_(True))
         .exists()
     )
+    has_invoice_activity = (
+        db.query(Invoice.id)
+        .join(Subscriber, Subscriber.id == Invoice.account_id)
+        .filter(Subscriber.reseller_id == Reseller.id)
+        .filter(Invoice.is_active.is_(True))
+        .filter(Invoice.is_proforma.is_(False))
+        .filter(Invoice.status.notin_([InvoiceStatus.void, InvoiceStatus.draft]))
+        .filter(Invoice.issued_at > _LEDGER_CUTOVER)
+        .exists()
+    )
     partner_options = [
         {"id": str(item.id), "name": item.name}
         for item in db.query(Reseller)
         .filter(Reseller.is_active.is_(True))
-        .filter(has_ledger_activity)
+        .filter(has_ledger_activity | has_invoice_activity)
         .order_by(Reseller.name.asc())
         .all()
     ]
@@ -323,6 +349,26 @@ def build_ledger_entries_data(
         validate_enum(entry_type, LedgerEntryType, "entry_type") if entry_type else None
     )
     selected_category = (category or "").strip().lower()
+    list_query = LEDGER_LIST.build_query(
+        search=None,
+        filters={
+            "customer_ref": customer_ref,
+            "entry_type": want_type.value if want_type else None,
+            "start_date": date_range.start_date.isoformat()
+            if date_range.start_date
+            else None,
+            "end_date": date_range.end_date.isoformat()
+            if date_range.end_date
+            else None,
+            "category": selected_category,
+            "partner_id": selected_partner_id,
+        },
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        per_page=per_page,
+    )
+    total_entries = 0
 
     if account_ids or not customer_ref:
         # Build one uncapped base cohort for aggregates. The displayed rows may
@@ -376,22 +422,21 @@ def build_ledger_entries_data(
             else:
                 debit_count += int(row.entry_count or 0)
 
-        row_query = ledger_query.options(
-            joinedload(LedgerEntry.account), joinedload(LedgerEntry.invoice)
-        )
+        row_query = ledger_query
         if want_type is not None:
             row_query = row_query.filter(LedgerEntry.entry_type == want_type)
-        ledger_rows = (
-            row_query.order_by(ledger_date.desc(), LedgerEntry.id.desc())
-            .limit(limit)
-            .all()
-        )
+        key_selects = [
+            row_query.with_entities(
+                literal("ledger").label("kind"),
+                LedgerEntry.id.label("row_id"),
+                ledger_date.label("sort_date"),
+            ).statement
+        ]
 
         # Merge post-cutover invoices as synthetic debit rows so the ledger view
         # reflects ongoing billing (native invoices don't post to ledger_entries).
         # Invoices are debits categorised as "service", so only include them when
         # the active filters don't exclude that combination.
-        invoice_rows: list[SimpleNamespace] = []
         if selected_category in ("", "service"):
             inv_q = (
                 db.query(Invoice)
@@ -433,19 +478,70 @@ def build_ledger_entries_data(
                 )
                 debit_count += int(row.invoice_count or 0)
             if want_type in (None, LedgerEntryType.debit):
-                invoice_rows = [
-                    _invoice_as_ledger_row(invoice)
-                    for invoice in inv_q.options(joinedload(Invoice.account))
-                    .order_by(Invoice.issued_at.desc(), Invoice.id.desc())
-                    .limit(limit)
-                    .all()
-                ]
+                key_selects.append(
+                    inv_q.with_entities(
+                        literal("invoice").label("kind"),
+                        Invoice.id.label("row_id"),
+                        Invoice.issued_at.label("sort_date"),
+                    ).statement
+                )
 
-        entries = sorted(
-            [*ledger_rows, *invoice_rows],
-            key=lambda entry: (_display_date(entry), str(entry.id)),
-            reverse=True,
-        )[:limit]
+        # Page the combined row identities in SQL, then hydrate only that page.
+        # The aggregate queries above still summarize the entire filtered cohort.
+        cohort = (
+            union_all(*key_selects).subquery()
+            if len(key_selects) > 1
+            else key_selects[0].subquery()
+        )
+        total_entries = db.scalar(select(func.count()).select_from(cohort)) or 0
+        page_meta = PageMeta.from_query(list_query, total_entries)
+        list_query = list_query.with_page(page_meta.page)
+        descending = list_query.sort_dir == "desc"
+        page_keys = db.execute(
+            select(cohort.c.kind, cohort.c.row_id)
+            .order_by(
+                cohort.c.sort_date.desc() if descending else cohort.c.sort_date.asc(),
+                cohort.c.row_id.desc() if descending else cohort.c.row_id.asc(),
+                cohort.c.kind,
+            )
+            .offset(0 if limit is not None else list_query.offset)
+            .limit(limit if limit is not None else list_query.per_page)
+        ).all()
+        ledger_ids = [row.row_id for row in page_keys if row.kind == "ledger"]
+        invoice_ids = [row.row_id for row in page_keys if row.kind == "invoice"]
+        ledger_by_id = (
+            {
+                row.id: row
+                for row in db.query(LedgerEntry)
+                .options(
+                    joinedload(LedgerEntry.account), joinedload(LedgerEntry.invoice)
+                )
+                .filter(LedgerEntry.id.in_(ledger_ids))
+                .all()
+            }
+            if ledger_ids
+            else {}
+        )
+        invoice_by_id = (
+            {
+                row.id: _invoice_as_ledger_row(row)
+                for row in db.query(Invoice)
+                .options(joinedload(Invoice.account))
+                .filter(Invoice.id.in_(invoice_ids))
+                .all()
+            }
+            if invoice_ids
+            else {}
+        )
+        entries = [
+            ledger_by_id[row.row_id]
+            if row.kind == "ledger"
+            else invoice_by_id[row.row_id]
+            for row in page_keys
+        ]
+
+    page_meta = PageMeta.from_query(list_query, total_entries)
+    list_query = list_query.with_page(page_meta.page)
 
     net_amounts = dict(credit_amounts)
     for currency, amount in debit_amounts.items():
@@ -519,6 +615,8 @@ def build_ledger_entries_data(
 
     return {
         "entries": entries,
+        "list_query": list_query,
+        "page_meta": page_meta,
         "ledger_totals": ledger_totals,
         "ledger_kpis": ledger_kpis,
         "entry_type": entry_type,

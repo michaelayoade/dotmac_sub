@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.schemas.fiber_inventory import FiberInventoryPage, FiberInventoryQuery
 from app.services import fiber_change_requests
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.network.fiber_services import (
     fiber_splice_closures as closure_owner,
 )
@@ -42,6 +43,17 @@ ASSET_TYPES: tuple[tuple[str, str], ...] = (
 )
 _VALID = {key for key, _ in ASSET_TYPES}
 LedgerRows: TypeAlias = tuple[list, list, FiberInventoryPage[object]]
+
+FIBER_PLANT_LIST = ListDefinition(
+    key="admin-network-fiber-plant",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("type", "Asset type", filterable=True),
+    ),
+    default_sort="",
+    default_sort_dir="asc",
+    default_per_page=50,
+)
 
 
 def _loc(obj: object) -> str:
@@ -176,8 +188,16 @@ def fiber_plant_ledger_data(
     from app.services.network import as_built_plant_projection
 
     asset_type = asset_type if asset_type in _VALID else "fdh"
+    list_query = FIBER_PLANT_LIST.build_query(
+        search=search,
+        filters={"type": asset_type},
+        page=page,
+        per_page=per_page,
+    )
     query = FiberInventoryQuery(page=page, per_page=per_page, search=search)
     columns, rows, result = _DISPATCH[asset_type](db, query)
+    page_meta = PageMeta.from_query(list_query, result.total)
+    list_query = list_query.with_page(result.page)
     return {
         # An accepted as-built whose projected cable is still inactive is
         # absent from every ledger facet and every map, so the plant hub counts
@@ -192,6 +212,8 @@ def fiber_plant_ledger_data(
         "asset_types": [{"key": k, "label": lbl} for k, lbl in ASSET_TYPES],
         "columns": columns,
         "rows": rows,
+        "list_query": list_query,
+        "page_meta": page_meta,
         "row_count": result.total,
         "search": query.normalized_search,
         "pagination": {

@@ -214,13 +214,16 @@ def _apply_filters(query, *, search: str | None, is_active: bool | None):
     if is_active is not None:
         query = query.filter(Vendor.is_active.is_(is_active))
     if search:
-        like = f"%{search.strip()}%"
+        escaped = (
+            search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        like = f"%{escaped}%"
         query = query.filter(
             or_(
-                Vendor.name.ilike(like),
-                Vendor.code.ilike(like),
-                Vendor.contact_name.ilike(like),
-                Vendor.contact_email.ilike(like),
+                Vendor.name.ilike(like, escape="\\"),
+                Vendor.code.ilike(like, escape="\\"),
+                Vendor.contact_name.ilike(like, escape="\\"),
+                Vendor.contact_email.ilike(like, escape="\\"),
             )
         )
     return query
@@ -233,10 +236,20 @@ def list_vendors(
     is_active: bool | None = None,
     limit: int = 25,
     offset: int = 0,
+    sort_by: str = "name",
+    sort_dir: str = "asc",
 ) -> list[Vendor]:
     query = db.query(Vendor)
     query = _apply_filters(query, search=search, is_active=is_active)
-    return query.order_by(Vendor.name.asc()).limit(limit).offset(offset).all()
+    sort_column = {
+        "name": Vendor.name,
+        "code": Vendor.code,
+        "service_area": Vendor.service_area,
+    }.get(sort_by)
+    if sort_column is None or sort_dir not in {"asc", "desc"}:
+        raise ValueError("Unsupported vendor sort")
+    order = sort_column.asc() if sort_dir == "asc" else sort_column.desc()
+    return query.order_by(order, Vendor.id.asc()).limit(limit).offset(offset).all()
 
 
 def _assert_code_free(

@@ -28,6 +28,11 @@ def list_presets(
     acs_server_id: str | None = None,
     status: str | None = None,
     message: str | None = None,
+    search: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """List all presets for the selected ACS server."""
@@ -37,6 +42,11 @@ def list_presets(
         acs_server_id=acs_server_id,
         status=status,
         message=message,
+        search=search,
+        sort_by=sort,
+        sort_dir=dir,
+        page=page,
+        per_page=per_page,
     )
     return templates.TemplateResponse("admin/network/tr069/presets/index.html", context)
 

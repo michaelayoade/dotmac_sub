@@ -32,8 +32,11 @@ def drift_index(
     check: str | None = Query(None),
     entity_type: str | None = Query(None),
     owner: str | None = Query(None),
+    search: str | None = Query(None),
+    sort: str | None = Query(None),
+    dir: str | None = Query(None),
     page: int = Query(1, ge=1),
-    per_page: int = Query(50, ge=10, le=200),
+    per_page: int = Query(25, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
@@ -54,6 +57,9 @@ def drift_index(
                 check=check,
                 entity_type=entity_type,
                 owner=owner,
+                search=search,
+                sort_by=sort,
+                sort_dir=dir,
                 page=page,
                 per_page=per_page,
             ),

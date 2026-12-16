@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import cast
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.services import web_network_tr069 as web_network_tr069_service
 from app.services.auth_dependencies import require_method_permission, require_role
+from app.services.list_query import ListQuery, PageMeta
 from app.services.network.break_glass import BREAK_GLASS_ROLE, authorize_break_glass
 from app.web.request_parsing import parse_form_data_sync
 
@@ -71,16 +73,36 @@ def tr069_dashboard(
     acs_server_id: str | None = None,
     search: str | None = None,
     only_unlinked: bool = False,
+    view: str = "unconfigured",
+    sort: str = "serial_number",
+    dir: str = "asc",
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
     status: str | None = None,
     message: str | None = None,
     db: Session = Depends(get_db),
-) -> HTMLResponse:
-    page_data = web_network_tr069_service.tr069_dashboard_data(
-        db,
-        acs_server_id=acs_server_id,
-        search=search,
-        only_unlinked=only_unlinked,
-    )
+) -> HTMLResponse | RedirectResponse:
+    if view not in {"unconfigured", "configured"}:
+        raise HTTPException(status_code=422, detail="Unsupported TR-069 device view")
+    try:
+        page_data = web_network_tr069_service.tr069_dashboard_data(
+            db,
+            acs_server_id=acs_server_id,
+            search=search,
+            only_unlinked=only_unlinked,
+            view=view,
+            sort=sort,
+            direction=dir,
+            page=page,
+            per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, page_data["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, page_data["list_query"]).url("/admin/network/tr069"),
+            status_code=303,
+        )
     context = _base_context(request, db, active_page="tr069")
     context.update(page_data)
     auth = getattr(request.state, "auth", None) or {}
@@ -90,6 +112,13 @@ def tr069_dashboard(
     context["status"] = status
     context["message"] = message
     return templates.TemplateResponse("admin/network/tr069/index.html", context)
+
+
+@router.get("/tr069/cpe-options")
+def tr069_cpe_options(
+    search: str = Query("", max_length=120), db: Session = Depends(get_db)
+) -> list[dict[str, str]]:
+    return web_network_tr069_service.search_linkable_cpes(db, search=search)
 
 
 @router.get("/tr069/acs/new", response_class=HTMLResponse)

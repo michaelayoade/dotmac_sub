@@ -12,8 +12,21 @@ from starlette.datastructures import FormData
 from app.models.gis import GeoArea
 from app.models.network import FdhCabinet, NetworkZone, OntUnit, Splitter
 from app.services import network as network_service
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
+from app.services.query_builders import literal_contains_pattern
 
 logger = logging.getLogger(__name__)
+
+ZONES_LIST = ListDefinition(
+    key="admin-network-zones",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("name", "Zone", sortable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
 
 
 def _form_str(form: FormData, key: str, default: str = "") -> str:
@@ -28,27 +41,46 @@ def list_page_data(
     search: str | None = None,
     page: int = 1,
     per_page: int = 25,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
 ) -> dict[str, object]:
     """Return zone list with summary stats."""
     status_filter = (status or "all").strip().lower()
-    search_filter = (search or "").strip()
+    if status_filter not in {"active", "inactive"}:
+        status_filter = "all"
+    list_query = ZONES_LIST.build_query(
+        search=search,
+        filters={"status": status_filter if status_filter != "all" else None},
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        per_page=per_page,
+    )
+    search_filter = list_query.search or ""
     filters: list[ColumnElement[bool]] = []
     if status_filter == "active":
         filters.append(NetworkZone.is_active.is_(True))
     elif status_filter == "inactive":
         filters.append(NetworkZone.is_active.is_(False))
     if search_filter:
-        pattern = f"%{search_filter}%"
+        pattern = literal_contains_pattern(search_filter)
         filters.append(
-            NetworkZone.name.ilike(pattern) | NetworkZone.description.ilike(pattern)
+            NetworkZone.name.ilike(pattern, escape="\\")
+            | NetworkZone.description.ilike(pattern, escape="\\")
         )
 
     count_stmt = select(func.count(NetworkZone.id))
     if filters:
         count_stmt = count_stmt.where(*filters)
     filtered_total = db.scalar(count_stmt) or 0
-    total_pages = max(1, (filtered_total + per_page - 1) // per_page)
-    page = min(page, total_pages)
+    page_meta = PageMeta.from_query(list_query, filtered_total)
+    list_query = list_query.with_page(page_meta.page)
+    sort_column = (
+        NetworkZone.is_active if list_query.sort_by == "status" else NetworkZone.name
+    )
+    sort_order = (
+        sort_column.desc() if list_query.sort_dir == "desc" else sort_column.asc()
+    )
 
     ont_count = (
         select(func.count(OntUnit.id))
@@ -83,9 +115,9 @@ def list_page_data(
         )
         .outerjoin(GeoArea, GeoArea.id == NetworkZone.geo_area_id)
         .options(joinedload(NetworkZone.parent))
-        .order_by(NetworkZone.name)
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        .order_by(sort_order, NetworkZone.name, NetworkZone.id)
+        .offset(list_query.offset)
+        .limit(list_query.per_page)
     )
     if filters:
         stmt = stmt.where(*filters)
@@ -122,16 +154,18 @@ def list_page_data(
         "zone_stats": zone_stats,
         "status_filter": status_filter,
         "search": search_filter,
+        "list_query": list_query,
+        "page_meta": page_meta,
         "stats": {
             "total": stats_row[0],
             "active": stats_row[1],
             "inactive": stats_row[2],
         },
         "pagination": {
-            "page": page,
-            "per_page": per_page,
+            "page": page_meta.page,
+            "per_page": list_query.per_page,
             "total": filtered_total,
-            "total_pages": total_pages,
+            "total_pages": page_meta.total_pages,
         },
     }
 

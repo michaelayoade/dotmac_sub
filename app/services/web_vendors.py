@@ -19,11 +19,30 @@ from app.services import credential_recovery, vendor_admin, vendor_user_provisio
 from app.services.common import coerce_uuid
 from app.services.db_session_adapter import db_session_adapter
 from app.services.field import vendor_capabilities
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.owner_commands import CommandContext
 from app.services.project_vendor_delivery import ProjectVendorDeliveryVisibility
 from app.services.vendor_delivery_portfolio import (
     VendorPortfolioQuery,
     get_vendor_delivery_portfolio,
+)
+
+VENDORS_LIST = ListDefinition(
+    key="admin-vendors",
+    fields=(
+        ListFieldDefinition("name", "Vendor", searchable=True, sortable=True),
+        ListFieldDefinition("code", "Code", searchable=True, sortable=True),
+        ListFieldDefinition("contact_name", "Contact", searchable=True),
+        ListFieldDefinition("service_area", "Service area", sortable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
 )
 
 
@@ -104,25 +123,42 @@ def build_vendors_list_context(
     status: str | None,
     page: int,
     per_page: int,
+    list_query: ListQuery | None = None,
 ) -> dict[str, Any]:
-    is_active = _active_filter(status)
-    offset = (page - 1) * per_page
+    effective_query = list_query or VENDORS_LIST.build_query(
+        search=search,
+        filters={"status": status},
+        page=page,
+        per_page=per_page,
+    )
+    if effective_query.definition != VENDORS_LIST:
+        raise ValueError("Vendor list definition is required")
+    selected_status = effective_query.filter_value("status")
+    if selected_status and selected_status not in {"active", "inactive"}:
+        raise ValueError("Unsupported vendor status")
+    is_active = _active_filter(selected_status)
+    total = vendor_admin.count(db, search=effective_query.search, is_active=is_active)
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
     vendors = vendor_admin.list_vendors(
         db,
-        search=search or None,
+        search=effective_query.search,
         is_active=is_active,
-        limit=per_page,
-        offset=offset,
+        limit=effective_query.per_page,
+        offset=effective_query.offset,
+        sort_by=effective_query.sort_by,
+        sort_dir=effective_query.sort_dir,
     )
-    total = vendor_admin.count(db, search=search or None, is_active=is_active)
     return {
         "vendors": _vendor_list_rows(db, vendors),
         "total": total,
-        "page": page,
-        "per_page": per_page,
-        "pages": max(1, -(-total // per_page)),
-        "search": search or "",
-        "status": (status or "").strip(),
+        "page": effective_query.page,
+        "per_page": effective_query.per_page,
+        "pages": page_meta.total_pages,
+        "search": effective_query.search or "",
+        "status": selected_status or "",
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

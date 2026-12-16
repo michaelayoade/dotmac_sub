@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% from "components/ui/macros.html" import ambient_background, page_header, status_badge, stats_card, action_button, filter_bar, filter_select, search_input %}
 
 {% block title %}TR-069 (ACS) - Admin{% endblock %}
@@ -40,6 +41,8 @@
 
     {% call filter_bar() %}
         <form method="GET" action="/admin/network/tr069" class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-8">
+            <input type="hidden" name="view" value="{{ selected_view }}">
+            <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
             <div class="sm:col-span-1 lg:col-span-3">
                 {% set server_options = [{"value": "", "label": "All Servers"}] %}
                 {% for server in servers %}
@@ -57,6 +60,8 @@
                     <span class="whitespace-nowrap">Unlinked Only</span>
                 </label>
             </div>
+            <div><label for="tr069-sort" class="mb-1.5 block text-xs font-semibold text-slate-500">Sort by</label><select id="tr069-sort" name="sort" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:bg-slate-700 dark:text-white"><option value="serial_number" {% if list_query.sort_by == 'serial_number' %}selected{% endif %}>Serial</option><option value="product_class" {% if list_query.sort_by == 'product_class' %}selected{% endif %}>Product class</option><option value="last_inform_at" {% if list_query.sort_by == 'last_inform_at' %}selected{% endif %}>Last inform</option></select></div>
+            <select name="dir" aria-label="Sort direction" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:bg-slate-700 dark:text-white"><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option></select>
             <div class="sm:col-span-1 lg:col-span-1 flex items-end">
                 <button type="submit" class="w-full rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-500/25 transition-all hover:shadow-xl hover:shadow-sky-500/30 hover:-translate-y-0.5 min-h-[44px]">
                     Apply
@@ -64,6 +69,11 @@
             </div>
         </form>
     {% endcall %}
+
+    <nav class="flex gap-2" aria-label="TR-069 device views">
+        <a href="{{ list_query.url('/admin/network/tr069', filters={'view': 'unconfigured'}) }}" {% if selected_view == 'unconfigured' %}aria-current="page"{% endif %} class="rounded-lg border px-3 py-2 text-sm dark:border-slate-600">Unconfigured ({{ stats.unconfigured }})</a>
+        <a href="{{ list_query.url('/admin/network/tr069', filters={'view': 'configured'}) }}" {% if selected_view == 'configured' %}aria-current="page"{% endif %} class="rounded-lg border px-3 py-2 text-sm dark:border-slate-600">Configured ({{ stats.configured }})</a>
+    </nav>
 
     {% if selected_server_id %}
     <div class="flex flex-wrap items-center justify-between gap-4">
@@ -177,6 +187,7 @@
     </div>
 
     <div class="space-y-4">
+        {% if selected_view == 'unconfigured' %}
         <div class="rounded-2xl border border-amber-200/60 bg-white shadow-sm dark:border-amber-800/40 dark:bg-slate-800">
             <div class="border-b border-amber-100 px-4 py-3 dark:border-amber-900/40">
                 <h3 class="text-sm font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">Unconfigured Devices ({{ stats.unconfigured }})</h3>
@@ -243,9 +254,9 @@
                             <th class="w-10 px-4 py-3">
                                 <input type="checkbox" class="bulk-select-all rounded border-slate-300 dark:border-slate-600" data-table="unconfigured">
                             </th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Serial</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Identity</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Last Inform</th>
+                            {{ sort_header(list_query, '/admin/network/tr069', 'serial_number', 'Serial', entity='devices') }}
+                            {{ sort_header(list_query, '/admin/network/tr069', 'product_class', 'Identity', entity='devices') }}
+                            {{ sort_header(list_query, '/admin/network/tr069', 'last_inform_at', 'Last Inform', entity='devices') }}
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">OLT / Port</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Linked CPE</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Actions</th>
@@ -341,8 +352,11 @@
                     </tbody>
                 </table>
             </div>
+            {{ list_pagination(list_query, page_meta, '/admin/network/tr069', entity='unconfigured devices') }}
         </div>
+        {% endif %}
 
+        {% if selected_view == 'configured' %}
         <div class="rounded-2xl border border-emerald-200/60 bg-white shadow-sm dark:border-emerald-800/40 dark:bg-slate-800">
             <div class="border-b border-emerald-100 px-4 py-3 dark:border-emerald-900/40">
                 <h3 class="text-sm font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">Configured Devices ({{ stats.configured }})</h3>
@@ -408,9 +422,9 @@
                             <th class="w-10 px-4 py-3">
                                 <input type="checkbox" class="bulk-select-all rounded border-slate-300 dark:border-slate-600" data-table="configured">
                             </th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Serial</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Identity</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Last Inform</th>
+                            {{ sort_header(list_query, '/admin/network/tr069', 'serial_number', 'Serial', entity='devices') }}
+                            {{ sort_header(list_query, '/admin/network/tr069', 'product_class', 'Identity', entity='devices') }}
+                            {{ sort_header(list_query, '/admin/network/tr069', 'last_inform_at', 'Last Inform', entity='devices') }}
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">OLT / Port</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Linked CPE</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Actions</th>
@@ -463,7 +477,7 @@
                                 <form method="POST" action="/admin/network/tr069/devices/{{ device.id }}/link" class="flex items-center gap-2">
                                     {% include "components/forms/csrf_input.html" %}
                                     <input type="hidden" name="acs_server_id" value="{{ selected_server_id }}">
-                                    <input type="text" list="tr069-cpe-typeahead" value="{{ cpe_search_by_id.get(device.cpe_device_id|string, '') if device.cpe_device_id else '' }}" placeholder="Type customer / serial / MAC" class="max-w-[280px] rounded-lg border border-slate-300 px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <input type="text" name="cpe_device_search" list="tr069-cpe-typeahead" value="{{ cpe_search_by_id.get(device.cpe_device_id|string, '') if device.cpe_device_id else '' }}" placeholder="Type customer / serial / MAC" class="max-w-[280px] rounded-lg border border-slate-300 px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                     <input type="hidden" name="cpe_device_id" value="{{ device.cpe_device_id or '' }}">
                                     <button type="submit" class="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:border-slate-400 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700 focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-1">Save</button>
                                 </form>
@@ -508,7 +522,9 @@
                     </tbody>
                 </table>
             </div>
+            {{ list_pagination(list_query, page_meta, '/admin/network/tr069', entity='configured devices') }}
         </div>
+        {% endif %}
     </div>
 
     <div class="rounded-2xl border border-slate-200/60 bg-white p-4 shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
@@ -649,25 +665,63 @@
 
 <script>
 (() => {
-    const labelToId = {{ cpe_typeahead_map | tojson }};
+    const labelToId = new Map(Object.entries({{ cpe_search_by_id | tojson }}).map(([id, label]) => [label, id]));
+    const suggestions = document.getElementById("tr069-cpe-typeahead");
     const forms = document.querySelectorAll("form[action*='/admin/network/tr069/devices/'][action$='/link']");
     for (const form of forms) {
         const searchInput = form.querySelector("input[name='cpe_device_search']");
         const hiddenInput = form.querySelector("input[name='cpe_device_id']");
         if (!searchInput || !hiddenInput) continue;
 
+        let searchTimer;
+        let pendingSearch;
         const syncHidden = () => {
             const typed = (searchInput.value || "").trim();
             if (!typed) {
                 hiddenInput.value = "";
-                return;
+                return true;
             }
-            hiddenInput.value = labelToId[typed] || "";
+            hiddenInput.value = labelToId.get(typed) || "";
+            return Boolean(hiddenInput.value);
         };
 
+        searchInput.addEventListener("input", () => {
+            searchInput.setCustomValidity("");
+            hiddenInput.value = "";
+            clearTimeout(searchTimer);
+            if (pendingSearch) pendingSearch.abort();
+            const term = searchInput.value.trim();
+            if (term.length < 2) {
+                suggestions.replaceChildren();
+                return;
+            }
+            searchTimer = setTimeout(async () => {
+                pendingSearch = new AbortController();
+                try {
+                    const response = await fetch(`/admin/network/tr069/cpe-options?search=${encodeURIComponent(term)}`, {signal: pendingSearch.signal});
+                    if (!response.ok) return;
+                    const options = await response.json();
+                    suggestions.replaceChildren();
+                    for (const item of options) {
+                        labelToId.set(item.label, item.id);
+                        const option = document.createElement("option");
+                        option.value = item.label;
+                        suggestions.appendChild(option);
+                    }
+                } catch (error) {
+                    if (error.name !== "AbortError") suggestions.replaceChildren();
+                }
+            }, 200);
+        });
         searchInput.addEventListener("change", syncHidden);
         searchInput.addEventListener("blur", syncHidden);
-        form.addEventListener("submit", syncHidden);
+        form.addEventListener("submit", (event) => {
+            if (!syncHidden()) {
+                event.preventDefault();
+                searchInput.setCustomValidity("Choose a CPE from the suggestions or clear this field to unlink.");
+                searchInput.reportValidity();
+            }
+        });
     }
 
     // Config action descriptions

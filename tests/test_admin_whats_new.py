@@ -193,6 +193,38 @@ def test_whats_new_index_ignores_invalid_status_filter(db_session, monkeypatch):
     assert response.context["status_error"] == "invalid"
 
 
+def test_whats_new_list_pages_after_search_and_keeps_global_stats(db_session):
+    for index in range(27):
+        db_session.add(
+            AdminWhatsNewItem(
+                title=f"Slide {index:02d}",
+                message="Launch notes",
+                button_text="Open",
+                button_link="/admin/dashboard",
+                status="featured" if index == 26 else "draft",
+            )
+        )
+    db_session.flush()
+    definition = admin_whats_new.WHATS_NEW_LIST
+    query = definition.build_query(search=None, filters={"status": None})
+
+    first, first_meta = admin_whats_new.page_items(db_session, query)
+    second, second_meta = admin_whats_new.page_items(db_session, query.with_page(2))
+    searched, searched_meta = admin_whats_new.page_items(
+        db_session,
+        definition.build_query(search="Slide 26", filters={"status": "featured"}),
+    )
+
+    assert first_meta.total_items == 27
+    assert len(first) == 25
+    assert first[0].title == "Slide 26"
+    assert second_meta.start_item == 26
+    assert len(second) == 2
+    assert searched_meta.total_items == 1
+    assert searched[0].title == "Slide 26"
+    assert admin_whats_new.get_stats(db_session)["total"] == 27
+
+
 def test_whats_new_status_update_uses_error_query_for_invalid_status(
     db_session, monkeypatch
 ):

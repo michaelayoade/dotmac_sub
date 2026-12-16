@@ -6,13 +6,32 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import case
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.admin_whats_new import AdminWhatsNewItem
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
+from app.services.query_builders import literal_contains_pattern
 
 VISIBLE_STATUSES = {"featured", "active"}
 ALL_STATUSES = ("draft", "featured", "active", "inactive", "archived")
+
+WHATS_NEW_LIST = ListDefinition(
+    key="admin-whats-new",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("priority", "Priority", sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("title", "Title", sortable=True),
+    ),
+    default_sort="priority",
+)
 
 
 def _normalize_datetime(value: str | None) -> datetime | None:
@@ -81,6 +100,49 @@ def list_items(db: Session, *, status: str | None = None) -> list[AdminWhatsNewI
     ).all()
 
 
+def page_items(
+    db: Session, query: ListQuery
+) -> tuple[list[AdminWhatsNewItem], PageMeta]:
+    """Read the filtered slide count and one stable page for the admin table."""
+    conditions = []
+    status = query.filter_value("status")
+    if status in ALL_STATUSES:
+        conditions.append(AdminWhatsNewItem.status == status)
+    if query.search:
+        pattern = literal_contains_pattern(query.search[:120])
+        conditions.append(
+            or_(
+                AdminWhatsNewItem.title.ilike(pattern, escape="\\"),
+                AdminWhatsNewItem.message.ilike(pattern, escape="\\"),
+            )
+        )
+    total = db.scalar(select(func.count(AdminWhatsNewItem.id)).where(*conditions)) or 0
+    meta = PageMeta.from_query(query, total)
+    page_query = query.with_page(meta.page)
+    order: Any
+    if query.sort_by == "title":
+        order = AdminWhatsNewItem.title
+    elif query.sort_by == "created_at":
+        order = AdminWhatsNewItem.created_at
+    else:
+        order = case((AdminWhatsNewItem.status == "featured", 1), else_=0)
+    direction = order.asc() if query.sort_dir == "asc" else order.desc()
+    items = list(
+        db.scalars(
+            select(AdminWhatsNewItem)
+            .where(*conditions)
+            .order_by(
+                direction,
+                AdminWhatsNewItem.created_at.desc(),
+                AdminWhatsNewItem.id.asc(),
+            )
+            .offset(page_query.offset)
+            .limit(page_query.per_page)
+        ).all()
+    )
+    return items, meta
+
+
 def get_item(db: Session, item_id: str) -> AdminWhatsNewItem | None:
     return db.get(AdminWhatsNewItem, item_id)
 
@@ -134,11 +196,14 @@ def set_status(db: Session, item: AdminWhatsNewItem, status: str) -> AdminWhatsN
 
 
 def get_stats(db: Session) -> dict[str, int]:
-    items = list_items(db)
     stats = dict.fromkeys(ALL_STATUSES, 0)
-    for item in items:
-        stats[item.status] = stats.get(item.status, 0) + 1
-    stats["total"] = len(items)
+    for status, count in db.execute(
+        select(AdminWhatsNewItem.status, func.count(AdminWhatsNewItem.id)).group_by(
+            AdminWhatsNewItem.status
+        )
+    ):
+        stats[status] = int(count)
+    stats["total"] = sum(stats.values())
     return stats
 
 

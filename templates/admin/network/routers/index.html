@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% from "components/ui/macros.html" import ambient_background, page_header, card, status_badge, empty_state, animation_styles %}
 
 {% from "admin/network/routers/_health.html" import health_badge %}
@@ -71,6 +72,7 @@
     {# Filters #}
     <div class="animate-fade-in-up" style="animation-delay: 75ms;">
         <form method="get" class="flex flex-col gap-3 sm:flex-row sm:items-end sm:flex-wrap">
+            <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
             <div class="flex-1 min-w-[200px]">
                 <label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Search</label>
                 <input type="text" name="search" value="{{ search or '' }}" placeholder="Name, IP, location..."
@@ -94,6 +96,8 @@
                     {% endfor %}
                 </select>
             </div>
+            <div class="w-44"><label for="router-sort" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Sort by</label><select id="router-sort" name="sort" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"><option value="name" {% if list_query.sort_by == 'name' %}selected{% endif %}>Name</option><option value="hostname" {% if list_query.sort_by == 'hostname' %}selected{% endif %}>Hostname</option><option value="management_ip" {% if list_query.sort_by == 'management_ip' %}selected{% endif %}>IP</option><option value="status" {% if list_query.sort_by == 'status' %}selected{% endif %}>Status</option><option value="created_at" {% if list_query.sort_by == 'created_at' %}selected{% endif %}>Created</option></select></div>
+            <select name="dir" aria-label="Sort direction" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option></select>
             <div class="flex gap-2">
                 <button type="submit" class="inline-flex h-[38px] items-center justify-center rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700">Filter</button>
                 {% if search or status_filter or health_filter %}
@@ -112,10 +116,10 @@
         <table class="w-full text-sm" data-dmui-table="sub-admin-network-routers-index-1">
             <thead>
                 <tr class="border-b border-slate-200 dark:border-slate-700 text-left text-slate-500 dark:text-slate-400">
-                    <th class="pb-3 pr-4 font-medium">Name</th>
-                    <th class="pb-3 pr-4 font-medium">IP</th>
+                    {{ sort_header(list_query, '/admin/network/routers', 'name', 'Name', entity='routers') }}
+                    {{ sort_header(list_query, '/admin/network/routers', 'management_ip', 'IP', entity='routers') }}
                     <th class="pb-3 pr-4 font-medium">Version</th>
-                    <th class="pb-3 pr-4 font-medium">Status</th>
+                    {{ sort_header(list_query, '/admin/network/routers', 'status', 'Status', entity='routers') }}
                     <th class="pb-3 pr-4 font-medium">Health{% if health_mode == 'shadow' %} <span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:bg-slate-700 dark:text-slate-300" title="Findings are visible but do not notify yet">Shadow</span>{% endif %}</th>
                     <th class="pb-3 pr-4 font-medium">Access</th>
                     <th class="pb-3 pr-4 font-medium">Location</th>
@@ -150,25 +154,7 @@
         </table>
     </div>
 
-    {# Pagination #}
-    {% if pagination and pagination.total_pages > 1 %}
-    <div class="mt-4 flex flex-col items-center justify-between gap-4 sm:flex-row">
-        <p class="text-sm text-slate-500 dark:text-slate-400">
-            Showing {{ pagination.start }} to {{ pagination.end }} of {{ pagination.total }} routers
-        </p>
-        <div class="flex items-center gap-2">
-            {% if pagination.has_prev %}
-            <a href="?page={{ pagination.page - 1 }}&limit={{ pagination.limit }}{% if search %}&search={{ search }}{% endif %}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if health_filter %}&health={{ health_filter }}{% endif %}"
-               class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Previous</a>
-            {% endif %}
-            <span class="text-sm text-slate-600 dark:text-slate-400">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
-            {% if pagination.has_next %}
-            <a href="?page={{ pagination.page + 1 }}&limit={{ pagination.limit }}{% if search %}&search={{ search }}{% endif %}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if health_filter %}&health={{ health_filter }}{% endif %}"
-               class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300">Next</a>
-            {% endif %}
-        </div>
-    </div>
-    {% endif %}
+    {{ list_pagination(list_query, page_meta, '/admin/network/routers', entity='routers') }}
     {% else %}
     {{ empty_state(
         "No Routers Found",

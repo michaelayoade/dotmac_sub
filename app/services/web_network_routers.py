@@ -16,6 +16,12 @@ from app.schemas.router_management import (
     RouterUpdate,
 )
 from app.services.credential_crypto import decrypt_credential
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.router_health import read_models as router_health_read_models
 from app.services.router_management.config import (
     RouterConfigService,
@@ -23,6 +29,22 @@ from app.services.router_management.config import (
 )
 from app.services.router_management.inventory import JumpHostInventory, RouterInventory
 from app.services.router_management.monitoring import RouterMonitoringService
+
+ROUTERS_LIST = ListDefinition(
+    key="admin-network-routers",
+    fields=(
+        ListFieldDefinition("name", "Router", searchable=True, sortable=True),
+        ListFieldDefinition("hostname", "Hostname", searchable=True, sortable=True),
+        ListFieldDefinition(
+            "management_ip", "Management IP", searchable=True, sortable=True
+        ),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("health", "Health", filterable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
 
 
 def _base_context(
@@ -51,35 +73,46 @@ def list_context(
     health: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
-    health_filter = (
-        health if health in router_health_read_models.HEALTH_FILTERS else None
+    effective_query = list_query or ROUTERS_LIST.build_query(
+        search=search,
+        filters={"status": status, "health": health},
+        page=(offset // limit) + 1,
+        per_page=limit,
     )
-    if health_filter:
-        # The health badge is derived (alerts + signals), so filter first and
-        # paginate in memory; the fleet is a few dozen routers.
-        everything = RouterInventory.list(
-            db, status=status, search=search, limit=1000, offset=0
-        )
-        badges = router_health_read_models.router_health_badges(
-            db, [r.id for r in everything]
-        )
-        wanted = router_health_read_models.filter_router_ids_by_health(
-            badges, health_filter
-        )
-        matched = [r for r in everything if wanted is None or r.id in wanted]
-        total = len(matched)
-        routers = matched[offset : offset + limit]
-    else:
-        total = RouterInventory.count(db, status=status, search=search)
-        routers = RouterInventory.list(
-            db, status=status, search=search, limit=limit, offset=offset
-        )
-        badges = router_health_read_models.router_health_badges(
-            db, [r.id for r in routers]
-        )
-    page = (offset // limit) + 1 if limit else 1
-    total_pages = max(1, (total + limit - 1) // limit) if limit else 1
+    if effective_query.definition != ROUTERS_LIST:
+        raise ValueError("Router list definition is required")
+    status = effective_query.filter_value("status")
+    health_filter = effective_query.filter_value("health")
+    if health_filter and health_filter not in router_health_read_models.HEALTH_FILTERS:
+        raise ValueError("Unsupported router health")
+    search = effective_query.search
+    health_clause = (
+        router_health_read_models.health_filter_clause(health_filter)
+        if health_filter
+        else None
+    )
+    total = RouterInventory.count(
+        db, status=status, search=search, extra_filter=health_clause
+    )
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    routers = RouterInventory.list(
+        db,
+        status=status,
+        search=search,
+        limit=effective_query.per_page,
+        offset=effective_query.offset,
+        order_by=effective_query.sort_by,
+        order_dir=effective_query.sort_dir,
+        extra_filter=health_clause,
+    )
+    badges = router_health_read_models.router_health_badges(db, [r.id for r in routers])
+    page = effective_query.page
+    limit = effective_query.per_page
+    offset = effective_query.offset
+    total_pages = page_meta.total_pages
     context = _base_context(request, db)
     context.update(
         {
@@ -94,6 +127,8 @@ def list_context(
             "status_filter": status,
             "search": search or "",
             "limit": limit,
+            "list_query": effective_query,
+            "page_meta": page_meta,
             "pagination": {
                 "page": page,
                 "limit": limit,

@@ -140,6 +140,12 @@ class IntegrationRun(Base):
             "id",
         ),
         Index(
+            "ix_integration_runs_installation_started_id",
+            "installation_id",
+            "started_at",
+            "id",
+        ),
+        Index(
             "ix_integration_runs_binding_started",
             "capability_binding_id",
             "started_at",

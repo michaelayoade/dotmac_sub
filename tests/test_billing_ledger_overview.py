@@ -2,14 +2,20 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app.models.billing import LedgerEntry, LedgerEntryType, LedgerSource
+from app.models.billing import (
+    Invoice,
+    InvoiceStatus,
+    LedgerEntry,
+    LedgerEntryType,
+    LedgerSource,
+)
 from app.models.subscriber import Reseller, Subscriber
 from app.services.web_billing_ledger import (
     CustomerLedgerQuery,
@@ -156,6 +162,53 @@ def test_ledger_totals_cover_full_filtered_cohort_not_display_limit(
     assert len(state["entries"]) == 200
     assert state["ledger_totals"]["credit_count"] == 205
     assert state["ledger_totals"]["credit_amounts"] == {"NGN": Decimal("2050.00")}
+
+
+def test_global_ledger_pages_across_native_entries_and_invoices(db_session, subscriber):
+    start = datetime(2026, 5, 1, tzinfo=UTC)
+    entries = [
+        _create_ledger_entry(
+            db_session,
+            account_id=subscriber.id,
+            entry_type=LedgerEntryType.credit,
+            amount="1.00",
+            effective_date=start + timedelta(days=index),
+        )
+        for index in range(11)
+    ]
+    invoice = Invoice(
+        account_id=subscriber.id,
+        status=InvoiceStatus.issued,
+        total=Decimal("5.00"),
+        balance_due=Decimal("5.00"),
+        currency="NGN",
+        issued_at=datetime(2026, 6, 1, tzinfo=UTC),
+        is_proforma=False,
+    )
+    db_session.add(invoice)
+    db_session.commit()
+
+    first = build_ledger_entries_data(
+        db_session, customer_ref=str(subscriber.id), entry_type=None, per_page=10
+    )
+    second = build_ledger_entries_data(
+        db_session,
+        customer_ref=str(subscriber.id),
+        entry_type=None,
+        page=2,
+        per_page=10,
+    )
+
+    assert first["page_meta"].total_items == 12
+    assert first["page_meta"].has_next
+    assert second["page_meta"].page == 2
+    assert [row.id for row in first["entries"]] == [
+        invoice.id,
+        *(row.id for row in reversed(entries[2:])),
+    ]
+    assert [row.id for row in second["entries"]] == [entries[1].id, entries[0].id]
+    assert first["ledger_totals"]["credit_count"] == 11
+    assert first["ledger_totals"]["debit_count"] == 1
 
 
 def test_build_ledger_entries_data_applies_custom_date_range(db_session, subscriber):

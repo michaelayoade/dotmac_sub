@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from urllib.parse import quote_plus
 
 from sqlalchemy.orm import Session
@@ -11,7 +12,19 @@ from starlette.requests import Request
 
 from app.models.tr069 import Tr069AcsServer
 from app.services import tr069 as tr069_service
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.tr069_presets import presets as presets_service
+
+PRESET_LIST = ListDefinition(
+    key="tr069-presets",
+    fields=(
+        ListFieldDefinition("_id", "ID", sortable=True),
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("acs_server_id", "ACS server", filterable=True),
+    ),
+    default_sort="_id",
+    default_sort_dir="asc",
+)
 
 
 def _servers(db: Session) -> list[Tr069AcsServer]:
@@ -41,17 +54,50 @@ def list_context(
     acs_server_id: str | None = None,
     status: str | None = None,
     message: str | None = None,
+    search: str | None = None,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
 ) -> dict[str, object]:
     from app.web.admin import get_current_user, get_sidebar_stats
 
     servers = _servers(db)
     selected = _selected_server_id(servers, acs_server_id)
 
-    presets: list[object] = []
+    query = PRESET_LIST.build_query(
+        search=(search or "")[:120],
+        filters={"acs_server_id": selected},
+        sort_by=sort_by if sort_by == "_id" else None,
+        sort_dir=sort_dir if sort_dir in {"asc", "desc"} else None,
+        page=max(1, page),
+        per_page=per_page if per_page in PRESET_LIST.per_page_options else 25,
+    )
+
+    presets: list[dict[str, Any]] = []
+    page_meta = PageMeta.from_query(query, 0)
     error = None
     if selected:
         try:
-            presets = list(presets_service.list(db, selected))
+            presets, total = presets_service.list_page(
+                db,
+                selected,
+                search=query.search,
+                sort_dir=query.sort_dir,
+                limit=query.per_page,
+                skip=query.offset,
+            )
+            page_meta = PageMeta.from_query(query, total)
+            if page_meta.page != query.page:
+                query = query.with_page(page_meta.page)
+                presets, _ = presets_service.list_page(
+                    db,
+                    selected,
+                    search=query.search,
+                    sort_dir=query.sort_dir,
+                    limit=query.per_page,
+                    skip=query.offset,
+                )
         except Exception as exc:
             error = str(exc)
 
@@ -64,6 +110,8 @@ def list_context(
         "servers": servers,
         "selected_server_id": selected or "",
         "presets": presets,
+        "list_query": query,
+        "page_meta": page_meta,
         "error": error,
         "status": status,
         "message": message,

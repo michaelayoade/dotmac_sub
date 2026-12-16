@@ -29,6 +29,7 @@ from app.services import web_network_onts as web_network_onts_service
 from app.services import web_network_operations as web_network_operations_service
 from app.services.audit_helpers import build_audit_activities
 from app.services.auth_dependencies import has_permission, require_permission
+from app.services.list_query import ListQuery, PageMeta
 from app.services.network import ont_web_forms as ont_web_forms_service
 from app.services.network.ont_commissioning import (
     active_candidate_for_ont,
@@ -213,11 +214,23 @@ def onts_list(
     pppoe_health: str | None = None,
     order_by: str = "serial_number",
     order_dir: str = "asc",
+    sort: str | None = None,
+    dir: str | None = None,
     page: int = 1,
-    per_page: int = Query(50, ge=10, le=500),
+    per_page: int | None = Query(None, ge=10, le=500),
     db: Session = Depends(get_db),
-) -> HTMLResponse:
+) -> HTMLResponse | RedirectResponse:
     """List all ONT/CPE devices with advanced filtering."""
+    allowed_sizes = (10, 25, 50, 100)
+    if per_page is not None and per_page not in allowed_sizes:
+        replacement = min(allowed_sizes, key=lambda size: (abs(size - per_page), size))
+        return RedirectResponse(
+            str(request.url.include_query_params(per_page=replacement)),
+            status_code=303,
+        )
+    effective_per_page = per_page or 25
+    effective_order_by = (sort or order_by) if view == "list" else order_by
+    effective_order_dir = (dir or order_dir) if view == "list" else order_dir
     page_data = web_network_core_devices_service.onts_list_page_data(
         db,
         view=view,
@@ -233,22 +246,111 @@ def onts_list(
         search=search,
         vendor=vendor,
         pppoe_health=pppoe_health,
-        order_by=order_by,
-        order_dir=order_dir,
+        order_by=effective_order_by,
+        order_dir=effective_order_dir,
         page=page,
-        per_page=per_page,
+        per_page=effective_per_page,
     )
     context = _base_context(request, db, active_page="onts")
     context.update(page_data)
-    unconfigured_data = (
-        web_network_ont_autofind_service.build_unconfigured_onts_page_data(
-            db,
-            search=search,
-            olt_id=olt_id,
-            view=candidate_view,
-            resolution=resolution,
+    active_filters = cast(dict[str, Any], page_data["filters"])
+    if active_filters["view"] in {"list", "diagnostics"}:
+        definition = (
+            web_network_core_devices_service.ONT_DIAGNOSTICS_LIST
+            if active_filters["view"] == "diagnostics"
+            else web_network_core_devices_service.ONT_FLEET_LIST
         )
-    )
+        try:
+            active_query = definition.build_query(
+                search=search,
+                filters={
+                    key: (
+                        page_data["status_filter"]
+                        if key == "status"
+                        else active_filters.get(key)
+                    )
+                    for key in definition.filterable_keys
+                },
+                sort_by=effective_order_by
+                if active_filters["view"] == "list"
+                else None,
+                sort_dir=effective_order_dir
+                if active_filters["view"] == "list"
+                else None,
+                page=page,
+                per_page=effective_per_page,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        active_pagination = cast(
+            dict[str, Any],
+            page_data[
+                "diagnostics_pagination"
+                if active_filters["view"] == "diagnostics"
+                else "pagination"
+            ],
+        )
+        active_page_meta = PageMeta.from_query(
+            active_query, int(active_pagination["total"])
+        )
+        context["active_ont_list_query"] = active_query.with_page(active_page_meta.page)
+        context["active_ont_page_meta"] = active_page_meta
+        if active_page_meta.page != page:
+            return RedirectResponse(
+                cast(ListQuery, context["active_ont_list_query"]).url(
+                    "/admin/network/onts"
+                ),
+                status_code=303,
+            )
+    else:
+        context["active_ont_list_query"] = None
+        context["active_ont_page_meta"] = None
+    if view == "unconfigured":
+        try:
+            candidate_query = (
+                web_network_ont_autofind_service.UNCONFIGURED_ONTS_LIST.build_query(
+                    search=search,
+                    filters={
+                        "view": "unconfigured",
+                        "candidate_view": candidate_view,
+                        "resolution": resolution,
+                        "olt_id": olt_id,
+                    },
+                    sort_by=sort,
+                    sort_dir=dir,
+                    page=page,
+                    per_page=effective_per_page,
+                )
+            )
+            unconfigured_data = (
+                web_network_ont_autofind_service.build_unconfigured_onts_page_data(
+                    db,
+                    search=search,
+                    olt_id=olt_id,
+                    view=candidate_view,
+                    resolution=resolution,
+                    list_query=candidate_query,
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if cast(PageMeta, unconfigured_data["page_meta"]).page != page:
+            return RedirectResponse(
+                cast(ListQuery, unconfigured_data["list_query"]).url(
+                    "/admin/network/onts"
+                ),
+                status_code=303,
+            )
+    else:
+        unconfigured_data = {
+            "entries": [],
+            "selected_view": "active",
+            "selected_resolution": "",
+            "stats": web_network_ont_autofind_service.unconfigured_ont_stats(db),
+            "olts": [],
+            "list_query": None,
+            "page_meta": None,
+        }
     context["unconfigured_entries"] = unconfigured_data["entries"]
     context["unconfigured_selected_view"] = unconfigured_data["selected_view"]
     context["unconfigured_selected_resolution"] = unconfigured_data[
@@ -256,6 +358,8 @@ def onts_list(
     ]
     context["unconfigured_stats"] = unconfigured_data["stats"]
     context["unconfigured_olts"] = unconfigured_data["olts"]
+    context["unconfigured_list_query"] = unconfigured_data["list_query"]
+    context["unconfigured_page_meta"] = unconfigured_data["page_meta"]
     context["status"] = status
     context["message"] = message
     context["firmware_images"] = web_network_onts_service.get_active_firmware_images(db)

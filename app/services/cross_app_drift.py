@@ -20,10 +20,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlencode
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.billing import (
@@ -62,8 +62,26 @@ from app.models.cross_app_drift import (
 from app.models.radius_active_session import RadiusActiveSession
 from app.models.subscriber import Subscriber
 from app.services.common import round_money, to_decimal
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
+from app.services.query_builders import literal_contains_pattern
 
 logger = logging.getLogger(__name__)
+
+DRIFT_FINDINGS_LIST = ListDefinition(
+    key="drift-findings",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("severity", "Severity", filterable=True),
+        ListFieldDefinition("check", "Check", filterable=True),
+        ListFieldDefinition("entity_type", "Entity type", filterable=True),
+        ListFieldDefinition("owner", "Owner", filterable=True),
+        ListFieldDefinition("priority", "Priority", sortable=True),
+        ListFieldDefinition("last_seen_at", "Last seen", sortable=True),
+        ListFieldDefinition("occurrences", "Occurrences", sortable=True),
+    ),
+    default_sort="priority",
+)
 
 # A subscriber holding any of these is legitimately entitled to service.
 _SERVICEABLE_STATUSES = {SubscriptionStatus.active, SubscriptionStatus.pending}
@@ -1409,8 +1427,11 @@ def drift_findings_context(
     check: str | None = None,
     entity_type: str | None = None,
     owner: str | None = None,
+    search: str | None = None,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
     page: int = 1,
-    per_page: int = 50,
+    per_page: int = 25,
 ) -> dict:
     """Filterable admin-table view: what's broken, how bad, who owns it, what to
     do, and the evidence — with SLA ageing and recurrence. ``status`` accepts a
@@ -1418,54 +1439,120 @@ def drift_findings_context(
     suggested owner. Read-only.
     """
     now = datetime.now(UTC)
-    query = select(CrossAppDriftFinding)
-    if status and status != "all":
-        query = query.where(CrossAppDriftFinding.status == status)
-    if severity:
-        query = query.where(CrossAppDriftFinding.severity == severity)
-    if check:
-        query = query.where(CrossAppDriftFinding.check_name == check)
-    if entity_type:
-        query = query.where(CrossAppDriftFinding.entity_type == entity_type)
-    findings = list(db.scalars(query).all())
-    if owner:
-        needle = owner.lower()
-        findings = [
-            f
-            for f in findings
-            if needle in str((f.details or {}).get("suggested_owner") or "").lower()
-        ]
-    findings.sort(
-        key=lambda f: (
-            0 if f.status == STATUS_OPEN else 1,
-            -SEVERITY_ORDER.get(f.severity, 0),
-            -f.occurrences,
-        )
+    list_query = DRIFT_FINDINGS_LIST.build_query(
+        search=(search or "")[:120],
+        filters={
+            "status": status or "all",
+            "severity": severity,
+            "check": check,
+            "entity_type": entity_type,
+            "owner": owner,
+        },
+        sort_by=sort_by if sort_by in DRIFT_FINDINGS_LIST.sortable_keys else None,
+        sort_dir=sort_dir if sort_dir in {"asc", "desc"} else None,
+        page=max(1, page),
+        per_page=per_page if per_page in DRIFT_FINDINGS_LIST.per_page_options else 25,
     )
-    rows = [_finding_row(f, now) for f in findings]
-    total = len(rows)
-    start = (page - 1) * per_page
-    page_rows = rows[start : start + per_page]
-    total_pages = max(1, (total + per_page - 1) // per_page)
+    conditions = []
+    if status and status != "all":
+        conditions.append(CrossAppDriftFinding.status == status)
+    if severity:
+        conditions.append(CrossAppDriftFinding.severity == severity)
+    if check:
+        conditions.append(CrossAppDriftFinding.check_name == check)
+    if entity_type:
+        conditions.append(CrossAppDriftFinding.entity_type == entity_type)
+    if owner:
+        conditions.append(
+            CrossAppDriftFinding.details["suggested_owner"]
+            .as_string()
+            .ilike(literal_contains_pattern(owner[:120]), escape="\\")
+        )
+    if list_query.search:
+        pattern = literal_contains_pattern(list_query.search)
+        conditions.append(
+            or_(
+                CrossAppDriftFinding.check_name.ilike(pattern, escape="\\"),
+                CrossAppDriftFinding.entity_type.ilike(pattern, escape="\\"),
+                CrossAppDriftFinding.canonical_entity_id.ilike(pattern, escape="\\"),
+                CrossAppDriftFinding.fingerprint.ilike(pattern, escape="\\"),
+            )
+        )
+    total = (
+        db.scalar(select(func.count(CrossAppDriftFinding.id)).where(*conditions)) or 0
+    )
+    page_meta = PageMeta.from_query(list_query, total)
+    list_query = list_query.with_page(page_meta.page)
+    priority = case(SEVERITY_ORDER, value=CrossAppDriftFinding.severity, else_=-1)
+    order: Any
+    if list_query.sort_by == "last_seen_at":
+        order = CrossAppDriftFinding.last_seen_at
+    elif list_query.sort_by == "occurrences":
+        order = CrossAppDriftFinding.occurrences
+    else:
+        order = priority
+    direction = order.asc() if list_query.sort_dir == "asc" else order.desc()
+    findings = list(
+        db.scalars(
+            select(CrossAppDriftFinding)
+            .where(*conditions)
+            .order_by(
+                case((CrossAppDriftFinding.status == STATUS_OPEN, 0), else_=1),
+                direction,
+                CrossAppDriftFinding.occurrences.desc(),
+                CrossAppDriftFinding.id.asc(),
+            )
+            .offset(list_query.offset)
+            .limit(list_query.per_page)
+        ).all()
+    )
+    page_rows = [_finding_row(f, now) for f in findings]
 
-    # Filter option lists + top-level counts are global so the summary cards
-    # don't change meaning when the table is filtered.
-    all_findings = list(db.scalars(select(CrossAppDriftFinding)).all())
+    # Filter options and SLA counts remain global while reading only scalar
+    # values; the page projection above is the only entity read.
+    checks = sorted(
+        db.scalars(select(CrossAppDriftFinding.check_name).distinct()).all()
+    )
+    entity_types = sorted(
+        db.scalars(select(CrossAppDriftFinding.entity_type).distinct()).all()
+    )
+    breached_count = (
+        db.scalar(
+            select(func.count(CrossAppDriftFinding.id)).where(
+                CrossAppDriftFinding.status == STATUS_OPEN,
+                or_(
+                    and_(
+                        CrossAppDriftFinding.severity == SEVERITY_CRITICAL,
+                        CrossAppDriftFinding.first_seen_at
+                        < now - _SLA_WINDOWS[SEVERITY_CRITICAL],
+                    ),
+                    and_(
+                        CrossAppDriftFinding.severity == SEVERITY_HIGH,
+                        CrossAppDriftFinding.first_seen_at
+                        < now - _SLA_WINDOWS[SEVERITY_HIGH],
+                    ),
+                ),
+            )
+        )
+        or 0
+    )
     return {
         "findings": page_rows,
         "total": total,
-        "page": page,
-        "per_page": per_page,
-        "total_pages": total_pages,
-        "has_previous_page": page > 1,
-        "has_next_page": page < total_pages,
+        "list_query": list_query,
+        "page_meta": page_meta,
+        "page": page_meta.page,
+        "per_page": page_meta.per_page,
+        "total_pages": page_meta.total_pages,
+        "has_previous_page": page_meta.has_previous,
+        "has_next_page": page_meta.has_next,
         "status": status or "",
         "severity": severity or "",
         "check": check or "",
         "entity_type": entity_type or "",
         "owner": owner or "",
-        "checks": sorted({f.check_name for f in all_findings}),
-        "entity_types": sorted({f.entity_type for f in all_findings}),
+        "checks": checks,
+        "entity_types": entity_types,
         "severities": [
             SEVERITY_CRITICAL,
             SEVERITY_HIGH,
@@ -1474,9 +1561,5 @@ def drift_findings_context(
         ],
         "statuses": [STATUS_OPEN, STATUS_WAIVED, STATUS_RESOLVED, "all"],
         "open_by_severity": open_findings_by_severity(db),
-        "breached_count": sum(
-            1
-            for f in all_findings
-            if f.status == STATUS_OPEN and sla_status(f, now)["breached"]
-        ),
+        "breached_count": breached_count,
     }

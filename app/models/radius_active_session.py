@@ -31,6 +31,7 @@ class RadiusActiveSession(Base):
     __tablename__ = "radius_active_sessions"
     __table_args__ = (
         Index("ix_radius_active_sessions_subscription_id", "subscription_id"),
+        Index("ix_radius_active_sessions_start_id", "session_start", "id"),
         UniqueConstraint(
             "acct_session_id",
             "nas_device_id",

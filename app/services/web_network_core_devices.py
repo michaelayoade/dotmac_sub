@@ -40,6 +40,7 @@ from app.services.web_network_core_devices_forms import (
 )
 from app.services.web_network_core_devices_inventory import (
     NETWORK_DEVICE_LIST_DEFINITION,
+    OLTS_LIST,
     _device_matches_search,
     build_network_device_list_query,
     collect_devices,
@@ -53,6 +54,8 @@ from app.services.web_network_core_devices_views import (
     BACKUP_OVERVIEW_LIST_DEFINITION,
     OFFLINE_REASON_DISPLAY,
     ONLINE_STATUS_CLASSES,
+    ONT_DIAGNOSTICS_LIST,
+    ONT_FLEET_LIST,
     SIGNAL_QUALITY_CLASSES,
     _classify_ont_signal,
     _subscriber_display_name,
@@ -102,6 +105,9 @@ __all__ = [
     "_device_matches_search",
     "BACKUP_OVERVIEW_LIST_DEFINITION",
     "NETWORK_DEVICE_LIST_DEFINITION",
+    "OLTS_LIST",
+    "ONT_DIAGNOSTICS_LIST",
+    "ONT_FLEET_LIST",
     "build_network_device_list_query",
     "collect_devices",
     "compute_device_stats",

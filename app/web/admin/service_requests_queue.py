@@ -1,5 +1,6 @@
 """Admin queue for reseller service requests (new connections / installs)."""
 
+from typing import cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -11,6 +12,7 @@ from app.db import get_db
 from app.services import reseller_service_requests
 from app.services import web_service_requests as web_service_requests_service
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery
 
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/service-requests", tags=["web-admin-service-requests"])
@@ -24,13 +26,33 @@ router = APIRouter(prefix="/service-requests", tags=["web-admin-service-requests
 def service_requests_list(
     request: Request,
     status: str | None = None,
+    serviceability: str | None = None,
+    search: str = "",
+    sort: str = "created_at",
+    dir: str = "desc",
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    state = web_service_requests_service.list_data(
-        db, status=status, page=page, per_page=per_page
-    )
+    try:
+        list_query = web_service_requests_service.SERVICE_REQUESTS_LIST.build_query(
+            search=search,
+            filters={"status": status, "serviceability": serviceability},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_service_requests_service.list_data(
+            db, status=status, page=page, per_page=per_page, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    resolved_query = cast(ListQuery, state["list_query"])
+    if resolved_query != list_query:
+        return RedirectResponse(
+            resolved_query.url("/admin/service-requests"), status_code=303
+        )
     from app.web.admin import get_current_user, get_sidebar_stats
 
     return templates.TemplateResponse(

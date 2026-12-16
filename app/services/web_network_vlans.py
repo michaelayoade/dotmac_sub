@@ -14,6 +14,12 @@ from app.schemas.network import VlanCreate, VlanUpdate
 from app.services import catalog as catalog_service
 from app.services import network as network_service
 from app.services.common import coerce_uuid
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +53,19 @@ PURPOSE_DISPLAY: dict[str, dict[str, str]] = {
 VLAN_PURPOSE_CHOICES: list[dict[str, str]] = [
     {"value": p.value, "label": PURPOSE_DISPLAY[p.value]["label"]} for p in VlanPurpose
 ]
+
+VLANS_LIST = ListDefinition(
+    key="network-vlans",
+    fields=(
+        ListFieldDefinition("tag", "VLAN ID", searchable=True, sortable=True),
+        ListFieldDefinition("name", "Name", searchable=True, sortable=True),
+        ListFieldDefinition("olt_id", "OLT", filterable=True),
+        ListFieldDefinition("purpose", "Purpose", filterable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+    ),
+    default_sort="tag",
+    default_sort_dir="asc",
+)
 
 
 def _vlan_usage_counts(db, vlan_ids: Sequence[object]) -> dict[str, dict[str, int]]:
@@ -85,37 +104,61 @@ def build_vlans_list_data(
     search: str | None = None,
     page: int = 1,
     per_page: int = 25,
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
+    effective_query = list_query or VLANS_LIST.build_query(
+        search=search,
+        filters={"olt_id": olt_device_id, "purpose": None},
+        page=page,
+        per_page=per_page,
+    )
+    if effective_query.definition != VLANS_LIST:
+        raise ValueError("VLAN list definition is required")
     try:
-        selected_olt_id = coerce_uuid(olt_device_id) if olt_device_id else None
-    except (TypeError, ValueError):
-        selected_olt_id = None
-    search_filter = (search or "").strip()
+        olt_value = effective_query.filter_value("olt_id")
+        selected_olt_id = coerce_uuid(olt_value) if olt_value else None
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid OLT filter") from exc
+    search_filter = effective_query.search or ""
     base_filters: list[ColumnElement[bool]] = [Vlan.is_active.is_(True)]
     if selected_olt_id:
         base_filters.append(Vlan.olt_device_id == selected_olt_id)
 
     list_filters: list[ColumnElement[bool]] = list(base_filters)
+    purpose_value = effective_query.filter_value("purpose")
+    if purpose_value:
+        if purpose_value not in {item.value for item in VlanPurpose}:
+            raise ValueError("Unsupported VLAN purpose")
+        list_filters.append(Vlan.purpose == VlanPurpose(purpose_value))
     if search_filter:
-        pattern = f"%{search_filter}%"
+        escaped = (
+            search_filter.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
         search_conditions: list[ColumnElement[bool]] = [
-            Vlan.name.ilike(pattern),
-            Vlan.description.ilike(pattern),
+            Vlan.name.ilike(pattern, escape="\\"),
+            Vlan.description.ilike(pattern, escape="\\"),
         ]
         if search_filter.isdigit():
             search_conditions.append(Vlan.tag == int(search_filter))
         list_filters.append(or_(*search_conditions))
 
     total = db.scalar(select(func.count(Vlan.id)).where(*list_filters)) or 0
-    total_pages = max(1, (total + per_page - 1) // per_page)
-    page = min(page, total_pages)
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    sort_column = {"tag": Vlan.tag, "name": Vlan.name, "created_at": Vlan.created_at}[
+        effective_query.sort_by
+    ]
+    sort_order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
     vlans = db.scalars(
         select(Vlan)
         .options(joinedload(Vlan.olt_device))
         .where(*list_filters)
-        .order_by(Vlan.tag, Vlan.name)
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        .order_by(sort_order, Vlan.id.asc())
+        .offset(effective_query.offset)
+        .limit(effective_query.per_page)
     ).all()
     olt_devices = db.scalars(
         select(OLTDevice).where(OLTDevice.is_active.is_(True)).order_by(OLTDevice.name)
@@ -145,12 +188,15 @@ def build_vlans_list_data(
             "internet": stats_row[2],
         },
         "purpose_display": PURPOSE_DISPLAY,
+        "purpose_choices": VLAN_PURPOSE_CHOICES,
         "pagination": {
-            "page": page,
-            "per_page": per_page,
+            "page": effective_query.page,
+            "per_page": effective_query.per_page,
             "total": total,
-            "total_pages": total_pages,
+            "total_pages": page_meta.total_pages,
         },
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

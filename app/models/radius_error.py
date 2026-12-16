@@ -43,6 +43,12 @@ class RadiusAuthError(Base):
     __table_args__ = (
         Index("ix_radius_auth_errors_username", "username"),
         Index("ix_radius_auth_errors_occurred_at", "occurred_at"),
+        Index(
+            "ix_radius_auth_errors_type_occurred_id",
+            "error_type",
+            "occurred_at",
+            "id",
+        ),
         Index("ix_radius_auth_errors_nas", "nas_device_id"),
         Index("ix_radius_auth_errors_subscriber", "subscriber_id"),
     )

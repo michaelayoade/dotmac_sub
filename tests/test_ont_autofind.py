@@ -515,6 +515,29 @@ def test_build_unconfigured_onts_page_data_supports_history_filters(db_session):
     ]
 
 
+def test_unconfigured_ont_candidates_count_before_page_and_keep_tab(db_session):
+    olt = OLTDevice(name="OLT-Candidate-Page", mgmt_ip="198.51.100.221", is_active=True)
+    db_session.add(olt)
+    db_session.flush()
+    db_session.add_all(
+        OltAutofindCandidate(
+            olt_id=olt.id,
+            fsp=f"0/3/{index}",
+            serial_number=f"PAGED-ONT-{index:03}",
+            is_active=True,
+        )
+        for index in range(27)
+    )
+    db_session.flush()
+
+    data = autofind_service.build_unconfigured_onts_page_data(
+        db_session, search="PAGED-ONT", page=2
+    )
+    assert data["page_meta"].total_items == 27
+    assert len(data["entries"]) == 2
+    assert "view=unconfigured" in data["list_query"].url("/admin/network/onts")
+
+
 def test_build_unconfigured_onts_page_data_searches_hex_serial_variants(db_session):
     olt = OLTDevice(name="OLT-Hex-Search", mgmt_ip="198.51.100.208", is_active=True)
     db_session.add(olt)

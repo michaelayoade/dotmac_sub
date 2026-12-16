@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -31,7 +31,7 @@ def _base_context(request: Request, db: Session, active_page: str) -> dict:
 @router.get(
     "/pon-interfaces",
     response_class=HTMLResponse,
-    dependencies=[Depends(require_permission("network:pon:read"))],
+    dependencies=[Depends(require_permission("network:olt:read"))],
 )
 def pon_interfaces_list(
     request: Request,
@@ -39,18 +39,33 @@ def pon_interfaces_list(
     status: str | None = None,
     olt_id: str | None = None,
     aliased: str | None = None,
+    sort: str = "olt_name",
+    dir: str = "asc",
+    page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
-) -> HTMLResponse:
-    context = _base_context(request, db, active_page="pon-interfaces")
-    context.update(
-        web_network_pon_interfaces_service.build_page_data(
-            db,
+) -> Response:
+    try:
+        list_query = web_network_pon_interfaces_service.PON_INTERFACES_LIST.build_query(
             search=search,
-            status=status,
-            olt_id=olt_id,
-            aliased=aliased,
+            filters={"status": status, "olt_id": olt_id, "aliased": aliased},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
         )
-    )
+        page_data = web_network_pon_interfaces_service.build_page_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if page_data["page_meta"].page != page:
+        return RedirectResponse(
+            url=page_data["list_query"].url("/admin/network/pon-interfaces"),
+            status_code=303,
+        )
+    context = _base_context(request, db, active_page="pon-interfaces")
+    context.update(page_data)
     return templates.TemplateResponse(
         "admin/network/pon_interfaces/index.html", context
     )
@@ -58,7 +73,7 @@ def pon_interfaces_list(
 
 @router.post(
     "/pon-interfaces/description",
-    dependencies=[Depends(require_permission("network:pon:write"))],
+    dependencies=[Depends(require_permission("network:olt:write"))],
 )
 def pon_interface_save_description(
     request: Request,

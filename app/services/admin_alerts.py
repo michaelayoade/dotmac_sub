@@ -27,8 +27,29 @@ from app.models.rbac import (
 )
 from app.models.system_user import SystemUser
 from app.services import settings_spec
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 logger = logging.getLogger(__name__)
+
+ALERTS_LIST = ListDefinition(
+    key="admin-operational-alerts",
+    fields=(
+        ListFieldDefinition("title", "Alert", searchable=True, sortable=True),
+        ListFieldDefinition("priority", "Priority", sortable=True),
+        ListFieldDefinition("last_seen_at", "Last seen", sortable=True),
+        ListFieldDefinition("category", "Category", filterable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("severity", "Severity", filterable=True),
+        ListFieldDefinition("source", "Source", filterable=True),
+    ),
+    default_sort="priority",
+    default_sort_dir="asc",
+)
 
 INFRASTRUCTURE_ALERT_PREFIX = "infrastructure:"
 _SEVERITY_RANK = {
@@ -296,7 +317,25 @@ def alerts_context(
     source: str | None,
     page: int = 1,
     per_page: int = 25,
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
+    effective_query = list_query or ALERTS_LIST.build_query(
+        search=None,
+        filters={
+            "category": category,
+            "status": status,
+            "severity": severity,
+            "source": source,
+        },
+        page=page,
+        per_page=per_page,
+    )
+    if effective_query.definition != ALERTS_LIST:
+        raise ValueError("Operational alerts list definition is required")
+    category = effective_query.filter_value("category")
+    status = effective_query.filter_value("status")
+    severity = effective_query.filter_value("severity")
+    source = effective_query.filter_value("source")
     query = db.query(AdminAlert)
     if category:
         query = query.filter(AdminAlert.category == category)
@@ -306,28 +345,62 @@ def alerts_context(
         query = query.filter(AdminAlert.severity == AlertSeverity(severity))
     if source:
         query = query.filter(AdminAlert.source == source)
+    if effective_query.search:
+        escaped = (
+            effective_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                AdminAlert.title.ilike(pattern, escape="\\"),
+                AdminAlert.summary.ilike(pattern, escape="\\"),
+                AdminAlert.fingerprint.ilike(pattern, escape="\\"),
+            )
+        )
 
     total = query.count()
-    alerts = (
-        query.order_by(
-            AdminAlert.status.asc(),
-            AdminAlert.severity.desc(),
-            AdminAlert.last_seen_at.desc(),
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    if effective_query.sort_by == "priority":
+        if effective_query.sort_dir == "asc":
+            ordered_query = query.order_by(
+                AdminAlert.status.asc(),
+                AdminAlert.severity.desc(),
+                AdminAlert.last_seen_at.desc(),
+            )
+        else:
+            ordered_query = query.order_by(
+                AdminAlert.status.desc(),
+                AdminAlert.severity.asc(),
+                AdminAlert.last_seen_at.asc(),
+            )
+    else:
+        sort_column = {
+            "title": AdminAlert.title,
+            "last_seen_at": AdminAlert.last_seen_at,
+        }[effective_query.sort_by]
+        ordered_query = query.order_by(
+            sort_column.asc()
+            if effective_query.sort_dir == "asc"
+            else sort_column.desc()
         )
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+    alerts = (
+        ordered_query.order_by(AdminAlert.id.asc())
+        .offset(effective_query.offset)
+        .limit(effective_query.per_page)
         .all()
     )
     counts = _alert_counts(db)
-    total_pages = max(1, (total + per_page - 1) // per_page)
     return {
         "alerts": alerts,
         "total": total,
-        "page": page,
-        "per_page": per_page,
-        "total_pages": total_pages,
-        "has_previous_page": page > 1,
-        "has_next_page": page < total_pages,
+        "page": effective_query.page,
+        "per_page": effective_query.per_page,
+        "total_pages": page_meta.total_pages,
+        "has_previous_page": page_meta.has_previous,
+        "has_next_page": page_meta.has_next,
         "category": category or "",
         "status": status or "",
         "severity": severity or "",
@@ -342,6 +415,8 @@ def alerts_context(
         ],
         "statuses": list(AlertStatus),
         "severities": list(AlertSeverity),
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

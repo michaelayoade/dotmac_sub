@@ -13,6 +13,12 @@ from starlette.requests import Request
 
 from app.models.network import AuthorizationPreset, OLTDevice, OntAssignment, OntUnit
 from app.models.ont_autofind import OltAutofindCandidate
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.network._common import normalize_mac_address
 from app.services.network.olt_web_audit import log_olt_audit_event
 from app.services.network.serial_utils import normalize as normalize_serial
@@ -21,6 +27,21 @@ from app.services.network.serial_utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+UNCONFIGURED_ONTS_LIST = ListDefinition(
+    key="admin-unconfigured-onts",
+    fields=(
+        ListFieldDefinition("serial_number", "Serial", searchable=True, sortable=True),
+        ListFieldDefinition("last_seen_at", "Last seen", sortable=True),
+        ListFieldDefinition("olt_name", "OLT", searchable=True, sortable=True),
+        ListFieldDefinition("view", "Tab", filterable=True),
+        ListFieldDefinition("candidate_view", "View", filterable=True),
+        ListFieldDefinition("resolution", "Resolution", filterable=True),
+        ListFieldDefinition("olt_id", "OLT", filterable=True),
+    ),
+    default_sort="last_seen_at",
+    default_sort_dir="desc",
+)
 
 
 def _normalize_serial(value: str | None) -> str:
@@ -494,6 +515,45 @@ def refresh_autofind_from_olt_audited(
     return ok, message, stats
 
 
+def unconfigured_ont_stats(db: Session) -> dict[str, object]:
+    """Small global summary for every ONT inventory tab."""
+    active_total = (
+        db.scalar(
+            select(func.count())
+            .select_from(OltAutofindCandidate)
+            .where(OltAutofindCandidate.is_active.is_(True))
+        )
+        or 0
+    )
+    history_total = (
+        db.scalar(
+            select(func.count())
+            .select_from(OltAutofindCandidate)
+            .where(OltAutofindCandidate.is_active.is_(False))
+        )
+        or 0
+    )
+    last_seen = db.scalar(
+        select(func.max(OltAutofindCandidate.last_seen_at)).where(
+            OltAutofindCandidate.is_active.is_(True)
+        )
+    )
+    olts_with_candidates = (
+        db.scalar(
+            select(func.count(func.distinct(OltAutofindCandidate.olt_id)))
+            .select_from(OltAutofindCandidate)
+            .where(OltAutofindCandidate.is_active.is_(True))
+        )
+        or 0
+    )
+    return {
+        "active_candidates": int(active_total),
+        "history_candidates": int(history_total),
+        "olts_with_candidates": int(olts_with_candidates),
+        "last_seen_at": last_seen,
+    }
+
+
 def build_unconfigured_onts_page_data(
     db: Session,
     *,
@@ -501,12 +561,36 @@ def build_unconfigured_onts_page_data(
     olt_id: str | None = None,
     view: str | None = None,
     resolution: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
+    sort: str = "last_seen_at",
+    direction: str = "desc",
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
     """Build page data for the global unconfigured ONT inventory."""
-    selected_view = (view or "active").strip().lower()
+    effective_query = list_query or UNCONFIGURED_ONTS_LIST.build_query(
+        search=search,
+        filters={
+            "view": "unconfigured",
+            "candidate_view": view,
+            "resolution": resolution,
+            "olt_id": olt_id,
+        },
+        sort_by=sort,
+        sort_dir=direction,
+        page=page,
+        per_page=per_page,
+    )
+    if effective_query.definition != UNCONFIGURED_ONTS_LIST:
+        raise ValueError("Unconfigured ONT list definition is required")
+    if effective_query.filter_value("view") != "unconfigured":
+        raise ValueError("Unconfigured ONT tab is required")
+    search = effective_query.search
+    olt_id = effective_query.filter_value("olt_id")
+    selected_view = (effective_query.filter_value("candidate_view") or "active").lower()
     if selected_view not in {"active", "history", "all"}:
         selected_view = "active"
-    selected_resolution = (resolution or "").strip().lower()
+    selected_resolution = (effective_query.filter_value("resolution") or "").lower()
     if selected_resolution not in {"authorized", "commissioned", "disappeared"}:
         selected_resolution = ""
 
@@ -524,7 +608,9 @@ def build_unconfigured_onts_page_data(
         stmt = stmt.where(OltAutofindCandidate.olt_id == olt_id)
     if search:
         terms = [
-            f"%{candidate}%"
+            "%"
+            + candidate.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            + "%"
             for candidate in dict.fromkeys(
                 [search.strip(), *serial_search_candidates(search)]
             )
@@ -534,26 +620,38 @@ def build_unconfigured_onts_page_data(
         for term in terms:
             search_filters.extend(
                 [
-                    OltAutofindCandidate.serial_number.ilike(term),
-                    OltAutofindCandidate.serial_hex.ilike(term),
-                    OltAutofindCandidate.fsp.ilike(term),
-                    OltAutofindCandidate.model.ilike(term),
-                    OltAutofindCandidate.mac.ilike(term),
-                    OLTDevice.name.ilike(term),
-                    OltAutofindCandidate.resolution_reason.ilike(term),
+                    OltAutofindCandidate.serial_number.ilike(term, escape="\\"),
+                    OltAutofindCandidate.serial_hex.ilike(term, escape="\\"),
+                    OltAutofindCandidate.fsp.ilike(term, escape="\\"),
+                    OltAutofindCandidate.model.ilike(term, escape="\\"),
+                    OltAutofindCandidate.mac.ilike(term, escape="\\"),
+                    OLTDevice.name.ilike(term, escape="\\"),
+                    OltAutofindCandidate.resolution_reason.ilike(term, escape="\\"),
                 ]
             )
         if search_filters:
             stmt = stmt.where(or_(*search_filters))
 
-    stmt = stmt.order_by(
-        func.coalesce(
-            OltAutofindCandidate.resolved_at, OltAutofindCandidate.last_seen_at
-        ).desc(),
-        OLTDevice.name.asc(),
-        OltAutofindCandidate.fsp.asc(),
+    total = int(
+        db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     )
-    rows = db.execute(stmt).all()
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    sort_column = {
+        "last_seen_at": func.coalesce(
+            OltAutofindCandidate.resolved_at, OltAutofindCandidate.last_seen_at
+        ),
+        "serial_number": OltAutofindCandidate.serial_number,
+        "olt_name": OLTDevice.name,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    rows = db.execute(
+        stmt.order_by(order, OltAutofindCandidate.id.asc())
+        .offset(effective_query.offset)
+        .limit(effective_query.per_page)
+    ).all()
     candidate_ids = [candidate.id for candidate, _olt in rows]
     ont_ids = [
         candidate.ont_unit_id
@@ -649,35 +747,7 @@ def build_unconfigured_onts_page_data(
         }
         for candidate, olt in rows
     ]
-    active_total = (
-        db.scalar(
-            select(func.count())
-            .select_from(OltAutofindCandidate)
-            .where(OltAutofindCandidate.is_active.is_(True))
-        )
-        or 0
-    )
-    last_seen = db.scalar(
-        select(func.max(OltAutofindCandidate.last_seen_at)).where(
-            OltAutofindCandidate.is_active.is_(True)
-        )
-    )
-    history_total = (
-        db.scalar(
-            select(func.count())
-            .select_from(OltAutofindCandidate)
-            .where(OltAutofindCandidate.is_active.is_(False))
-        )
-        or 0
-    )
-    olts_with_candidates = (
-        db.scalar(
-            select(func.count(func.distinct(OltAutofindCandidate.olt_id)))
-            .select_from(OltAutofindCandidate)
-            .where(OltAutofindCandidate.is_active.is_(True))
-        )
-        or 0
-    )
+    stats = unconfigured_ont_stats(db)
     olts = list(
         db.scalars(
             select(OLTDevice)
@@ -692,12 +762,9 @@ def build_unconfigured_onts_page_data(
         "selected_view": selected_view,
         "selected_resolution": selected_resolution,
         "olts": olts,
-        "stats": {
-            "active_candidates": int(active_total),
-            "history_candidates": int(history_total),
-            "olts_with_candidates": int(olts_with_candidates),
-            "last_seen_at": last_seen,
-        },
+        "stats": stats,
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

@@ -1010,6 +1010,28 @@ class TestPresetOperations:
 
             assert result == presets
 
+    def test_list_presets_page_filters_before_remote_limit(self, client, mock_response):
+        rows = [{"_id": "client[1]"}]
+        with patch("httpx.Client") as mock_client:
+            request = mock_client.return_value.__enter__.return_value.request
+            request.return_value = mock_response(
+                json_data=rows, headers={"total": "27"}
+            )
+
+            result, total = client.list_presets_page(
+                search="client[1]", sort_dir="asc", limit=25, skip=25
+            )
+
+        assert result == rows
+        assert total == 27
+        params = request.call_args.kwargs["params"]
+        assert params["limit"] == 25
+        assert params["skip"] == 25
+        assert json.loads(params["query"]) == {
+            "_id": {"$regex": r"client\[1\]", "$options": "i"}
+        }
+        assert json.loads(params["sort"]) == {"_id": 1}
+
     def test_get_preset(self, client, mock_response):
         """Test get_preset returns preset."""
         preset = {"_id": "preset1", "channel": "default"}
@@ -1080,6 +1102,16 @@ class TestProvisionOperations:
             result = client.list_provisions()
 
             assert result == provisions
+
+    def test_list_provisions_page_requires_exact_total(self, client, mock_response):
+        with patch("httpx.Client") as mock_client:
+            mock_client.return_value.__enter__.return_value.request.return_value = (
+                mock_response(json_data=[{"_id": "prov1"}])
+            )
+            with pytest.raises(GenieACSError, match="omitted total"):
+                client.list_provisions_page(
+                    search=None, sort_dir="desc", limit=25, skip=0
+                )
 
     def test_get_provision(self, client, mock_response):
         """Test get_provision returns provision."""

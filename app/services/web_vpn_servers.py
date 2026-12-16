@@ -7,21 +7,37 @@ import logging
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.logging import sanitize_exception
 from app.models.domain_settings import DomainSetting, SettingDomain
-from app.models.wireguard import WireGuardServer
+from app.models.wireguard import WireGuardPeer, WireGuardPeerStatus, WireGuardServer
 from app.schemas.wireguard import WireGuardServerCreate, WireGuardServerUpdate
 from app.services.audit_helpers import diff_dicts, log_audit_event, model_to_dict
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.outbound_effects import Effect, require
+from app.services.query_builders import literal_contains_pattern
 from app.services.wireguard_crypto import encrypt_private_key
 
 logger = logging.getLogger(__name__)
 
 SERVER_AUDIT_EXCLUDE_FIELDS = {"private_key", "metadata_"}
+
+WG_PEERS_LIST = ListDefinition(
+    key="admin-network-vpn-peers",
+    fields=(
+        ListFieldDefinition("name", "Peer", searchable=True, sortable=True),
+        ListFieldDefinition("peer_address", "Address", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("last_handshake_at", "Last handshake", sortable=True),
+        ListFieldDefinition("server_id", "Server", filterable=True),
+        ListFieldDefinition("protocol", "Protocol", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
 
 
 def validate_router_config(router_enabled: bool, router_host: str | None) -> list[str]:
@@ -260,6 +276,14 @@ def parse_route_cidrs(route_text: str | None) -> tuple[list[str], list[str]]:
 def build_dashboard_data(
     db: Session,
     server_id: str | None = None,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
+    protocol: str = "wireguard",
 ) -> dict[str, object]:
     """Build VPN dashboard context data.
 
@@ -272,12 +296,31 @@ def build_dashboard_data(
 
     all_servers = wg_service.wg_servers.list(db, limit=50)
 
+    def build_query(selected_server_id: str | None):
+        return WG_PEERS_LIST.build_query(
+            search=search,
+            filters={
+                "status": status,
+                "server_id": selected_server_id,
+                "protocol": protocol,
+            },
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            page=page,
+            per_page=per_page,
+        )
+
     if not all_servers:
+        list_query = build_query(None)
         return {
             "all_servers": [],
             "server": None,
             "needs_setup": True,
             "peers_read": [],
+            "peer_list_query": list_query,
+            "peer_page_meta": PageMeta.from_query(list_query, 0),
+            "peer_total": 0,
+            "peer_connected": 0,
             "interface_status": None,
             "servers_with_counts": [],
         }
@@ -296,8 +339,57 @@ def build_dashboard_data(
         )
 
     sync_peer_stats_from_interface(db, server, interface_status)
-    peers = wg_service.wg_peers.list(db, server_id=server.id, limit=200)
-    peers_read = [wg_service.wg_peers.to_read_schema(p, db) for p in peers]
+    list_query = build_query(str(server.id))
+    selected_status = list_query.filter_value("status")
+    if selected_status and selected_status not in {"active", "disabled"}:
+        raise ValueError("Unsupported peer status")
+    stmt = select(WireGuardPeer).where(WireGuardPeer.server_id == server.id)
+    if list_query.search:
+        pattern = literal_contains_pattern(list_query.search)
+        stmt = stmt.where(
+            or_(
+                WireGuardPeer.name.ilike(pattern, escape="\\"),
+                WireGuardPeer.peer_address.ilike(pattern, escape="\\"),
+            )
+        )
+    if selected_status:
+        stmt = stmt.where(WireGuardPeer.status == WireGuardPeerStatus(selected_status))
+    peer_total = int(
+        db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    )
+    peer_page_meta = PageMeta.from_query(list_query, peer_total)
+    list_query = list_query.with_page(peer_page_meta.page)
+    sort_column = {
+        "name": WireGuardPeer.name,
+        "status": WireGuardPeer.status,
+        "last_handshake_at": WireGuardPeer.last_handshake_at,
+    }[list_query.sort_by]
+    sort_order = (
+        sort_column.desc() if list_query.sort_dir == "desc" else sort_column.asc()
+    )
+    peers = list(
+        db.scalars(
+            stmt.order_by(sort_order, WireGuardPeer.name, WireGuardPeer.id)
+            .offset(list_query.offset)
+            .limit(list_query.per_page)
+        ).all()
+    )
+    peers_read = [
+        wg_service.wg_peers.to_read_schema(p).model_copy(
+            update={"server_name": server.name}
+        )
+        for p in peers
+    ]
+    peer_connected = int(
+        db.scalar(
+            select(func.count(WireGuardPeer.id)).where(
+                WireGuardPeer.server_id == server.id,
+                WireGuardPeer.status == WireGuardPeerStatus.active,
+                WireGuardPeer.last_handshake_at.isnot(None),
+            )
+        )
+        or 0
+    )
 
     servers_with_counts: list[dict[str, object]] = []
     for s in all_servers:
@@ -316,6 +408,10 @@ def build_dashboard_data(
         "server": server,
         "needs_setup": needs_setup,
         "peers_read": peers_read,
+        "peer_list_query": list_query,
+        "peer_page_meta": peer_page_meta,
+        "peer_total": int(wg_service.wg_servers.get_peer_count(db, server.id)),
+        "peer_connected": peer_connected,
         "interface_status": interface_status,
         "servers_with_counts": servers_with_counts,
     }
@@ -740,8 +836,6 @@ def sync_peer_stats_from_interface(
     """Sync peer handshake/traffic stats from a live interface status dump."""
     from datetime import UTC, datetime
 
-    from app.services import wireguard as wg_service
-
     if not interface_status or not interface_status.get("is_up"):
         return
     peers_obj = interface_status.get("peers")
@@ -758,7 +852,14 @@ def sync_peer_stats_from_interface(
     if not status_by_key:
         return
 
-    peers = wg_service.wg_peers.list(db, server_id=server.id, limit=1000)
+    peers = list(
+        db.scalars(
+            select(WireGuardPeer).where(
+                WireGuardPeer.server_id == server.id,
+                WireGuardPeer.public_key.in_(status_by_key),
+            )
+        ).all()
+    )
     updated = False
     for peer in peers:
         status = status_by_key.get(peer.public_key)

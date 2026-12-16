@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_filter_form, list_table, sort_header %}
 {% from "components/ui/macros.html" import page_header, card, status_badge, icon_bell, icon_warning %}
 
 {% block title %}Operational Alerts - Admin{% endblock %}
@@ -25,7 +25,7 @@
     </div>
 
     {% call card("Filters") %}
-    <form method="get" action="/admin/alerts" class="grid grid-cols-1 gap-3 md:grid-cols-5">
+    {% call list_filter_form(list_query, '/admin/alerts', search_placeholder='Search title or fingerprint', control_id='sub-admin-alerts-index-1') %}
         <select name="category" class="rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
             <option value="">All categories</option>
             {% for item in categories %}
@@ -45,32 +45,20 @@
             {% endfor %}
         </select>
         <input type="text" name="source" value="{{ source }}" placeholder="Source" class="rounded-lg border-slate-300 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-        <button type="submit" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200">Apply</button>
-    </form>
+    {% endcall %}
     {% endcall %}
 
     {% call card("Alerts") %}
-    <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p class="text-sm text-slate-500 dark:text-slate-400">{{ total }} matching alert{{ "s" if total != 1 else "" }}</p>
-        {% if total_pages > 1 %}
-        <div class="flex items-center gap-2 text-sm">
-            <a href="/admin/alerts?category={{ category }}&status={{ status }}&severity={{ severity }}&source={{ source }}&per_page={{ per_page }}&page={{ page - 1 }}" class="rounded-md border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 {% if not has_previous_page %}pointer-events-none opacity-50{% endif %}">Previous</a>
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">Page {{ page }} of {{ total_pages }}</span>
-            <a href="/admin/alerts?category={{ category }}&status={{ status }}&severity={{ severity }}&source={{ source }}&per_page={{ per_page }}&page={{ page + 1 }}" class="rounded-md border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 {% if not has_next_page %}pointer-events-none opacity-50{% endif %}">Next</a>
-        </div>
-        {% endif %}
-    </div>
+    <p class="mb-4 text-sm text-slate-500 dark:text-slate-400">{{ total }} matching alert{{ "s" if total != 1 else "" }}</p>
     {% if alerts %}
-    <div class="overflow-x-auto">
-        {{ table_column_picker("sub-admin-alerts-index-1") }}
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700" data-dmui-table="sub-admin-alerts-index-1">
+    {% call list_table('sub-admin-alerts-index-1', list_query, page_meta, '/admin/alerts', entity='alerts') %}
             <thead>
                 <tr class="text-left text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                    <th class="px-3 py-2">Alert</th>
+                    {{ sort_header(list_query, '/admin/alerts', 'title', 'Alert', entity='alerts') }}
                     <th class="px-3 py-2">Category</th>
                     <th class="px-3 py-2">Source</th>
                     <th class="px-3 py-2">State</th>
-                    <th class="px-3 py-2">Last Seen</th>
+                    {{ sort_header(list_query, '/admin/alerts', 'last_seen_at', 'Last Seen', entity='alerts') }}
                     <th class="px-3 py-2 text-right">Actions</th>
                 </tr>
             </thead>
@@ -122,8 +110,7 @@
                 </tr>
                 {% endfor %}
             </tbody>
-        </table>
-    </div>
+    {% endcall %}
     {% else %}
     <div class="rounded-lg border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
         <p class="text-sm font-semibold text-slate-900 dark:text-white">No alerts match this filter.</p>

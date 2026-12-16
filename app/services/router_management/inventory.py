@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.router_management import (
     JumpHost,
@@ -114,8 +115,14 @@ class RouterInventory(ListResponseMixin):
         order_dir: str = "asc",
         limit: int = 50,
         offset: int = 0,
+        router_ids: set[uuid.UUID] | None = None,
+        extra_filter: ColumnElement[bool] | None = None,
     ) -> list[Router]:
         query = select(Router).where(Router.is_active.is_(True))
+        if extra_filter is not None:
+            query = query.where(extra_filter)
+        if router_ids is not None:
+            query = query.where(Router.id.in_(router_ids))
 
         if status:
             query = query.where(Router.status == RouterStatus(status))
@@ -126,17 +133,21 @@ class RouterInventory(ListResponseMixin):
         if jump_host_id:
             query = query.where(Router.jump_host_id == jump_host_id)
         if search:
-            pattern = f"%{search}%"
+            escaped = (
+                search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            pattern = f"%{escaped}%"
             query = query.where(
-                Router.name.ilike(pattern)
-                | Router.hostname.ilike(pattern)
-                | Router.management_ip.ilike(pattern)
-                | Router.location.ilike(pattern)
+                Router.name.ilike(pattern, escape="\\")
+                | Router.hostname.ilike(pattern, escape="\\")
+                | Router.management_ip.ilike(pattern, escape="\\")
+                | Router.location.ilike(pattern, escape="\\")
             )
 
         query = apply_ordering(
             query, order_by, order_dir, RouterInventory.ALLOWED_ORDER_COLUMNS
         )
+        query = query.order_by(Router.id.asc())
         query = apply_pagination(query, limit, offset)
         return list(db.execute(query).scalars().all())
 
@@ -145,17 +156,26 @@ class RouterInventory(ListResponseMixin):
         db: Session,
         status: str | None = None,
         search: str | None = None,
+        router_ids: set[uuid.UUID] | None = None,
+        extra_filter: ColumnElement[bool] | None = None,
     ) -> int:
         query = select(func.count(Router.id)).where(Router.is_active.is_(True))
+        if extra_filter is not None:
+            query = query.where(extra_filter)
+        if router_ids is not None:
+            query = query.where(Router.id.in_(router_ids))
         if status:
             query = query.where(Router.status == RouterStatus(status))
         if search:
-            pattern = f"%{search}%"
+            escaped = (
+                search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            pattern = f"%{escaped}%"
             query = query.where(
-                Router.name.ilike(pattern)
-                | Router.hostname.ilike(pattern)
-                | Router.management_ip.ilike(pattern)
-                | Router.location.ilike(pattern)
+                Router.name.ilike(pattern, escape="\\")
+                | Router.hostname.ilike(pattern, escape="\\")
+                | Router.management_ip.ilike(pattern, escape="\\")
+                | Router.location.ilike(pattern, escape="\\")
             )
         return db.execute(query).scalar_one()
 

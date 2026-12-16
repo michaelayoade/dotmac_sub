@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% from "components/ui/macros.html" import ambient_background, page_header, stats_card %}
 
 {% block title %}Installed Integrations - Admin{% endblock %}
@@ -21,6 +22,17 @@
     {% if saved %}
     <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-900/20 dark:text-emerald-300">Integration settings updated.</div>
     {% endif %}
+
+    <form method="get" action="/admin/integrations/installed" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+        <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
+        <label class="text-sm text-slate-600 dark:text-slate-300">Search installations<input type="search" name="search" value="{{ list_query.search or '' }}" maxlength="160" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"></label>
+        <label class="text-sm text-slate-600 dark:text-slate-300">State<select name="state" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="">All states</option>{% for value in ['draft', 'validating', 'disabled', 'enabled', 'quarantined'] %}<option value="{{ value }}" {% if list_query.filter_value('state') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></label>
+        <label class="text-sm text-slate-600 dark:text-slate-300">Environment<select name="environment" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="">All</option>{% for value in ['production', 'sandbox', 'test'] %}<option value="{{ value }}" {% if list_query.filter_value('environment') == value %}selected{% endif %}>{{ value|title }}</option>{% endfor %}</select></label>
+        <label class="text-sm text-slate-600 dark:text-slate-300">Sort<select name="sort" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="name" {% if list_query.sort_by == 'name' %}selected{% endif %}>Name</option><option value="created_at" {% if list_query.sort_by == 'created_at' %}selected{% endif %}>Created</option></select></label>
+        <label class="text-sm text-slate-600 dark:text-slate-300">Direction<select name="dir" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option></select></label>
+        <button type="submit" class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white">Apply</button>
+        <a href="/admin/integrations/installed" class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">Clear</a>
+    </form>
 
     <div class="grid gap-4 sm:grid-cols-3">
         {{ stats_card("Installed", stats.total, color="slate", color2="gray") }}
@@ -66,7 +78,7 @@
                 <thead>
                     <tr class="bg-slate-50/60 dark:bg-slate-800/50">
                         <th class="px-3 py-2 text-left"><input type="checkbox" onclick="for (const el of document.querySelectorAll('.js-select-integration')) el.checked=this.checked"></th>
-                        <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Name</th>
+                        {{ sort_header(list_query, '/admin/integrations/installed', 'name', 'Name', entity='installed integrations') }}
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Title</th>
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Root</th>
                         <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Type</th>
@@ -113,6 +125,7 @@
                 </tbody>
             </table>
         </div>
+        {{ list_pagination(list_query, page_meta, '/admin/integrations/installed', 'installed integrations') }}
     </div>
 
     <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">

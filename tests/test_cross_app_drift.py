@@ -992,3 +992,38 @@ def test_drift_findings_context_breached_count_is_global(db_session):
     assert ctx["total"] == 1
     assert ctx["findings"][0]["severity"] == SEVERITY_MEDIUM
     assert ctx["breached_count"] == 1
+
+
+def test_drift_findings_context_pages_and_searches_full_cohort(db_session):
+    run_detection(
+        db_session,
+        checks=[_StubCheck([_finding(f"entity-{index:02d}") for index in range(27)])],
+    )
+
+    first = cross_app_drift.drift_findings_context(db_session)
+    second = cross_app_drift.drift_findings_context(db_session, page=2)
+    searched = cross_app_drift.drift_findings_context(db_session, search="entity-26")
+
+    assert first["total"] == 27
+    assert len(first["findings"]) == 25
+    assert second["page_meta"].start_item == 26
+    assert len(second["findings"]) == 2
+    assert searched["total"] == 1
+    assert searched["findings"][0]["canonical_entity_id"] == "entity-26"
+
+
+def test_drift_findings_owner_search_treats_wildcards_literally(db_session):
+    run_detection(db_session, checks=[_StubCheck([_finding("one"), _finding("two")])])
+    findings = (
+        db_session.query(CrossAppDriftFinding)
+        .order_by(CrossAppDriftFinding.canonical_entity_id)
+        .all()
+    )
+    findings[0].details = {"suggested_owner": "ops%team"}
+    findings[1].details = {"suggested_owner": "ops-team"}
+    db_session.flush()
+
+    ctx = cross_app_drift.drift_findings_context(db_session, owner="%")
+
+    assert ctx["total"] == 1
+    assert ctx["findings"][0]["suggested_owner"] == "ops%team"

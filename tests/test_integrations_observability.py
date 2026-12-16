@@ -91,16 +91,73 @@ def test_installed_integrations_evidence_template_compiles() -> None:
     env.get_template("admin/integrations/installed.html")
 
 
-def test_connectors_index_exposes_managed_installations(db_session) -> None:
-    installation = _make_installation(db_session, name="Managed ERP transport")
+def test_connectors_index_links_to_managed_installations(db_session) -> None:
+    _make_installation(db_session, name="Managed ERP transport")
 
     data = web_integrations.build_connectors_list_data(db_session)
 
-    managed = data["managed_connectors"]
-    assert [row["installation"].id for row in managed] == [installation.id]
-    assert managed[0]["definition"].key == "webhook.http"
+    assert data["stats"]["managed"] == 1
     assert data["stats"]["total"] == 1
     assert data["stats"]["active"] == 1
+    source = Path("templates/admin/integrations/connectors/index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'href="/admin/integrations/installed"' in source
+
+
+def test_installed_integrations_page_counts_all_and_filters_literal_search(
+    db_session,
+) -> None:
+    rows = [
+        IntegrationInstallation(
+            id=uuid4(),
+            connector_key="webhook.http",
+            connector_version="1.0.0",
+            manifest_digest="1" * 64,
+            name=f"Installation {index:02d}",
+            environment="production",
+            state="enabled" if index == 0 else "disabled",
+        )
+        for index in range(26)
+    ]
+    rows.append(
+        IntegrationInstallation(
+            id=uuid4(),
+            connector_key="webhook.http",
+            connector_version="1.0.0",
+            manifest_digest="1" * 64,
+            name="Literal % installation",
+            environment="test",
+            state="draft",
+        )
+    )
+    db_session.add_all(rows)
+    db_session.flush()
+
+    second = web_integrations.read_installed_integration_page(
+        db_session,
+        list_query=web_integrations.INSTALLED_INTEGRATIONS_LIST.build_query(
+            search=None, filters={}, page=2
+        ),
+    )
+    assert second.stats.total == 27
+    assert second.stats.enabled == 1
+    assert second.page_meta.total_items == 27
+    assert second.page_meta.total_pages == 2
+    assert [row.installation.name for row in second.projections] == [
+        "Installation 25",
+        "Literal % installation",
+    ]
+
+    literal = web_integrations.read_installed_integration_page(
+        db_session,
+        list_query=web_integrations.INSTALLED_INTEGRATIONS_LIST.build_query(
+            search="%", filters={}
+        ),
+    )
+    assert [row.installation.name for row in literal.projections] == [
+        "Literal % installation"
+    ]
 
 
 def test_connectors_index_and_erp_config_templates_compile() -> None:

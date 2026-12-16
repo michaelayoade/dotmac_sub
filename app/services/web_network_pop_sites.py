@@ -28,9 +28,25 @@ from app.services import wireless_mast as wireless_mast_service
 from app.services.audit_helpers import diff_dicts, log_audit_event, model_to_dict
 from app.services.common import coerce_uuid
 from app.services.file_storage import build_content_disposition, file_uploads
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.object_storage import ObjectNotFoundError
+from app.services.query_builders import literal_contains_pattern
 
 logger = logging.getLogger(__name__)
+
+POP_SITES_LIST = ListDefinition(
+    key="admin-network-pop-sites",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("name", "Site", sortable=True),
+        ListFieldDefinition("code", "Code", sortable=True),
+        ListFieldDefinition("city", "City", sortable=True),
+        ListFieldDefinition("region", "Region", sortable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
 
 DOCUMENT_CATEGORY_LABELS = {
     "lease": "Lease Agreement",
@@ -613,29 +629,56 @@ def list_page_data(
     search: str | None = None,
     page: int = 1,
     per_page: int = 25,
+    sort_by: str | None = None,
+    sort_dir: str | None = None,
 ) -> dict[str, object]:
     """Return list payload for POP site index."""
-    stmt = select(PopSite).order_by(PopSite.name)
     status_filter = (status or "all").strip().lower()
+    if status_filter not in {"active", "inactive"}:
+        status_filter = "all"
+    list_query = POP_SITES_LIST.build_query(
+        search=search,
+        filters={"status": status_filter if status_filter != "all" else None},
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        per_page=per_page,
+    )
+    sort_columns = {
+        "name": PopSite.name,
+        "code": PopSite.code,
+        "city": PopSite.city,
+        "region": PopSite.region,
+        "status": PopSite.is_active,
+    }
+    sort_column = sort_columns[list_query.sort_by]
+    sort_order = (
+        sort_column.desc() if list_query.sort_dir == "desc" else sort_column.asc()
+    )
+    stmt = select(PopSite).order_by(sort_order, PopSite.name, PopSite.id)
     if status_filter == "active":
         stmt = stmt.where(PopSite.is_active.is_(True))
     elif status_filter == "inactive":
         stmt = stmt.where(PopSite.is_active.is_(False))
 
-    search_filter = (search or "").strip()
+    search_filter = list_query.search or ""
     if search_filter:
-        pattern = f"%{search_filter}%"
+        pattern = literal_contains_pattern(search_filter)
         stmt = stmt.where(
-            PopSite.name.ilike(pattern)
-            | PopSite.code.ilike(pattern)
-            | PopSite.city.ilike(pattern)
-            | PopSite.region.ilike(pattern)
+            PopSite.name.ilike(pattern, escape="\\")
+            | PopSite.code.ilike(pattern, escape="\\")
+            | PopSite.city.ilike(pattern, escape="\\")
+            | PopSite.region.ilike(pattern, escape="\\")
         )
 
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    total_pages = max(1, (total + per_page - 1) // per_page)
-    page = min(page, total_pages)
-    pop_sites = db.scalars(stmt.offset((page - 1) * per_page).limit(per_page)).all()
+    total = (
+        db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    )
+    page_meta = PageMeta.from_query(list_query, total)
+    list_query = list_query.with_page(page_meta.page)
+    pop_sites = db.scalars(
+        stmt.offset(list_query.offset).limit(list_query.per_page)
+    ).all()
 
     stats_row = db.execute(
         select(
@@ -653,11 +696,13 @@ def list_page_data(
         },
         "status_filter": status_filter,
         "search": search_filter,
+        "list_query": list_query,
+        "page_meta": page_meta,
         "pagination": {
-            "page": page,
-            "per_page": per_page,
+            "page": page_meta.page,
+            "per_page": list_query.per_page,
             "total": total,
-            "total_pages": total_pages,
+            "total_pages": page_meta.total_pages,
         },
     }
 

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -62,13 +62,56 @@ CONNECTOR_CONFIGS_LIST = ListDefinition(
     default_sort_dir="asc",
 )
 
+INSTALLED_INTEGRATIONS_LIST = ListDefinition(
+    key="installed-integrations",
+    fields=(
+        ListFieldDefinition("name", "Name", searchable=True, sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("state", "State", filterable=True),
+        ListFieldDefinition("environment", "Environment", filterable=True),
+    ),
+    default_sort="name",
+    default_sort_dir="asc",
+)
+
 
 class ConnectorListData(TypedDict):
     connectors: tuple[ConnectorConfig, ...]
-    managed_connectors: list[dict[str, object]]
     stats: dict[str, object]
     list_query: ListQuery
     page_meta: PageMeta
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledIntegrationStats:
+    total: int
+    enabled: int
+    attention: int
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledIntegrationPage:
+    projections: tuple[InstalledIntegrationProjection, ...]
+    stats: InstalledIntegrationStats
+    list_query: ListQuery
+    page_meta: PageMeta
+
+
+class InstalledIntegrationStatsContext(TypedDict):
+    total: int
+    enabled: int
+    attention: int
+
+
+class InstalledIntegrationData(TypedDict):
+    integrations: list[dict[str, object]]
+    activity_log: list[dict[str, object]]
+    stats: InstalledIntegrationStatsContext
+    list_query: ListQuery
+    page_meta: PageMeta
+    integration_operational_checks: list[dict[str, object]]
+    paystack_operational_check: dict[str, object]
+    crm_operational_check: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,21 +391,6 @@ def build_connectors_list_data(
             .offset(effective_query.offset)
         ).all()
     )
-    installations_rows = [
-        row
-        for row in installations.list_installations(db, limit=500)
-        if row.state != IntegrationInstallationState.retired.value
-    ]
-    managed_connectors = [
-        {
-            "installation": installation,
-            "definition": integration_registry.require_connector_definition(
-                installation.connector_key
-            ),
-            "manage_url": _installation_manage_url(installation),
-        }
-        for installation in installations_rows
-    ]
     config_total, config_active = db.execute(
         select(
             func.count(ConnectorConfig.id),
@@ -391,11 +419,11 @@ def build_connectors_list_data(
     stats = {
         "total": int(config_total) + int(managed_total),
         "active": int(config_active) + int(managed_active),
+        "managed": int(managed_total),
         "by_type": by_type,
     }
     return {
         "connectors": connectors,
-        "managed_connectors": managed_connectors,
         "stats": stats,
         "list_query": effective_query,
         "page_meta": page_meta,
@@ -507,7 +535,7 @@ def _latest_run_by_installation(
         func.row_number()
         .over(
             partition_by=IntegrationRun.installation_id,
-            order_by=IntegrationRun.started_at.desc(),
+            order_by=(IntegrationRun.started_at.desc(), IntegrationRun.id.desc()),
         )
         .label("rank")
     )
@@ -612,6 +640,13 @@ def installed_integration_projections(
         )
         .all()
     )
+    return _project_installations(db, installed)
+
+
+def _project_installations(
+    db: Session,
+    installed: list[IntegrationInstallation] | tuple[IntegrationInstallation, ...],
+) -> tuple[InstalledIntegrationProjection, ...]:
     installation_ids = [installation.id for installation in installed]
     last_runs = _latest_run_by_installation(db, installation_ids)
     delivery_stats = _delivery_stats_by_installation(db, installation_ids)
@@ -636,107 +671,222 @@ def installed_integration_projections(
     return tuple(projections)
 
 
-def build_installed_integrations_data(db: Session) -> dict[str, object]:
+def read_installed_integration_page(
+    db: Session, *, list_query: ListQuery
+) -> InstalledIntegrationPage:
+    """Read one filtered page while retaining whole-registry summary counts."""
+    if list_query.definition != INSTALLED_INTEGRATIONS_LIST:
+        raise ValueError("Installed integrations list definition is required")
+    base_condition = (
+        IntegrationInstallation.state != IntegrationInstallationState.retired.value
+    )
+    conditions: list[ColumnElement[bool]] = [base_condition]
+    if list_query.search:
+        escaped = (
+            list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        conditions.append(
+            or_(
+                IntegrationInstallation.name.ilike(f"%{escaped}%", escape="\\"),
+                IntegrationInstallation.connector_key.ilike(
+                    f"%{escaped}%", escape="\\"
+                ),
+            )
+        )
+    if state := list_query.filter_value("state"):
+        if state not in {
+            item.value
+            for item in IntegrationInstallationState
+            if item is not IntegrationInstallationState.retired
+        }:
+            raise ValueError("Unsupported installation state")
+        conditions.append(IntegrationInstallation.state == state)
+    if environment := list_query.filter_value("environment"):
+        if environment not in {"production", "sandbox", "test"}:
+            raise ValueError("Unsupported installation environment")
+        conditions.append(IntegrationInstallation.environment == environment)
+
+    total = (
+        db.scalar(
+            select(func.count()).select_from(IntegrationInstallation).where(*conditions)
+        )
+        or 0
+    )
+    page_meta = PageMeta.from_query(list_query, total)
+    effective_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "name": IntegrationInstallation.name,
+        "created_at": IntegrationInstallation.created_at,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    installed = tuple(
+        db.scalars(
+            select(IntegrationInstallation)
+            .where(*conditions)
+            .order_by(order, IntegrationInstallation.id.desc())
+            .limit(effective_query.per_page)
+            .offset(effective_query.offset)
+        ).all()
+    )
+    global_total, enabled = db.execute(
+        select(
+            func.count(IntegrationInstallation.id),
+            func.count(IntegrationInstallation.id).filter(
+                IntegrationInstallation.state
+                == IntegrationInstallationState.enabled.value
+            ),
+        ).where(base_condition)
+    ).one()
+    latest_completed_status = (
+        select(IntegrationRun.status)
+        .where(
+            IntegrationRun.installation_id == IntegrationInstallation.id,
+            IntegrationRun.status != IntegrationRunStatus.running,
+        )
+        .order_by(IntegrationRun.started_at.desc(), IntegrationRun.id.desc())
+        .limit(1)
+        .correlate(IntegrationInstallation)
+        .scalar_subquery()
+    )
+    failed_deliveries = (
+        select(IntegrationDelivery.id)
+        .join(
+            IntegrationCapabilityBinding,
+            IntegrationDelivery.capability_binding_id
+            == IntegrationCapabilityBinding.id,
+        )
+        .where(
+            IntegrationCapabilityBinding.installation_id == IntegrationInstallation.id,
+            IntegrationDelivery.state.in_(("dead_letter", "reconciliation_required")),
+        )
+        .correlate(IntegrationInstallation)
+        .exists()
+    )
+    attention = (
+        db.scalar(
+            select(func.count(IntegrationInstallation.id)).where(
+                base_condition,
+                or_(
+                    latest_completed_status == IntegrationRunStatus.failed,
+                    failed_deliveries,
+                ),
+            )
+        )
+        or 0
+    )
+    return InstalledIntegrationPage(
+        projections=_project_installations(db, installed),
+        stats=InstalledIntegrationStats(
+            total=int(global_total), enabled=int(enabled), attention=int(attention)
+        ),
+        list_query=effective_query,
+        page_meta=page_meta,
+    )
+
+
+def build_installed_integrations_data(
+    db: Session, *, list_query: ListQuery | None = None
+) -> InstalledIntegrationData:
     paystack_operational_check = operational_checks_service.paystack_payment_check(
         db
     ).to_dict()
     crm_operational_check = operational_checks_service.crm_operational_check(
         db
     ).to_dict()
-    projections = installed_integration_projections(db)
-    installed = [projection.installation for projection in projections]
-    installation_ids = [installation.id for installation in installed]
-    installation_names = {
-        str(installation.id): installation.name for installation in installed
-    }
-    rows = [projection.to_template_data() for projection in projections]
+    effective_query = list_query or INSTALLED_INTEGRATIONS_LIST.build_query(
+        search=None, filters={}
+    )
+    page = read_installed_integration_page(db, list_query=effective_query)
+    rows = [projection.to_template_data() for projection in page.projections]
 
     activities: list[dict[str, object]] = []
-    if installation_ids:
-        run_rows = (
-            db.query(
-                IntegrationRun,
-                IntegrationJob.name.label("job_name"),
-            )
-            .join(IntegrationJob, IntegrationRun.job_id == IntegrationJob.id)
-            .filter(IntegrationRun.installation_id.in_(installation_ids))
-            .order_by(IntegrationRun.started_at.desc())
-            .limit(50)
-            .all()
+    run_rows = (
+        db.query(
+            IntegrationRun,
+            IntegrationJob.name.label("job_name"),
+            IntegrationInstallation.name.label("installation_name"),
         )
-        for run, job_name in run_rows:
-            duration_ms = None
-            if run.finished_at is not None and run.started_at is not None:
-                duration_ms = int(
-                    (run.finished_at - run.started_at).total_seconds() * 1000
-                )
-            installation_key = str(run.installation_id)
-            activities.append(
-                {
-                    "installation_id": installation_key,
-                    "connector_id": installation_key,
-                    "connector_name": installation_names.get(
-                        installation_key, installation_key
-                    ),
-                    "timestamp": run.started_at,
-                    "event_type": f"job: {job_name}",
-                    "status_code": None,
-                    "response_time_ms": duration_ms,
-                    "status": getattr(run.status, "value", str(run.status)),
-                }
-            )
-        delivery_rows = (
-            db.query(IntegrationDelivery, IntegrationCapabilityBinding.installation_id)
-            .join(
-                IntegrationCapabilityBinding,
-                IntegrationDelivery.capability_binding_id
-                == IntegrationCapabilityBinding.id,
-            )
-            .filter(IntegrationCapabilityBinding.installation_id.in_(installation_ids))
-            .order_by(IntegrationDelivery.created_at.desc())
-            .limit(50)
-            .all()
+        .join(IntegrationJob, IntegrationRun.job_id == IntegrationJob.id)
+        .join(
+            IntegrationInstallation,
+            IntegrationInstallation.id == IntegrationRun.installation_id,
         )
-        for delivery_row, delivery_installation_id in delivery_rows:
-            installation_key = str(delivery_installation_id)
-            activities.append(
-                {
-                    "installation_id": installation_key,
-                    "connector_id": installation_key,
-                    "connector_name": installation_names.get(
-                        installation_key, installation_key
-                    ),
-                    "timestamp": delivery_row.last_attempt_at
-                    or delivery_row.created_at,
-                    "event_type": f"event: {delivery_row.event_type}",
-                    "status_code": delivery_row.response_status,
-                    "response_time_ms": None,
-                    "status": delivery_row.state,
-                }
-            )
+        .filter(
+            IntegrationInstallation.state != IntegrationInstallationState.retired.value
+        )
+        .order_by(IntegrationRun.started_at.desc())
+        .limit(50)
+        .all()
+    )
+    for run, job_name, installation_name in run_rows:
+        duration_ms = None
+        if run.finished_at is not None and run.started_at is not None:
+            duration_ms = int((run.finished_at - run.started_at).total_seconds() * 1000)
+        installation_key = str(run.installation_id)
+        activities.append(
+            {
+                "installation_id": installation_key,
+                "connector_id": installation_key,
+                "connector_name": installation_name,
+                "timestamp": run.started_at,
+                "event_type": f"job: {job_name}",
+                "status_code": None,
+                "response_time_ms": duration_ms,
+                "status": getattr(run.status, "value", str(run.status)),
+            }
+        )
+    delivery_rows = (
+        db.query(
+            IntegrationDelivery,
+            IntegrationCapabilityBinding.installation_id,
+            IntegrationInstallation.name.label("installation_name"),
+        )
+        .join(
+            IntegrationCapabilityBinding,
+            IntegrationDelivery.capability_binding_id
+            == IntegrationCapabilityBinding.id,
+        )
+        .join(
+            IntegrationInstallation,
+            IntegrationInstallation.id == IntegrationCapabilityBinding.installation_id,
+        )
+        .filter(
+            IntegrationInstallation.state != IntegrationInstallationState.retired.value
+        )
+        .order_by(IntegrationDelivery.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    for delivery_row, delivery_installation_id, installation_name in delivery_rows:
+        installation_key = str(delivery_installation_id)
+        activities.append(
+            {
+                "installation_id": installation_key,
+                "connector_id": installation_key,
+                "connector_name": installation_name,
+                "timestamp": delivery_row.last_attempt_at or delivery_row.created_at,
+                "event_type": f"event: {delivery_row.event_type}",
+                "status_code": delivery_row.response_status,
+                "response_time_ms": None,
+                "status": delivery_row.state,
+            }
+        )
     activities.sort(key=lambda item: item["timestamp"], reverse=True)
     activities = activities[:50]
     return {
         "integrations": rows,
         "activity_log": activities,
         "stats": {
-            "total": len(rows),
-            "enabled": sum(
-                1
-                for installation in installed
-                if installation.state == IntegrationInstallationState.enabled.value
-            ),
-            "attention": sum(
-                1
-                for row in rows
-                if bool(
-                    cast(
-                        dict[str, object],
-                        row["operational_evidence"],
-                    ).get("needs_attention")
-                )
-            ),
+            "total": page.stats.total,
+            "enabled": page.stats.enabled,
+            "attention": page.stats.attention,
         },
+        "list_query": page.list_query,
+        "page_meta": page.page_meta,
         "integration_operational_checks": [
             paystack_operational_check,
             crm_operational_check,

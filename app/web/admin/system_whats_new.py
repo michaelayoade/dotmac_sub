@@ -41,14 +41,39 @@ def _base_context(
 def whats_new_index(
     request: Request,
     status: str | None = None,
+    search: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     status_filter = status if status in admin_whats_new_service.ALL_STATUSES else None
     status_error = request.query_params.get("status_error") or ""
+    list_query = admin_whats_new_service.WHATS_NEW_LIST.build_query(
+        search=(search or "")[:120],
+        filters={"status": status_filter},
+        sort_by=(
+            sort
+            if sort in admin_whats_new_service.WHATS_NEW_LIST.sortable_keys
+            else None
+        ),
+        sort_dir=dir if dir in {"asc", "desc"} else None,
+        page=max(1, page),
+        per_page=(
+            per_page
+            if per_page in admin_whats_new_service.WHATS_NEW_LIST.per_page_options
+            else 25
+        ),
+    )
+    items, page_meta = admin_whats_new_service.page_items(db, list_query)
+    list_query = list_query.with_page(page_meta.page)
     context = _base_context(request, db)
     context.update(
         {
-            "items": admin_whats_new_service.list_items(db, status=status_filter),
+            "items": items,
+            "list_query": list_query,
+            "page_meta": page_meta,
             "stats": admin_whats_new_service.get_stats(db),
             "status_filter": status_filter or "",
             "status_error": status_error,

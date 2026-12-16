@@ -12,18 +12,39 @@ from starlette.requests import Request
 
 from app.models.catalog import Subscription
 from app.models.network import CPEDevice, DeviceStatus, OntAssignment, OntUnit
-from app.models.subscriber import Address, Subscriber, UserType
+from app.models.subscriber import Address, Subscriber
 from app.models.tr069 import Tr069CpeDevice
 from app.schemas.network import CPEDeviceCreate, CPEDeviceUpdate
 from app.services import network as network_service
 from app.services import web_network_operations as web_network_operations_service
 from app.services.audit_helpers import build_audit_activities
 from app.services.common import coerce_uuid, validate_enum
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.network import cpe as cpe_service
 from app.services.network._common import decode_huawei_hex_serial, normalize_mac_address
 from app.services.web_network_cpe_audit import log_cpe_audit_event
 
 logger = logging.getLogger(__name__)
+
+CPE_LIST = ListDefinition(
+    key="admin-network-cpes",
+    fields=(
+        ListFieldDefinition(
+            "serial_number", "Serial number", searchable=True, sortable=True
+        ),
+        ListFieldDefinition("vendor", "Vendor", filterable=True, sortable=True),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("subscriber_id", "Subscriber", filterable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+    ),
+    default_sort="created_at",
+    default_sort_dir="desc",
+)
 
 _CPE_META_KEYS = ("winbox_host", "api_host", "api_port", "api_user")
 _CPE_DEVICE_TYPE_OPTIONS = [
@@ -506,17 +527,23 @@ def build_cpe_list_data(
     subscriber_id: str | None = None,
     page: int = 1,
     per_page: int = 25,
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
     from sqlalchemy import case, func, or_, select
     from sqlalchemy.orm import selectinload
 
-    page = max(int(page or 1), 1)
-    per_page = max(min(int(per_page or 25), 200), 5)
-
-    subscriber_filter = str(subscriber_id or "").strip() or None
-    search_q = str(search or "").strip()
-    status_q = str(status or "").strip().lower()
-    vendor_q = str(vendor or "").strip()
+    effective_query = list_query or CPE_LIST.build_query(
+        search=search,
+        filters={"status": status, "vendor": vendor, "subscriber_id": subscriber_id},
+        page=page,
+        per_page=per_page,
+    )
+    if effective_query.definition != CPE_LIST:
+        raise ValueError("CPE list definition is required")
+    subscriber_filter = effective_query.filter_value("subscriber_id")
+    search_q = effective_query.search or ""
+    status_q = (effective_query.filter_value("status") or "").lower()
+    vendor_q = effective_query.filter_value("vendor") or ""
 
     # Build the filtered base statement once; reuse for counts and rows.
     base = select(CPEDevice).options(selectinload(CPEDevice.subscriber))
@@ -535,25 +562,31 @@ def build_cpe_list_data(
     if status_q:
         try:
             base = base.where(CPEDevice.status == DeviceStatus(status_q))
-        except ValueError:
-            pass  # ignore unknown status
+        except ValueError as exc:
+            raise ValueError("Unsupported CPE status") from exc
 
     if vendor_q:
-        base = base.where(CPEDevice.vendor.ilike(f"%{vendor_q}%"))
+        vendor_pattern = (
+            vendor_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        base = base.where(CPEDevice.vendor.ilike(f"%{vendor_pattern}%", escape="\\"))
 
     if search_q:
-        s = f"%{search_q}%"
+        escaped_search = (
+            search_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        s = f"%{escaped_search}%"
         base = base.outerjoin(
             Subscriber, CPEDevice.subscriber_id == Subscriber.id
         ).where(
             or_(
-                CPEDevice.serial_number.ilike(s),
-                CPEDevice.vendor.ilike(s),
-                CPEDevice.model.ilike(s),
-                CPEDevice.mac_address.ilike(s),
-                Subscriber.first_name.ilike(s),
-                Subscriber.last_name.ilike(s),
-                Subscriber.account_number.ilike(s),
+                CPEDevice.serial_number.ilike(s, escape="\\"),
+                CPEDevice.vendor.ilike(s, escape="\\"),
+                CPEDevice.model.ilike(s, escape="\\"),
+                CPEDevice.mac_address.ilike(s, escape="\\"),
+                Subscriber.first_name.ilike(s, escape="\\"),
+                Subscriber.last_name.ilike(s, escape="\\"),
+                Subscriber.account_number.ilike(s, escape="\\"),
             )
         )
 
@@ -576,12 +609,21 @@ def build_cpe_list_data(
     ).one()
     total = int(counts_row.total or 0)
 
-    total_pages = max(1, (total + per_page - 1) // per_page) if total else 1
-    page = min(page, total_pages)
-    offset = (page - 1) * per_page
-
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    sort_column = {
+        "created_at": CPEDevice.created_at,
+        "serial_number": CPEDevice.serial_number,
+        "vendor": CPEDevice.vendor,
+        "status": CPEDevice.status,
+    }[effective_query.sort_by]
+    order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
     rows_stmt = (
-        base.order_by(CPEDevice.created_at.desc()).limit(per_page).offset(offset)
+        base.order_by(order, CPEDevice.id.asc())
+        .limit(effective_query.per_page)
+        .offset(effective_query.offset)
     )
     devices = list(db.scalars(rows_stmt).unique().all())
 
@@ -597,27 +639,19 @@ def build_cpe_list_data(
         ).all()
     ]
 
-    subscribers = list(
-        db.scalars(
-            select(Subscriber)
-            .where(Subscriber.user_type != UserType.system_user)
-            .order_by(Subscriber.first_name.asc(), Subscriber.last_name.asc())
-            .limit(500)
-        ).all()
-    )
-
     return {
         "cpes": devices,
         "vendors": vendors,
-        "subscribers": subscribers,
         "stats": {
             "total": total,
             "active": int(counts_row.active or 0),
             "mikrotik": int(counts_row.mikrotik or 0),
         },
-        "page": page,
-        "per_page": per_page,
-        "total_pages": total_pages,
+        "page": effective_query.page,
+        "per_page": effective_query.per_page,
+        "total_pages": page_meta.total_pages,
+        "list_query": effective_query,
+        "page_meta": page_meta,
         "filters": {
             "search": str(search or "").strip(),
             "status": status_q,

@@ -76,6 +76,12 @@ def test_pop_sites_list_is_searchable_paginated_and_clamps_stale_pages(db_sessio
     }
     assert len(payload["pop_sites"]) == 6
     assert all(marker in site.name for site in payload["pop_sites"])
+    assert (
+        web_network_pop_sites.list_page_data(db_session, "all", search="%")[
+            "pagination"
+        ]["total"]
+        == 0
+    )
 
 
 def test_zone_list_has_bounded_query_count_and_pagination(db_session):
@@ -123,6 +129,12 @@ def test_zone_list_has_bounded_query_count_and_pagination(db_session):
     }
     assert len(payload["zones"]) == 5
     assert statements == 3
+    assert (
+        web_network_zones.list_page_data(db_session, "all", search="%")["pagination"][
+            "total"
+        ]
+        == 0
+    )
 
 
 def test_uisp_intents_support_counted_offset_pagination(db_session):
@@ -196,6 +208,21 @@ def test_vlan_inventory_is_searchable_paginated_and_clamps_pages(db_session, reg
     }
     assert len(payload["vlans"]) == 6
     assert all(marker in vlan.name for vlan in payload["vlans"])
+
+    query = web_network_vlans.VLANS_LIST.build_query(
+        search=marker,
+        filters={"purpose": "management"},
+        sort_by="name",
+        sort_dir="desc",
+        page=1,
+        per_page=10,
+    )
+    filtered = web_network_vlans.build_vlans_list_data(db_session, list_query=query)
+    assert filtered["page_meta"].total_items == 13
+    assert len(filtered["vlans"]) == 10
+    assert [vlan.name for vlan in filtered["vlans"]] == sorted(
+        [vlan.name for vlan in filtered["vlans"]], reverse=True
+    )
 
 
 def test_device_status_worklist_searches_and_paginates_derived_rows(db_session):

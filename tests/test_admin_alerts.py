@@ -1,10 +1,52 @@
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from app.models.admin_alert import AdminAlert, AdminNotification
 from app.models.network_monitoring import AlertSeverity, AlertStatus
 from app.models.rbac import Role, SystemUserRole
 from app.models.system_user import SystemUser
 from app.services import admin_alerts
+
+
+def test_alert_list_search_count_and_page_preserve_global_cards(db_session):
+    marker = uuid4().hex[:8]
+    db_session.add_all(
+        AdminAlert(
+            category="network",
+            source="test",
+            fingerprint=f"{marker}:{index}",
+            title=f"{marker} paging target {index:02}",
+            severity=AlertSeverity.warning,
+            status=AlertStatus.open,
+        )
+        for index in range(27)
+    )
+    db_session.add(
+        AdminAlert(
+            category="network",
+            source="test",
+            fingerprint=f"{marker}:resolved",
+            title=f"{marker} paging target resolved",
+            severity=AlertSeverity.warning,
+            status=AlertStatus.resolved,
+        )
+    )
+    db_session.flush()
+    query = admin_alerts.ALERTS_LIST.build_query(
+        search=marker, filters={"status": "open"}, page=2
+    )
+    result = admin_alerts.alerts_context(
+        db_session,
+        category=None,
+        status="open",
+        severity=None,
+        source=None,
+        list_query=query,
+    )
+    assert result["page_meta"].total_items == 27
+    assert len(result["alerts"]) == 2
+    assert result["counts"]["open"] == 27
+    assert result["counts"]["resolved"] == 1
 
 
 def _admin_user(db_session) -> SystemUser:

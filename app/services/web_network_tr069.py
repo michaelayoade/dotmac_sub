@@ -9,13 +9,14 @@ from ipaddress import IPv4Address
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 from starlette.requests import Request
 
 from app.config import settings
 from app.models.network import CPEDevice, OntAssignment, OntUnit
-from app.models.tr069 import Tr069CpeDevice, Tr069JobStatus
+from app.models.subscriber import Subscriber
+from app.models.tr069 import Tr069CpeDevice, Tr069Job, Tr069JobStatus
 from app.schemas.network import OntUnitCreate
 from app.schemas.tr069 import (
     Tr069AcsServerCreate,
@@ -30,8 +31,16 @@ from app.services.genieacs_client import (
     create_genieacs_client,
     normalize_tr069_serial,
 )
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    PageMeta,
+)
 from app.services.network import cpe as cpe_service
 from app.services.network._common import decode_huawei_hex_serial
+from app.services.network.serial_utils import (
+    search_candidates as serial_search_candidates,
+)
 from app.services.network.tr069_inventory_links import onts_by_normalized_serial
 from app.services.network.tr069_job_commands import (
     Tr069AdmissionOutcome,
@@ -48,6 +57,22 @@ from app.services.tr069_web_audit import (
 )
 
 logger = logging.getLogger(__name__)
+
+TR069_DEVICES_LIST = ListDefinition(
+    key="admin-tr069-devices",
+    fields=(
+        ListFieldDefinition("serial_number", "Serial", searchable=True, sortable=True),
+        ListFieldDefinition("last_inform_at", "Last inform", sortable=True),
+        ListFieldDefinition(
+            "product_class", "Product class", searchable=True, sortable=True
+        ),
+        ListFieldDefinition("view", "View", filterable=True),
+        ListFieldDefinition("acs_server_id", "ACS server", filterable=True),
+        ListFieldDefinition("only_unlinked", "Unlinked", filterable=True),
+    ),
+    default_sort="serial_number",
+    default_sort_dir="asc",
+)
 
 
 def _normalized_serial_expr(column):
@@ -667,21 +692,69 @@ def _display_serial_number(value: str | None) -> str | None:
     return decode_huawei_hex_serial(serial) or serial
 
 
-def _serial_search_values(value: str | None) -> list[str]:
-    serial = str(value or "").strip()
-    if not serial:
+def search_linkable_cpes(
+    db: Session, *, search: str, limit: int = 20
+) -> list[dict[str, str]]:
+    """Return a bounded CPE link picker page without preloading inventory."""
+    term = search.strip()
+    if len(term) < 2:
         return []
-    values = [serial]
-    display_serial = _display_serial_number(serial)
-    if display_serial and display_serial not in values:
-        values.append(display_serial)
-    normalized = normalize_tr069_serial(serial)
-    if normalized and normalized not in values:
-        values.append(normalized)
-    normalized_display = normalize_tr069_serial(display_serial)
-    if normalized_display and normalized_display not in values:
-        values.append(normalized_display)
-    return values
+    inventory_subscriber_id = cpe_service.get_inventory_subscriber_id(db)
+    query = db.query(CPEDevice).options(joinedload(CPEDevice.subscriber))
+    if inventory_subscriber_id is not None:
+        query = query.filter(
+            or_(
+                CPEDevice.subscriber_id.is_(None),
+                CPEDevice.subscriber_id != inventory_subscriber_id,
+            )
+        )
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
+    query = query.filter(
+        or_(
+            CPEDevice.serial_number.ilike(pattern, escape="\\"),
+            CPEDevice.model.ilike(pattern, escape="\\"),
+            CPEDevice.mac_address.ilike(pattern, escape="\\"),
+            CPEDevice.subscriber.has(
+                or_(
+                    Subscriber.first_name.ilike(pattern, escape="\\"),
+                    Subscriber.last_name.ilike(pattern, escape="\\"),
+                    Subscriber.account_number.ilike(pattern, escape="\\"),
+                )
+            ),
+        )
+    )
+    rows = (
+        query.order_by(CPEDevice.created_at.desc(), CPEDevice.id.asc())
+        .limit(min(max(limit, 1), 20))
+        .all()
+    )
+    return [
+        {
+            "id": str(cpe.id),
+            "label": " | ".join(
+                [
+                    (
+                        str(cpe.subscriber.full_name)
+                        if cpe.subscriber
+                        and cpe.subscriber.full_name
+                        and cpe.subscriber_id != inventory_subscriber_id
+                        else str(
+                            cpe.serial_number
+                            or cpe.model
+                            or cpe.mac_address
+                            or f"CPE {str(cpe.id)[:8]}"
+                        )
+                    ),
+                    *([f"SN:{cpe.serial_number}"] if cpe.serial_number else []),
+                    *([f"Model:{cpe.model}"] if cpe.model else []),
+                    *([f"MAC:{cpe.mac_address}"] if cpe.mac_address else []),
+                    f"[{str(cpe.id)[:8]}]",
+                ]
+            ),
+        }
+        for cpe in rows
+    ]
 
 
 def tr069_dashboard_data(
@@ -690,6 +763,11 @@ def tr069_dashboard_data(
     acs_server_id: str | None = None,
     search: str | None = None,
     only_unlinked: bool = False,
+    view: str = "all",
+    page: int = 1,
+    per_page: int = 25,
+    sort: str = "serial_number",
+    direction: str = "asc",
 ) -> dict[str, object]:
     inventory_subscriber_id = cpe_service.get_inventory_subscriber_id(db)
 
@@ -732,38 +810,91 @@ def tr069_dashboard_data(
     if not selected_server_id and servers:
         selected_server_id = str(servers[0].id)
 
-    devices = (
-        tr069_service.cpe_devices.list(
-            db=db,
-            acs_server_id=selected_server_id,
-            is_active=None,
-            order_by="serial_number",
-            order_dir="asc",
-            limit=5000,
-            offset=0,
-        )
-        if selected_server_id
-        else []
+    if view not in {"all", "configured", "unconfigured"}:
+        raise ValueError("Unsupported TR-069 device view")
+    list_query = TR069_DEVICES_LIST.build_query(
+        search=search,
+        filters={
+            "view": view,
+            "acs_server_id": selected_server_id,
+            "only_unlinked": "1" if only_unlinked else None,
+        },
+        sort_by=sort,
+        sort_dir=direction,
+        page=page,
+        per_page=per_page,
     )
-
-    search_q = str(search or "").strip().lower()
-    if search_q:
-        devices = [
-            item
-            for item in devices
-            if search_q
-            in " ".join(
-                _serial_search_values(item.serial_number)
-                + [
-                    str(item.oui or ""),
-                    str(item.product_class or ""),
-                    str(item.connection_request_url or ""),
-                ]
-            ).lower()
-        ]
-
+    selected_server_id = list_query.filter_value("acs_server_id")
+    base_query = db.query(Tr069CpeDevice)
+    if selected_server_id:
+        base_query = base_query.filter(
+            Tr069CpeDevice.acs_server_id == selected_server_id
+        )
+    else:
+        base_query = base_query.filter(false())
     if only_unlinked:
-        devices = [item for item in devices if not item.cpe_device_id]
+        base_query = base_query.filter(Tr069CpeDevice.cpe_device_id.is_(None))
+    if list_query.search:
+        serial_patterns = [
+            "%"
+            + candidate.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            + "%"
+            for candidate in serial_search_candidates(list_query.search)
+        ]
+        search_pattern = (
+            "%"
+            + list_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+            + "%"
+        )
+        base_query = base_query.filter(
+            or_(
+                *(
+                    _normalized_serial_expr(Tr069CpeDevice.serial_number).ilike(
+                        pattern, escape="\\"
+                    )
+                    for pattern in serial_patterns
+                ),
+                Tr069CpeDevice.oui.ilike(search_pattern, escape="\\"),
+                Tr069CpeDevice.product_class.ilike(search_pattern, escape="\\"),
+                Tr069CpeDevice.connection_request_url.ilike(
+                    search_pattern, escape="\\"
+                ),
+            )
+        )
+
+    filtered_total = base_query.count()
+    configured_total = base_query.filter(
+        Tr069CpeDevice.cpe_device_id.isnot(None)
+    ).count()
+    unconfigured_total = filtered_total - configured_total
+    selected_query = base_query
+    if view == "configured":
+        selected_query = selected_query.filter(Tr069CpeDevice.cpe_device_id.isnot(None))
+    elif view == "unconfigured":
+        selected_query = selected_query.filter(Tr069CpeDevice.cpe_device_id.is_(None))
+    selected_total = (
+        configured_total
+        if view == "configured"
+        else unconfigured_total
+        if view == "unconfigured"
+        else filtered_total
+    )
+    page_meta = PageMeta.from_query(list_query, selected_total)
+    list_query = list_query.with_page(page_meta.page)
+    sort_column = {
+        "serial_number": Tr069CpeDevice.serial_number,
+        "last_inform_at": Tr069CpeDevice.last_inform_at,
+        "product_class": Tr069CpeDevice.product_class,
+    }[list_query.sort_by]
+    order = sort_column.asc() if list_query.sort_dir == "asc" else sort_column.desc()
+    devices = (
+        selected_query.order_by(order, Tr069CpeDevice.id.asc())
+        .offset(list_query.offset)
+        .limit(list_query.per_page)
+        .all()
+    )
 
     linked_cpe_ids = [item.cpe_device_id for item in devices if item.cpe_device_id]
     linked_cpes = (
@@ -785,93 +916,97 @@ def tr069_dashboard_data(
     ont_by_normalized_serial = onts_by_normalized_serial(db, normalized_serials)
 
     for device in devices:
-        device.is_registered_in_acs = _device_registered_in_acs(device)
-        if device.is_registered_in_acs:
-            device.registration_state_label = "Registered"
-        elif device.ont_unit_id:
-            device.registration_state_label = "Expected"
-        else:
-            device.registration_state_label = "Unmatched"
-        device.linked_cpe = (
+        view_device: Any = device
+        registered = _device_registered_in_acs(device)
+        view_device.is_registered_in_acs = registered
+        view_device.registration_state_label = (
+            "Registered"
+            if registered
+            else "Expected"
+            if device.ont_unit_id
+            else "Unmatched"
+        )
+        linked_cpe = (
             cpe_by_id.get(str(device.cpe_device_id)) if device.cpe_device_id else None
         )
-        device.linked_cpe_display_label = (
-            _cpe_primary_label(device.linked_cpe) if device.linked_cpe else None
+        view_device.linked_cpe = linked_cpe
+        view_device.linked_cpe_display_label = (
+            _cpe_primary_label(linked_cpe) if linked_cpe else None
         )
-        device.display_serial_number = _display_serial_number(device.serial_number)
+        display_serial = _display_serial_number(device.serial_number)
+        view_device.display_serial_number = display_serial
         normalized_serial = normalize_tr069_serial(
-            device.display_serial_number or device.serial_number or ""
+            display_serial or device.serial_number or ""
         )
-        device.linked_ont = ont_by_normalized_serial.get(normalized_serial)
+        linked_ont = ont_by_normalized_serial.get(normalized_serial)
+        view_device.linked_ont = linked_ont
         active_assignment = next(
             (
                 assignment
-                for assignment in getattr(device.linked_ont, "assignments", [])
+                for assignment in getattr(linked_ont, "assignments", [])
                 if getattr(assignment, "active", False)
             ),
             None,
         )
-        device.linked_pon_port_name = (
+        view_device.linked_pon_port_name = (
             getattr(getattr(active_assignment, "pon_port", None), "name", None) or None
         )
-        device.linked_olt_name = (
-            getattr(getattr(device.linked_ont, "olt_device", None), "name", None)
-            or None
+        view_device.linked_olt_name = (
+            getattr(getattr(linked_ont, "olt_device", None), "name", None) or None
         )
 
     unconfigured_devices = [item for item in devices if not item.cpe_device_id]
     configured_devices = [item for item in devices if item.cpe_device_id]
 
-    jobs = tr069_service.jobs.list(
-        db=db,
-        device_id=None,
-        status=None,
-        order_by="created_at",
-        order_dir="desc",
-        limit=25,
-        offset=0,
+    jobs = (
+        db.query(Tr069Job)
+        .join(Tr069CpeDevice, Tr069CpeDevice.id == Tr069Job.device_id)
+        .filter(Tr069CpeDevice.acs_server_id == selected_server_id)
+        .order_by(Tr069Job.created_at.desc(), Tr069Job.id.asc())
+        .limit(25)
+        .all()
+        if selected_server_id
+        else []
     )
 
-    managed_cpes = (
-        db.query(CPEDevice)
-        .options(joinedload(CPEDevice.subscriber))
-        .order_by(CPEDevice.created_at.desc())
-        .limit(1000)
-        .all()
-    )
-    if inventory_subscriber_id is not None:
-        managed_cpes = [
-            cpe
-            for cpe in managed_cpes
-            if getattr(cpe, "subscriber_id", None) != inventory_subscriber_id
-        ]
-    cpe_typeahead_map = {_cpe_search_label(cpe): str(cpe.id) for cpe in managed_cpes}
-    cpe_display_by_id = {str(cpe.id): _cpe_primary_label(cpe) for cpe in managed_cpes}
-    cpe_search_by_id = {str(cpe.id): _cpe_search_label(cpe) for cpe in managed_cpes}
+    cpe_display_by_id = {str(cpe.id): _cpe_primary_label(cpe) for cpe in linked_cpes}
+    cpe_search_by_id = {str(cpe.id): _cpe_search_label(cpe) for cpe in linked_cpes}
 
     now = datetime.now(UTC)
     seen_window = now - timedelta(hours=24)
-    registered_devices = [
-        item for item in devices if getattr(item, "is_registered_in_acs", False)
-    ]
-    expected_devices = [
-        item
-        for item in devices
-        if not getattr(item, "is_registered_in_acs", False) and item.ont_unit_id
-    ]
-    unmatched_devices = [
-        item
-        for item in devices
-        if not getattr(item, "is_registered_in_acs", False) and not item.ont_unit_id
-    ]
-
-    def _seen_recently(item: Tr069CpeDevice) -> bool:
-        informed_at = item.last_inform_at
-        if informed_at is None:
-            return False
-        if informed_at.tzinfo is None:
-            informed_at = informed_at.replace(tzinfo=UTC)
-        return informed_at >= seen_window
+    stats_source = base_query.with_entities(
+        Tr069CpeDevice.genieacs_device_id,
+        Tr069CpeDevice.ont_unit_id,
+        Tr069CpeDevice.last_inform_at,
+    ).subquery()
+    registered_clause = (
+        func.length(func.trim(func.coalesce(stats_source.c.genieacs_device_id, ""))) > 0
+    )
+    stats_row = db.execute(
+        select(
+            func.count().filter(registered_clause),
+            func.count().filter(
+                ~registered_clause, stats_source.c.ont_unit_id.isnot(None)
+            ),
+            func.count().filter(
+                ~registered_clause, stats_source.c.ont_unit_id.is_(None)
+            ),
+            func.count().filter(stats_source.c.last_inform_at >= seen_window),
+        ).select_from(stats_source)
+    ).one()
+    job_counts = (
+        {
+            job_status: int(count)
+            for job_status, count in db.execute(
+                select(Tr069Job.status, func.count(Tr069Job.id))
+                .join(Tr069CpeDevice, Tr069CpeDevice.id == Tr069Job.device_id)
+                .where(Tr069CpeDevice.acs_server_id == selected_server_id)
+                .group_by(Tr069Job.status)
+            )
+        }
+        if selected_server_id
+        else {}
+    )
 
     return {
         "servers": servers,
@@ -879,40 +1014,37 @@ def tr069_dashboard_data(
         "devices": devices,
         "configured_devices": configured_devices,
         "unconfigured_devices": unconfigured_devices,
+        "selected_view": view,
+        "list_query": list_query,
+        "page_meta": page_meta,
         "recent_jobs": jobs,
-        "managed_cpes": managed_cpes,
+        "managed_cpes": [],
         "job_actions": _JOB_ACTIONS,
         "config_actions": _CONFIG_ACTIONS,
-        "cpe_typeahead_map": cpe_typeahead_map,
-        "cpe_typeahead_labels": list(cpe_typeahead_map.keys()),
+        "cpe_typeahead_map": {},
+        "cpe_typeahead_labels": [],
         "cpe_display_by_id": cpe_display_by_id,
         "cpe_search_by_id": cpe_search_by_id,
         "stats": {
             "servers": len(servers),
-            "devices": len(devices),
-            "registered": len(registered_devices),
-            "expected": len(expected_devices),
-            "unmatched": len(unmatched_devices),
-            "unlinked": len(unconfigured_devices),
-            "configured": len(configured_devices),
-            "unconfigured": len(unconfigured_devices),
-            "seen_24h": sum(1 for item in devices if _seen_recently(item)),
-            "jobs_failed": sum(
-                1 for item in jobs if item.status == Tr069JobStatus.failed
-            ),
+            "devices": filtered_total,
+            "registered": int(stats_row[0] or 0),
+            "expected": int(stats_row[1] or 0),
+            "unmatched": int(stats_row[2] or 0),
+            "unlinked": unconfigured_total,
+            "configured": configured_total,
+            "unconfigured": unconfigured_total,
+            "seen_24h": int(stats_row[3] or 0),
+            "jobs_failed": job_counts.get(Tr069JobStatus.failed, 0),
             "jobs_pending": sum(
-                1
-                for item in jobs
-                if item.status
-                in {
+                job_counts.get(status, 0)
+                for status in (
                     Tr069JobStatus.queued,
                     Tr069JobStatus.running,
                     Tr069JobStatus.pending,
-                }
+                )
             ),
-            "jobs_unverified": sum(
-                1 for item in jobs if item.status == Tr069JobStatus.unverified
-            ),
+            "jobs_unverified": job_counts.get(Tr069JobStatus.unverified, 0),
         },
         "filters": {
             "search": str(search or "").strip(),

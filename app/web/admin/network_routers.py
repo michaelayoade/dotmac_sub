@@ -2,8 +2,9 @@
 
 import json
 import uuid
+from typing import cast
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.db import get_db
 from app.schemas.router_management import RouterUpdate
 from app.services import web_network_routers as web_routers_service
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery
 from app.services.router_management.connection import RouterConnectionService
 from app.services.router_management.inventory import RouterInventory
 from app.web.request_parsing import parse_form_data_sync
@@ -47,20 +49,40 @@ def router_list(
     status: str | None = None,
     search: str | None = None,
     health: str | None = None,
+    sort: str = "name",
+    dir: str = "asc",
     page: int = Query(default=1, ge=1),
-    limit: int = Query(default=50, ge=1, le=200),
+    per_page: int | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=200),
     db: Session = Depends(get_db),
-) -> HTMLResponse:
-    offset = (page - 1) * limit
-    context = web_routers_service.list_context(
-        request,
-        db,
-        status=status,
-        search=search,
-        health=health,
-        limit=limit,
-        offset=offset,
-    )
+) -> HTMLResponse | RedirectResponse:
+    size = per_page if per_page is not None else min(limit or 25, 100)
+    try:
+        list_query = web_routers_service.ROUTERS_LIST.build_query(
+            search=search,
+            filters={"status": status, "health": health},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=size,
+        )
+        context = web_routers_service.list_context(
+            request,
+            db,
+            status=status,
+            search=search,
+            health=health,
+            limit=list_query.per_page,
+            offset=list_query.offset,
+            list_query=list_query,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(ListQuery, context["list_query"]).page != page or limit is not None:
+        return RedirectResponse(
+            cast(ListQuery, context["list_query"]).url("/admin/network/routers"),
+            status_code=303,
+        )
     return templates.TemplateResponse("admin/network/routers/index.html", context)
 
 

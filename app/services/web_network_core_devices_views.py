@@ -67,6 +67,41 @@ logger = logging.getLogger(__name__)
 # Staleness threshold for auto-refresh (15 minutes)
 _STALE_THRESHOLD_MINUTES = 15
 
+ONT_FLEET_FIELDS = (
+    ListFieldDefinition("search", "Search", searchable=True),
+    ListFieldDefinition("view", "View", filterable=True),
+    ListFieldDefinition("status", "Record status", filterable=True),
+    ListFieldDefinition("olt_id", "OLT", filterable=True),
+    ListFieldDefinition("pon_port_id", "PON port", filterable=True),
+    ListFieldDefinition("pon_hint", "PON hint", filterable=True),
+    ListFieldDefinition("zone_id", "Zone", filterable=True),
+    ListFieldDefinition("operational_status", "Operational status", filterable=True),
+    ListFieldDefinition("authorization", "Authorization", filterable=True),
+    ListFieldDefinition("signal_quality", "Signal quality", filterable=True),
+)
+ONT_FLEET_LIST = ListDefinition(
+    key="admin-network-onts-fleet",
+    fields=(
+        *ONT_FLEET_FIELDS,
+        ListFieldDefinition("vendor", "Vendor", filterable=True, sortable=True),
+        ListFieldDefinition("serial_number", "Serial", sortable=True),
+        ListFieldDefinition("signal", "Signal", sortable=True),
+        ListFieldDefinition("last_seen", "Last seen", sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+    ),
+    default_sort="serial_number",
+    default_sort_dir="asc",
+)
+ONT_DIAGNOSTICS_LIST = ListDefinition(
+    key="admin-network-onts-diagnostics",
+    fields=(
+        *ONT_FLEET_FIELDS,
+        ListFieldDefinition("vendor", "Vendor", filterable=True),
+    ),
+    default_sort="",
+    default_sort_dir="asc",
+)
+
 BACKUP_OVERVIEW_LIST_DEFINITION = ListDefinition(
     key="admin.network.backups",
     fields=(
@@ -1566,7 +1601,7 @@ def onts_list_page_data(
     order_by: str = "serial_number",
     order_dir: str = "asc",
     page: int = 1,
-    per_page: int = 50,
+    per_page: int = 25,
 ) -> dict[str, object]:
     """Return ONT/CPE list payload with advanced filtering and signal classification."""
     from app.models.network import OLTDevice, OntUnit, OnuOnlineStatus
@@ -1582,7 +1617,7 @@ def onts_list_page_data(
         if view == "unconfigured"
         else "list"
     )
-    per_page = min(max(int(per_page or 50), 10), 500)
+    per_page = min(max(int(per_page or 25), 10), 100)
 
     # Determine is_active from status filter
     status_filter = (status or "all").strip().lower()

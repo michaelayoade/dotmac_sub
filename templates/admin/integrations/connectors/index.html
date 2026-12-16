@@ -1,7 +1,7 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 {% from "components/ui/list_macros.html" import list_pagination, sort_header %}
-{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, data_table, table_head, table_row, row_actions, row_action, status_badge, empty_state, action_button, icon_plus, icon_view, icon_puzzle, icon_check_circle, animation_styles %}
+{% from "components/ui/macros.html" import ambient_background, page_header, stats_card, card, table_row, row_action, status_badge, action_button, icon_plus, icon_view, icon_puzzle, icon_check_circle, animation_styles %}
 
 {% block title %}{{ page_title or 'Connectors' }} - Integrations{% endblock %}
 
@@ -112,47 +112,12 @@
     {% endcall %}
     </div>
 
-    {# Versioned connector installations use the integration control plane, not
-       the legacy connector_configs table above. Keep both visible without
-       inventing duplicate legacy configuration rows. #}
     <div class="animate-fade-in-up" style="animation-delay: 125ms;">
     {% call card("Managed connector installations", color="violet") %}
-        {% if managed_connectors %}
-        {% call data_table(table_id="sub-admin-integrations-connectors-index-macro-1") %}
-            {{ table_head(["Connector", "Type", "Version", "Environment", "Status", ""]) }}
-            <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
-                {% for row in managed_connectors %}
-                {% set installation = row.installation %}
-                {% set definition = row.definition %}
-                {% call table_row(installation.id) %}
-                    <td class="px-6 py-4 whitespace-nowrap">
-                        <div>
-                            <a href="{{ row.manage_url }}" class="text-sm font-medium text-violet-600 hover:text-violet-700 dark:text-violet-400">{{ definition.name }}</a>
-                            <p class="text-xs text-slate-500 dark:text-slate-400">{{ installation.name }}</p>
-                        </div>
-                    </td>
-                    <td class="px-6 py-4 whitespace-nowrap">{{ status_badge(definition.connector_type|title, "neutral", size="sm") }}</td>
-                    <td class="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-600 dark:text-slate-300">{{ installation.connector_version }}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700 dark:text-slate-300">{{ installation.environment|title }}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">
-                        {% if installation.state == 'enabled' %}
-                        {{ status_badge("Enabled", "active", size="sm") }}
-                        {% else %}
-                        {{ status_badge(installation.state|replace('_', ' ')|title, "neutral", size="sm") }}
-                        {% endif %}
-                    </td>
-                    <td class="px-6 py-4 whitespace-nowrap text-right">
-                        {% call row_actions() %}
-                            {{ row_action(row.manage_url, icon_view(), "Manage") }}
-                        {% endcall %}
-                    </td>
-                {% endcall %}
-                {% endfor %}
-            </tbody>
-        {% endcall %}
-        {% else %}
-        {{ empty_state("No managed connectors", "No versioned connector installations are configured.") }}
-        {% endif %}
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <p class="text-sm text-slate-600 dark:text-slate-300">{{ stats.managed }} versioned installation{{ '' if stats.managed == 1 else 's' }} are managed in the integration control plane.</p>
+            <a href="/admin/integrations/installed" class="inline-flex items-center rounded-lg border border-violet-300 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-300 dark:hover:bg-violet-900/20">View installed integrations</a>
+        </div>
     {% endcall %}
     </div>
 

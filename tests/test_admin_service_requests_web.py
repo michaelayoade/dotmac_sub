@@ -43,10 +43,12 @@ def test_list_data_counts_and_filter(db_session):
     id1 = _new_request(db_session, r)
     id2 = _new_request(db_session, r)
     svc.update_status(db_session, id2, status="reviewing")
+    svc.update_status(db_session, id2, status="completed")
 
     data = web_service_requests.list_data(db_session, status=None, page=1, per_page=25)
     assert data["total"] >= 2
     assert data["new_count"] >= 1
+    assert data["completed_count"] >= 1
     assert "reviewing" in data["statuses"]
 
     only_new = web_service_requests.list_data(
@@ -55,6 +57,15 @@ def test_list_data_counts_and_filter(db_session):
     ids = {str(x.id) for x in only_new["requests"]}
     assert id1 in ids
     assert id2 not in ids
+
+    searched = web_service_requests.list_data(
+        db_session, status=None, page=1, per_page=25, search="Lead Person"
+    )
+    assert {str(item.id) for item in searched["requests"]} >= {id1, id2}
+    by_reseller = web_service_requests.list_data(
+        db_session, status=None, page=1, per_page=25, search="SR Web"
+    )
+    assert {str(item.id) for item in by_reseller["requests"]} >= {id1, id2}
 
     # An invalid status is ignored and the filter is cleared (shows all).
     bad = web_service_requests.list_data(

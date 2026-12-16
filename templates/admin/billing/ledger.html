@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_filter_form, list_table %}
 {% from "components/ui/macros.html" import
     ambient_background, page_header, stats_card, card,
     table_head, table_row, empty_state, animation_styles
@@ -31,13 +31,13 @@
         </div>
         {# Filter Pills #}
         <div class="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            <a href="/admin/billing/ledger{% if customer_ref or start_date or end_date or category or selected_partner_id %}?{% endif %}{% if customer_ref %}customer_ref={{ customer_ref }}{% endif %}{% if customer_ref and (start_date or end_date or category or selected_partner_id) %}&{% endif %}{% if start_date %}start_date={{ start_date }}{% endif %}{% if start_date and (end_date or category or selected_partner_id) %}&{% endif %}{% if end_date %}end_date={{ end_date }}{% endif %}{% if end_date and (category or selected_partner_id) %}&{% endif %}{% if category %}category={{ category }}{% endif %}{% if category and selected_partner_id %}&{% endif %}{% if selected_partner_id %}partner_id={{ selected_partner_id }}{% endif %}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if not entry_type %}bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
+            <a href="{{ list_query.url('/admin/billing/ledger', filters={'entry_type': none}, page=1) }}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if not entry_type %}bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
                 All
             </a>
-            <a href="/admin/billing/ledger?entry_type=credit{% if customer_ref %}&customer_ref={{ customer_ref }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}{% if category %}&category={{ category }}{% endif %}{% if selected_partner_id %}&partner_id={{ selected_partner_id }}{% endif %}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if entry_type == 'credit' %}bg-white text-emerald-600 shadow-sm dark:bg-slate-700 dark:text-emerald-400{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
+            <a href="{{ list_query.url('/admin/billing/ledger', filters={'entry_type': 'credit'}, page=1) }}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if entry_type == 'credit' %}bg-white text-emerald-600 shadow-sm dark:bg-slate-700 dark:text-emerald-400{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
                 Credits
             </a>
-            <a href="/admin/billing/ledger?entry_type=debit{% if customer_ref %}&customer_ref={{ customer_ref }}{% endif %}{% if start_date %}&start_date={{ start_date }}{% endif %}{% if end_date %}&end_date={{ end_date }}{% endif %}{% if category %}&category={{ category }}{% endif %}{% if selected_partner_id %}&partner_id={{ selected_partner_id }}{% endif %}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if entry_type == 'debit' %}bg-white text-amber-600 shadow-sm dark:bg-slate-700 dark:text-amber-400{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
+            <a href="{{ list_query.url('/admin/billing/ledger', filters={'entry_type': 'debit'}, page=1) }}" class="rounded-lg px-4 py-2 text-sm font-medium transition-all {% if entry_type == 'debit' %}bg-white text-amber-600 shadow-sm dark:bg-slate-700 dark:text-amber-400{% else %}text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white{% endif %}">
                 Debits
             </a>
         </div>
@@ -46,7 +46,7 @@
     {# ── Customer Filter ── #}
     <div class="relative z-[80]">
     {% call card(color="emerald", allow_overflow=True) %}
-        <form method="get" class="flex flex-col gap-4 sm:flex-row sm:items-end">
+        {% call list_filter_form(list_query, '/admin/billing/ledger', control_id='sub-admin-billing-ledger-1') %}
             <div class="w-full sm:w-72">
                 <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Customer</label>
                 <div class="relative" data-typeahead-url="/api/v1/search/customers" data-typeahead-min="2" data-typeahead-limit="8">
@@ -56,9 +56,7 @@
                     <input type="hidden" name="customer_ref" data-typeahead-hidden value="{{ customer_ref or '' }}">
                     <div data-typeahead-results></div>
                 </div>
-                {% if entry_type %}
-                <input type="hidden" name="entry_type" value="{{ entry_type }}">
-                {% endif %}
+                {% if entry_type %}<input type="hidden" name="entry_type" value="{{ entry_type }}">{% endif %}
             </div>
             <div class="w-full sm:w-52">
                 <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Partner</label>
@@ -92,20 +90,17 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <button type="submit" class="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-                    Apply
-                </button>
-                <a href="/admin/billing/ledger/export.csv?entry_type={{ entry_type or '' }}&customer_ref={{ customer_ref or '' }}&start_date={{ start_date or '' }}&end_date={{ end_date or '' }}&category={{ category or '' }}&partner_id={{ selected_partner_id or '' }}"
+                <a href="{{ list_query.url('/admin/billing/ledger/export.csv') }}"
                    class="inline-flex items-center rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
                     Export CSV
                 </a>
                 {% if customer_ref %}
-                <a href="/admin/billing/ledger{% if entry_type or start_date or end_date or category or selected_partner_id %}?{% endif %}{% if entry_type %}entry_type={{ entry_type }}{% endif %}{% if entry_type and (start_date or end_date or category or selected_partner_id) %}&{% endif %}{% if start_date %}start_date={{ start_date }}{% endif %}{% if start_date and (end_date or category or selected_partner_id) %}&{% endif %}{% if end_date %}end_date={{ end_date }}{% endif %}{% if end_date and (category or selected_partner_id) %}&{% endif %}{% if category %}category={{ category }}{% endif %}{% if category and selected_partner_id %}&{% endif %}{% if selected_partner_id %}partner_id={{ selected_partner_id }}{% endif %}" class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
+                <a href="{{ list_query.url('/admin/billing/ledger', filters={'customer_ref': none}, page=1) }}" class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
                     Clear customer
                 </a>
                 {% endif %}
             </div>
-        </form>
+        {% endcall %}
     {% endcall %}
     </div>
 
@@ -130,19 +125,7 @@
 
     {# ── Ledger Table ── #}
     {% call card(color="emerald", padding=False) %}
-        <div class="overflow-x-auto">
-            {{ table_column_picker("sub-admin-billing-ledger-1") }}
-            <table class="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-ledger-1">
-                <colgroup>
-                    <col class="w-[17%]">
-                    <col class="w-[13%]">
-                    <col class="w-[9%]">
-                    <col class="w-[10%]">
-                    <col class="w-[11%]">
-                    <col class="w-[11%]">
-                    <col class="w-[16%]">
-                    <col class="w-[13%]">
-                </colgroup>
+        {% call list_table('sub-admin-billing-ledger-1', list_query, page_meta, '/admin/billing/ledger', entity='entries', table_class='min-w-full divide-y divide-slate-200 dark:divide-slate-700') %}
                 <thead>
                     <tr class="border-b border-slate-100 bg-slate-50/80 dark:border-slate-700/50 dark:bg-slate-900/20">
                         <th scope="col" class="px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">Entry</th>
@@ -272,8 +255,7 @@
                     </tr>
                 </tfoot>
                 {% endif %}
-            </table>
-        </div>
+        {% endcall %}
     {% endcall %}
 </div>
 

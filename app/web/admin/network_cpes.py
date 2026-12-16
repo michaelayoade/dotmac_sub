@@ -2,6 +2,7 @@
 
 import json
 import logging
+from typing import cast
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,6 +14,7 @@ from app.db import get_db
 from app.services import web_network_cpe_actions as web_network_cpe_actions_service
 from app.services import web_network_cpes as web_network_cpes_service
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery
 from app.web.request_parsing import parse_form_data_sync
 
 logger = logging.getLogger(__name__)
@@ -45,19 +47,42 @@ def cpe_list(
     status: str | None = None,
     vendor: str | None = None,
     subscriber_id: str | None = None,
+    sort: str = "created_at",
+    dir: str = "desc",
     page: int = 1,
     per_page: int = 25,
     db: Session = Depends(get_db),
-) -> HTMLResponse:
-    state = web_network_cpes_service.build_cpe_list_data(
-        db,
-        search=search,
-        status=status,
-        vendor=vendor,
-        subscriber_id=subscriber_id,
-        page=page,
-        per_page=per_page,
-    )
+) -> HTMLResponse | RedirectResponse:
+    try:
+        list_query = web_network_cpes_service.CPE_LIST.build_query(
+            search=search,
+            filters={
+                "status": status,
+                "vendor": vendor,
+                "subscriber_id": subscriber_id,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_network_cpes_service.build_cpe_list_data(
+            db,
+            search=search,
+            status=status,
+            vendor=vendor,
+            subscriber_id=subscriber_id,
+            page=page,
+            per_page=per_page,
+            list_query=list_query,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if state["page"] != page:
+        return RedirectResponse(
+            cast(ListQuery, state["list_query"]).url("/admin/network/cpes"),
+            status_code=303,
+        )
     context = _base_context(request, db, active_page="cpes")
     context.update(state)
     return templates.TemplateResponse("admin/network/cpes/index.html", context)

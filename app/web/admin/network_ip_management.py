@@ -1,6 +1,8 @@
 """Admin network IP management and VLAN web routes."""
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from typing import cast
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -12,6 +14,7 @@ from app.services import web_network_ipam_ledger as web_network_ipam_ledger_serv
 from app.services import web_network_vlans as web_network_vlans_service
 from app.services.auth_dependencies import require_permission
 from app.services.ip_pool_utilization_snapshot import ip_pool_utilization_snapshots
+from app.services.list_query import ListQuery, PageMeta
 from app.web.request_parsing import parse_form_data_sync
 
 templates = Jinja2Templates(directory="templates")
@@ -924,18 +927,34 @@ def vlans_list(
     request: Request,
     olt_id: str | None = None,
     search: str | None = None,
+    purpose: str | None = None,
+    sort: str = "tag",
+    dir: str = "asc",
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
     """List all VLANs."""
-    state = web_network_vlans_service.build_vlans_list_data(
-        db,
-        olt_device_id=olt_id,
-        search=search,
-        page=page,
-        per_page=per_page,
-    )
+    try:
+        list_query = web_network_vlans_service.VLANS_LIST.build_query(
+            search=search,
+            filters={"olt_id": olt_id, "purpose": purpose},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_network_vlans_service.build_vlans_list_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    page_meta = cast(PageMeta, state["page_meta"])
+    if page_meta.page != page:
+        effective_query = cast(ListQuery, state["list_query"])
+        return RedirectResponse(
+            effective_query.url("/admin/network/vlans"), status_code=303
+        )
 
     context = _base_context(request, db, active_page="vlans")
     context.update(state)
@@ -1068,8 +1087,32 @@ def vlan_delete(vlan_id: str, db: Session = Depends(get_db)):
 def ipam_ledger(
     request: Request,
     facet: str = Query(default="pools"),
+    search: str = Query(default="", max_length=120),
+    status: str = "",
+    dir: str = "asc",
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
+    selected_facet = facet if facet in {"pools", "blocks", "ipv6_prefixes"} else "pools"
+    try:
+        list_query = web_network_ipam_ledger_service.IPAM_LEDGER_LIST.build_query(
+            search=search,
+            filters={"facet": selected_facet, "status": status},
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        page_data = web_network_ipam_ledger_service.ipam_ledger_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, page_data["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, page_data["list_query"]).url("/admin/network/ipam"),
+            status_code=303,
+        )
     context = _base_context(request, db, active_page="ip-management")
-    context.update(web_network_ipam_ledger_service.ipam_ledger_data(db, facet))
+    context.update(page_data)
     return templates.TemplateResponse("admin/network/ipam/index.html", context)

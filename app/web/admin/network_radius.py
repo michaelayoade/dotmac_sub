@@ -1,9 +1,10 @@
 """Admin network RADIUS web routes."""
 
 import logging
+from typing import cast
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.db import get_db
 from app.services import web_network_access_ledger as web_network_access_ledger_service
 from app.services import web_network_radius as web_network_radius_service
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery, PageMeta
 from app.web.request_parsing import parse_form_data_sync
 
 logger = logging.getLogger(__name__)
@@ -355,17 +357,35 @@ def active_sessions_page(
     request: Request,
     search: str = "",
     nas_filter: str = "",
+    sort: str = "session_start",
+    dir: str = "desc",
+    page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
 ):
     """Who's Online — live RADIUS active sessions."""
-    context = _base_context(request, db, active_page="radius")
-    context.update(
-        web_network_radius_service.active_sessions_page_data(
-            db,
+    try:
+        list_query = web_network_radius_service.ACTIVE_SESSIONS_LIST.build_query(
             search=search,
-            nas_filter=nas_filter,
+            filters={"nas_filter": nas_filter},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
         )
-    )
+        state = web_network_radius_service.active_sessions_page_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    page_meta = cast(PageMeta, state["page_meta"])
+    if page_meta.page != page:
+        return RedirectResponse(
+            cast(ListQuery, state["list_query"]).url("/admin/network/sessions"),
+            status_code=303,
+        )
+    context = _base_context(request, db, active_page="radius")
+    context.update(state)
     return templates.TemplateResponse("admin/network/sessions.html", context)
 
 
@@ -380,18 +400,36 @@ def active_sessions_page(
 def radius_auth_errors_page(
     request: Request,
     error_type: str = "",
+    search: str = "",
+    sort: str = "occurred_at",
+    dir: str = "desc",
     page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
 ):
     """RADIUS authentication error log."""
-    context = _base_context(request, db, active_page="radius")
-    context.update(
-        web_network_radius_service.radius_auth_errors_page_data(
-            db,
-            error_type=error_type,
+    try:
+        list_query = web_network_radius_service.AUTH_ERRORS_LIST.build_query(
+            search=search,
+            filters={"error_type": error_type},
+            sort_by=sort,
+            sort_dir=dir,
             page=page,
+            per_page=per_page,
         )
-    )
+        state = web_network_radius_service.radius_auth_errors_page_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    page_meta = cast(PageMeta, state["page_meta"])
+    if page_meta.page != page:
+        return RedirectResponse(
+            cast(ListQuery, state["list_query"]).url("/admin/network/radius-errors"),
+            status_code=303,
+        )
+    context = _base_context(request, db, active_page="radius")
+    context.update(state)
     return templates.TemplateResponse("admin/network/radius_errors.html", context)
 
 
@@ -403,8 +441,32 @@ def radius_auth_errors_page(
 def access_ledger_page(
     request: Request,
     facet: str = Query(default="sessions"),
+    search: str = Query(default="", max_length=120),
+    status: str = "",
+    dir: str = "asc",
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
+    selected_facet = facet if facet in {"sessions", "fup"} else "sessions"
+    try:
+        list_query = web_network_access_ledger_service.ACCESS_LEDGER_LIST.build_query(
+            search=search,
+            filters={"facet": selected_facet, "status": status},
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        page_data = web_network_access_ledger_service.access_ledger_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, page_data["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, page_data["list_query"]).url("/admin/network/access"),
+            status_code=303,
+        )
     context = _base_context(request, db, active_page="access")
-    context.update(web_network_access_ledger_service.access_ledger_data(db, facet))
+    context.update(page_data)
     return templates.TemplateResponse("admin/network/access/index.html", context)

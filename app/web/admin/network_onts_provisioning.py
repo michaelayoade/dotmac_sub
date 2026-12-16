@@ -8,9 +8,10 @@ service functions in ``app.services.network.ont_provision_steps``.
 from __future__ import annotations
 
 import json
+from typing import cast
 from urllib.parse import quote_plus
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ from app.services import (
     web_network_provisioning_triage as web_network_provisioning_triage_service,
 )
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery, PageMeta
 from app.services.network import ont_provision_steps as steps
 from app.services.network.action_logging import actor_label, log_network_action_result
 from app.services.network.ont_provisioning.credentials import mask_credentials
@@ -484,12 +486,36 @@ def abandon_ont_compensation_failure(
 def provisioning_ledger(
     request: Request,
     facet: str = Query(default="orders"),
+    search: str = Query(default="", max_length=120),
+    status: str = "",
+    dir: str = "desc",
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    context = _base_context(request, db, active_page="provisioning")
-    context.update(
-        web_network_provisioning_ledger_service.provisioning_ledger_data(db, facet)
+    selected_facet = (
+        facet if facet in {"orders", "runs", "tasks", "appointments"} else "orders"
     )
+    try:
+        list_query = web_network_provisioning_ledger_service.PROVISIONING_LEDGER_LIST.build_query(
+            search=search,
+            filters={"facet": selected_facet, "status": status},
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        page_data = web_network_provisioning_ledger_service.provisioning_ledger_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, page_data["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, page_data["list_query"]).url("/admin/network/provisioning"),
+            status_code=303,
+        )
+    context = _base_context(request, db, active_page="provisioning")
+    context.update(page_data)
     return templates.TemplateResponse("admin/network/provisioning/index.html", context)
 
 

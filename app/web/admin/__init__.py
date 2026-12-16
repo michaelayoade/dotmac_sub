@@ -94,6 +94,7 @@ from app.web.admin.network_onts_provisioning import (
 )
 from app.web.admin.network_onu_types import router as network_onu_types_router
 from app.web.admin.network_operations import router as network_operations_router
+from app.web.admin.network_pon_interfaces import router as network_pon_interfaces_router
 from app.web.admin.network_pop_sites import router as network_pop_sites_router
 from app.web.admin.network_radius import router as network_radius_router
 from app.web.admin.network_routers import router as network_routers_router
@@ -375,6 +376,10 @@ router.include_router(
 )
 router.include_router(
     network_olts_inventory_router,
+    dependencies=[Depends(module_manager_service.require_module_enabled("network"))],
+)
+router.include_router(
+    network_pon_interfaces_router,
     dependencies=[Depends(module_manager_service.require_module_enabled("network"))],
 )
 router.include_router(

@@ -13,7 +13,7 @@ declared above the id route.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.exc import SQLAlchemyError
@@ -60,16 +60,37 @@ def vendors_list(
     request: Request,
     search: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    sort: str = "name",
+    dir: str = "asc",
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    context = _ctx(request, db, "vendors")
-    context.update(
-        web_vendors_service.build_vendors_list_context(
-            db, search=search, status=status, page=page, per_page=per_page
+    try:
+        list_query = web_vendors_service.VENDORS_LIST.build_query(
+            search=search,
+            filters={"status": status},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
         )
-    )
+        state = web_vendors_service.build_vendors_list_context(
+            db,
+            search=search,
+            status=status,
+            page=page,
+            per_page=per_page,
+            list_query=list_query,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if state["page"] != page:
+        return RedirectResponse(
+            state["list_query"].url("/admin/vendors"), status_code=303
+        )
+    context = _ctx(request, db, "vendors")
+    context.update(state)
     return templates.TemplateResponse("admin/vendors/index.html", context)
 
 

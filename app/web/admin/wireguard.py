@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -71,6 +71,12 @@ def vpn_index(
     server_id: str | None = None,
     protocol: str = "wireguard",
     control_job_id: str | None = None,
+    search: str | None = None,
+    status: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """Unified VPN dashboard for WireGuard and OpenVPN management."""
@@ -85,17 +91,27 @@ def vpn_index(
             actor_id=_get_actor_id(request),
         )
 
+    try:
+        dashboard = web_vpn_management_service.build_dashboard_context(
+            db,
+            server_id=server_id,
+            protocol=protocol,
+            control_job_id=control_job_id,
+            success_message=request.query_params.get("success"),
+            peer_search=search,
+            peer_status=status,
+            peer_sort=sort,
+            peer_dir=dir,
+            peer_page=page,
+            peer_per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return templates.TemplateResponse(
         "admin/network/vpn/index.html",
         {
             **_base_context(request, db, "vpn"),
-            **web_vpn_management_service.build_dashboard_context(
-                db,
-                server_id=server_id,
-                protocol=protocol,
-                control_job_id=control_job_id,
-                success_message=request.query_params.get("success"),
-            ),
+            **dashboard,
         },
     )
 

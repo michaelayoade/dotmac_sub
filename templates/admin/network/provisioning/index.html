@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination %}
 {% from "components/ui/macros.html" import page_header, status_presentation_badge %}
 
 {% block title %}Provisioning - Admin{% endblock %}
@@ -27,6 +28,22 @@
             {% endfor %}
         </nav>
     </div>
+
+    <form method="GET" action="/admin/network/provisioning" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <input type="hidden" name="facet" value="{{ facet }}">
+        <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
+        <label class="min-w-56 flex-1 text-sm font-medium text-slate-700 dark:text-slate-200">Search {{ facet_label | lower }}
+            <input type="search" name="search" value="{{ list_query.search or '' }}" maxlength="120" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700 dark:bg-slate-950" placeholder="ID, task name, technician, or error">
+        </label>
+        <label class="text-sm font-medium text-slate-700 dark:text-slate-200">Status
+            <select name="status" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700 dark:bg-slate-950"><option value="">All statuses</option>{% for option in status_options %}<option value="{{ option.value }}" {% if list_query.filter_value('status') == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}</select>
+        </label>
+        <label class="text-sm font-medium text-slate-700 dark:text-slate-200">Order
+            <select name="dir" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700 dark:bg-slate-950"><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Newest</option><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Oldest</option></select>
+        </label>
+        <button type="submit" class="rounded-lg bg-accent-600 px-4 py-2 text-sm font-semibold text-white">Apply</button>
+        {% if list_query.search or list_query.filter_value('status') %}<a href="/admin/network/provisioning?facet={{ facet }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium dark:border-slate-700">Clear</a>{% endif %}
+    </form>
 
     {# ledger #}
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -66,6 +83,7 @@
                 </tbody>
             </table>
         </div>
+        {{ list_pagination(list_query, page_meta, '/admin/network/provisioning', entity=facet_label | lower) }}
     </div>
 </div>
 {% endblock %}

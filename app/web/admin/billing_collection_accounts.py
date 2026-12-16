@@ -1,5 +1,6 @@
 """Admin billing collection accounts routes."""
 
+from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -12,6 +13,7 @@ from app.services import (
     web_billing_collection_accounts as web_billing_collection_accounts_service,
 )
 from app.services.auth_dependencies import require_permission
+from app.services.list_query import ListQuery, PageMeta
 
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/settings/billing", tags=["web-admin-settings"])
@@ -37,11 +39,38 @@ def _base_context(request: Request, db: Session, active_page: str) -> dict[str, 
 def collection_accounts_list(
     request: Request,
     show_inactive: bool = Query(default=False),
+    search: str = "",
+    account_type: str = "",
+    sort: str = "created_at",
+    dir: str = "desc",
+    page: int = 1,
+    per_page: int = 25,
     db: Session = Depends(get_db),
 ):
-    state = web_billing_collection_accounts_service.list_data(
-        db, show_inactive=show_inactive
-    )
+    try:
+        list_query = web_billing_collection_accounts_service.COLLECTION_ACCOUNTS_LIST.build_query(
+            search=search,
+            filters={
+                "show_inactive": "true" if show_inactive else None,
+                "account_type": account_type,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = web_billing_collection_accounts_service.list_data(
+            db, show_inactive=show_inactive, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, state["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, state["list_query"]).url(
+                "/admin/settings/billing/collection-accounts"
+            ),
+            status_code=303,
+        )
     return templates.TemplateResponse(
         "admin/billing/collection_accounts.html",
         {

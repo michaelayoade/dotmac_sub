@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from typing import Any
 
@@ -45,6 +46,21 @@ class Tr069ProvisionManager:
         except GenieACSError as e:
             logger.error("Failed to list provisions from GenieACS: %s", e)
             raise
+
+    def list_page(
+        self,
+        db: Session,
+        acs_server_id: str,
+        *,
+        search: str | None,
+        sort_dir: str,
+        limit: int,
+        skip: int,
+    ) -> tuple[builtins.list[dict[str, Any]], int]:
+        client = self._get_client(db, acs_server_id)
+        return client.list_provisions_page(
+            search=search, sort_dir=sort_dir, limit=limit, skip=skip
+        )
 
     def get(self, db: Session, acs_server_id: str, provision_id: str) -> dict[str, Any]:
         """Get a single provision by ID.

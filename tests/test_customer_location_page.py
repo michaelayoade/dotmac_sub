@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.models.gis import (
+    CustomerLocationChangeRequest,
     CustomerLocationChangeRequestStatus,
 )
 from app.models.subscriber import Address, AddressType, Subscriber
@@ -447,3 +448,29 @@ class TestAdminReview:
         )
         assert context["pending_location_change_count"] == 1
         assert len(context["location_change_requests"]) == 1
+
+    def test_admin_review_context_pages_all_matching_requests(self, db_session):
+        subscriber = _subscriber(db_session)
+        db_session.add_all(
+            CustomerLocationChangeRequest(
+                subscriber_id=subscriber.id,
+                requested_latitude=6.61,
+                requested_longitude=3.36,
+                status=CustomerLocationChangeRequestStatus.pending,
+            )
+            for _ in range(27)
+        )
+        db_session.flush()
+        query = location_service.ADMIN_REQUESTS_LIST.build_query(
+            search="Pin",
+            filters={"status": "pending"},
+            page=2,
+        )
+        context = location_service.get_admin_review_context(
+            db_session,
+            status=CustomerLocationChangeRequestStatus.pending,
+            list_query=query,
+        )
+        assert context["page_meta"].total_items == 27
+        assert context["pending_location_change_count"] == 27
+        assert len(context["location_change_requests"]) == 2

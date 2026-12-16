@@ -6,8 +6,8 @@ from math import asin, cos, isclose, radians, sin, sqrt
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.audit import AuditActorType, AuditEvent
 from app.models.domain_settings import DomainSetting, SettingDomain
@@ -26,8 +26,24 @@ from app.services import service_address as service_address_service
 from app.services import subscriber as subscriber_service
 from app.services.audit_adapter import record_audit_event
 from app.services.customer_context import optional_customer_subscriber_id
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 
 logger = logging.getLogger(__name__)
+
+ADMIN_REQUESTS_LIST = ListDefinition(
+    key="gis-customer-requests",
+    fields=(
+        ListFieldDefinition("customer", "Customer", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("created_at", "Submitted", sortable=True),
+    ),
+    default_sort="created_at",
+)
 
 DEFAULT_MAP_CENTER = [9.06, 7.49]
 
@@ -437,9 +453,44 @@ def list_requests(
 
 
 def get_admin_review_context(
-    db: Session, *, status: CustomerLocationChangeRequestStatus | None = None
+    db: Session,
+    *,
+    status: CustomerLocationChangeRequestStatus | None = None,
+    list_query: ListQuery | None = None,
 ) -> dict[str, Any]:
-    requests = list_requests(db, status=status, limit=100)
+    page_meta = None
+    if list_query is None:
+        requests = list_requests(db, status=status, limit=100)
+    else:
+        query = db.query(CustomerLocationChangeRequest)
+        if status is not None:
+            query = query.filter(CustomerLocationChangeRequest.status == status)
+        if list_query.search:
+            pattern = (
+                list_query.search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            query = query.join(Subscriber).filter(
+                or_(
+                    Subscriber.first_name.ilike(f"%{pattern}%", escape="\\"),
+                    Subscriber.last_name.ilike(f"%{pattern}%", escape="\\"),
+                    Subscriber.email.ilike(f"%{pattern}%", escape="\\"),
+                )
+            )
+        page_meta = PageMeta.from_query(list_query, query.count())
+        order = (
+            CustomerLocationChangeRequest.created_at.asc()
+            if list_query.sort_dir == "asc"
+            else CustomerLocationChangeRequest.created_at.desc()
+        )
+        requests = (
+            query.options(selectinload(CustomerLocationChangeRequest.subscriber))
+            .order_by(order, CustomerLocationChangeRequest.id.asc())
+            .offset((page_meta.page - 1) * list_query.per_page)
+            .limit(list_query.per_page)
+            .all()
+        )
     pending_count = (
         db.query(CustomerLocationChangeRequest)
         .filter(
@@ -470,6 +521,8 @@ def get_admin_review_context(
         "approved_location_change_count": approved_count,
         "rejected_location_change_count": rejected_count,
         "location_change_filter": status.value if status else "",
+        "list_query": list_query,
+        "page_meta": page_meta,
     }
 
 

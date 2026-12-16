@@ -1,10 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
+from starlette.requests import Request
 from starlette.routing import Match
 
 from app.api import gis as gis_api
-from app.models.gis import GeoAreaType
+from app.models.gis import GeoAreaType, GeoLayer, GeoLayerSource, GeoLayerType
+from app.services import web_gis as web_gis_service
 from app.web.admin import gis as web_gis
 
 
@@ -47,6 +50,63 @@ def test_admin_gis_registers_layer_edit_routes() -> None:
     assert ("/gis/layers/{layer_id}/delete", ("POST",)) in paths
     assert ("/gis/areas/{area_id}/delete", ("POST",)) in paths
     assert ("/gis/locations/{location_id}/delete", ("POST",)) in paths
+
+
+def test_admin_gis_list_tabs_and_edit_routes_are_distinct() -> None:
+    assert _matched_endpoint(web_gis.router, "/gis/locations") is web_gis.gis_tab
+    assert _matched_endpoint(web_gis.router, "/gis/areas") is web_gis.gis_tab
+    assert _matched_endpoint(web_gis.router, "/gis/layers") is web_gis.gis_tab
+    assert (
+        _matched_endpoint(web_gis.router, "/gis/customer-requests") is web_gis.gis_tab
+    )
+    assert _matched_endpoint(web_gis.router, "/gis/map") is web_gis.gis_tab
+    assert _matched_endpoint(web_gis.router, "/gis/layers/new") is web_gis.gis_layer_new
+
+
+def test_legacy_customer_requests_tab_keeps_pending_scope() -> None:
+    request = Request(
+        {
+            "type": "http",
+            "path": "/admin/gis",
+            "method": "GET",
+            "query_string": b"tab=customer-requests",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 50000),
+            "scheme": "http",
+        }
+    )
+    response = web_gis.gis_index(request, tab="customer-requests")
+    assert response.headers["location"] == "/admin/gis/customer-requests?status=pending"
+
+
+def test_gis_layer_list_counts_before_paging(db_session) -> None:
+    db_session.add_all(
+        GeoLayer(
+            name=f"Paging target {index:02}",
+            layer_key=f"paging-{uuid4().hex}",
+            layer_type=GeoLayerType.points,
+            source_type=GeoLayerSource.locations,
+            is_active=True,
+        )
+        for index in range(27)
+    )
+    db_session.flush()
+    query = web_gis_service.GIS_LISTS["layers"].build_query(
+        search="Paging target",
+        filters={"type": "points", "state": "active"},
+        sort_by="name",
+        sort_dir="asc",
+        page=2,
+    )
+    rows, page = web_gis_service.read_resource_page(
+        db_session, tab="layers", list_query=query
+    )
+    assert page.total_items == 27
+    assert [row.name for row in rows] == [
+        "Paging target 25",
+        "Paging target 26",
+    ]
 
 
 def test_coverage_check_defaults_to_serviceable_area_types(monkeypatch) -> None:

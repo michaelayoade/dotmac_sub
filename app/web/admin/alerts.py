@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from app.services import admin_alerts as admin_alerts_service
 from app.services import staff_notification_read_state
 from app.services.auth_dependencies import require_any_permission
 from app.services.db_session_adapter import db_session_adapter
+from app.services.list_query import ListQuery, PageMeta
 from app.services.owner_commands import CommandContext
 
 templates = Jinja2Templates(directory="templates")
@@ -38,29 +40,53 @@ _ALERT_ACT = Depends(
 @router.get("", response_class=HTMLResponse, dependencies=[_ALERT_ACCESS])
 def alerts_index(
     request: Request,
+    search: str = "",
     category: str | None = Query(None),
     status: str | None = Query("open"),
     severity: str | None = Query(None),
     source: str | None = Query(None),
+    sort: str = "priority",
+    dir: str = "asc",
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
 
+    try:
+        list_query = admin_alerts_service.ALERTS_LIST.build_query(
+            search=search,
+            filters={
+                "category": category,
+                "status": status,
+                "severity": severity,
+                "source": source,
+            },
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        state = admin_alerts_service.alerts_context(
+            db,
+            category=category,
+            status=status,
+            severity=severity,
+            source=source,
+            list_query=list_query,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, state["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, state["list_query"]).url("/admin/alerts"),
+            status_code=303,
+        )
     return templates.TemplateResponse(
         "admin/alerts/index.html",
         {
             "request": request,
-            **admin_alerts_service.alerts_context(
-                db,
-                category=category,
-                status=status,
-                severity=severity,
-                source=source,
-                page=page,
-                per_page=per_page,
-            ),
+            **state,
             "active_page": "admin-alerts",
             "active_menu": "dashboard",
             "current_user": get_current_user(request),

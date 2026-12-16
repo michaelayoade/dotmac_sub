@@ -7,7 +7,7 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -16,18 +16,33 @@ from cryptography.x509.oid import NameOID
 from sqlalchemy.orm import Session
 
 from app.models.subscription_engine import SettingValueType
-from app.models.wireguard import WireGuardPeerStatus
+from app.models.wireguard import WireGuardPeerStatus, WireGuardServer
 from app.schemas.settings import DomainSettingUpdate
 from app.schemas.wireguard import WireGuardPeerCreate
 from app.services import domain_settings as domain_settings_service
 from app.services import job_log_store
 from app.services import wireguard as wg_service
 from app.services.audit_helpers import log_audit_event
+from app.services.list_query import ListDefinition, ListFieldDefinition, PageMeta
 from app.services.wireguard_system import WireGuardSystemService
 
 logger = logging.getLogger(__name__)
 
 OPENVPN_CLIENTS_KEY = "openvpn_clients"
+OPENVPN_CLIENTS_LIST = ListDefinition(
+    key="admin-network-vpn-openvpn",
+    fields=(
+        ListFieldDefinition("name", "Client", searchable=True, sortable=True),
+        ListFieldDefinition("client_ip", "IP", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("last_seen_at", "Last seen", sortable=True),
+        ListFieldDefinition("created_at", "Created", sortable=True),
+        ListFieldDefinition("server_id", "Server", filterable=True),
+        ListFieldDefinition("protocol", "Protocol", filterable=True),
+    ),
+    default_sort="created_at",
+    default_sort_dir="desc",
+)
 OPENVPN_SERVER_CONFIG_KEY = "openvpn_server_config"
 VPN_CONTROL_JOBS_KEY = "vpn_control_jobs_log"
 VPN_HEALTH_ALERTS_KEY = "vpn_tunnel_alerts_log"
@@ -170,77 +185,94 @@ def _build_openvpn_client_config(
 
 
 def build_unified_dashboard_data(
-    db: Session, server_id: str | None = None
+    db: Session,
+    server_id: str | None = None,
+    *,
+    protocol: str = "wireguard",
+    peer_search: str | None = None,
+    peer_status: str | None = None,
+    peer_sort: str | None = None,
+    peer_dir: str | None = None,
+    peer_page: int = 1,
+    peer_per_page: int = 25,
 ) -> dict[str, Any]:
     from app.services import web_vpn_servers as web_vpn_servers_service
 
-    wg_data = web_vpn_servers_service.build_dashboard_data(db, server_id=server_id)
+    wg_data = web_vpn_servers_service.build_dashboard_data(
+        db,
+        server_id=server_id,
+        protocol=protocol,
+        search=peer_search if protocol == "wireguard" else None,
+        status=peer_status if protocol == "wireguard" else None,
+        sort_by=peer_sort if protocol == "wireguard" else None,
+        sort_dir=peer_dir if protocol == "wireguard" else None,
+        page=peer_page if protocol == "wireguard" else 1,
+        per_page=peer_per_page if protocol == "wireguard" else 25,
+    )
     openvpn_clients = list_openvpn_clients(db)
+    selected_server = cast(WireGuardServer | None, wg_data["server"])
+    openvpn_query = OPENVPN_CLIENTS_LIST.build_query(
+        search=peer_search if protocol == "openvpn" else None,
+        filters={
+            "status": peer_status if protocol == "openvpn" else None,
+            "server_id": str(selected_server.id)
+            if selected_server is not None
+            else None,
+            "protocol": protocol,
+        },
+        sort_by=peer_sort if protocol == "openvpn" else None,
+        sort_dir=peer_dir if protocol == "openvpn" else None,
+        page=peer_page if protocol == "openvpn" else 1,
+        per_page=peer_per_page if protocol == "openvpn" else 25,
+    )
+    selected_status = openvpn_query.filter_value("status")
+    if selected_status and selected_status not in {"connected", "down"}:
+        raise ValueError("Unsupported OpenVPN status")
+    filtered_openvpn = openvpn_clients
+    if openvpn_query.search:
+        term = openvpn_query.search.casefold()
+        filtered_openvpn = [
+            client
+            for client in filtered_openvpn
+            if term in str(client.get("name") or "").casefold()
+            or term in str(client.get("client_ip") or "").casefold()
+        ]
+    if selected_status:
+        filtered_openvpn = [
+            client
+            for client in filtered_openvpn
+            if bool(client.get("is_connected")) == (selected_status == "connected")
+        ]
+    filtered_openvpn = sorted(
+        filtered_openvpn,
+        key=lambda client: (
+            str(client.get(openvpn_query.sort_by) or "").casefold(),
+            str(client.get("id") or ""),
+        ),
+        reverse=openvpn_query.sort_dir == "desc",
+    )
+    openvpn_page_meta = PageMeta.from_query(openvpn_query, len(filtered_openvpn))
+    openvpn_query = openvpn_query.with_page(openvpn_page_meta.page)
+    paged_openvpn = filtered_openvpn[
+        openvpn_query.offset : openvpn_query.offset + openvpn_query.per_page
+    ]
 
-    combined_connections: list[dict[str, Any]] = []
-
-    for peer in wg_data.get("peers_read", []) or []:
-        status = (
-            "up"
-            if peer.status == WireGuardPeerStatus.active and peer.last_handshake_at
-            else "down"
-        )
-        combined_connections.append(
-            {
-                "protocol": "wireguard",
-                "id": str(peer.id),
-                "name": peer.name,
-                "server_name": peer.server_name,
-                "status": status,
-                "last_handshake_at": peer.last_handshake_at,
-                "uptime_seconds": None,
-                "rx_bytes": int(peer.rx_bytes or 0),
-                "tx_bytes": int(peer.tx_bytes or 0),
-                "latency_ms": None,
-                "address": peer.peer_address,
-            }
-        )
-
-    for client in openvpn_clients:
-        connected_since = None
-        connected_since_text = str(client.get("connected_since") or "").strip()
-        if connected_since_text:
-            try:
-                connected_since = datetime.fromisoformat(connected_since_text)
-            except ValueError:
-                connected_since = None
-        uptime_seconds = (
-            int((_now() - connected_since).total_seconds()) if connected_since else None
-        )
-        combined_connections.append(
-            {
-                "protocol": "openvpn",
-                "id": str(client.get("id") or ""),
-                "name": str(client.get("name") or "OpenVPN Client"),
-                "server_name": "OpenVPN",
-                "status": "up" if bool(client.get("is_connected")) else "down",
-                "last_handshake_at": client.get("last_seen_at"),
-                "uptime_seconds": uptime_seconds,
-                "rx_bytes": int(client.get("rx_bytes") or 0),
-                "tx_bytes": int(client.get("tx_bytes") or 0),
-                "latency_ms": client.get("latency_ms"),
-                "address": client.get("client_ip"),
-            }
-        )
-
-    active_count = sum(1 for item in combined_connections if item["status"] == "up")
+    openvpn_active = sum(1 for client in openvpn_clients if client.get("is_connected"))
+    active_count = int(wg_data["peer_connected"]) + openvpn_active
+    connection_total = int(wg_data["peer_total"]) + len(openvpn_clients)
     alerts = list_vpn_alerts(db, limit=20)
 
     return {
         "wireguard": wg_data,
-        "openvpn_clients": openvpn_clients,
+        "openvpn_clients": paged_openvpn,
+        "openvpn_list_query": openvpn_query,
+        "openvpn_page_meta": openvpn_page_meta,
         "openvpn_config": get_openvpn_server_config(db),
-        "connections": combined_connections,
         "summary": {
-            "total": len(combined_connections),
+            "total": connection_total,
             "active": active_count,
-            "down": max(0, len(combined_connections) - active_count),
-            "wireguard": len(wg_data.get("peers_read", []) or []),
+            "down": max(0, connection_total - active_count),
+            "wireguard": wg_data["peer_total"],
             "openvpn": len(openvpn_clients),
         },
         "alerts": alerts,
@@ -259,18 +291,38 @@ def build_dashboard_context(
     protocol: str | None,
     control_job_id: str | None,
     success_message: str | None,
+    peer_search: str | None = None,
+    peer_status: str | None = None,
+    peer_sort: str | None = None,
+    peer_dir: str | None = None,
+    peer_page: int = 1,
+    peer_per_page: int = 25,
 ) -> dict[str, Any]:
-    data = build_unified_dashboard_data(db, server_id=server_id)
+    data = build_unified_dashboard_data(
+        db,
+        server_id=server_id,
+        protocol=normalize_protocol(protocol),
+        peer_search=peer_search,
+        peer_status=peer_status,
+        peer_sort=peer_sort,
+        peer_dir=peer_dir,
+        peer_page=peer_page,
+        peer_per_page=peer_per_page,
+    )
     return {
         "protocol": normalize_protocol(protocol),
         "server": data["wireguard"]["server"],
         "servers": data["wireguard"]["servers_with_counts"],
         "needs_setup": data["wireguard"]["needs_setup"],
         "peers": data["wireguard"]["peers_read"],
+        "peer_list_query": data["wireguard"]["peer_list_query"],
+        "peer_page_meta": data["wireguard"]["peer_page_meta"],
+        "peer_status": peer_status or "",
         "interface_status": data["wireguard"]["interface_status"],
         "openvpn_clients": data["openvpn_clients"],
+        "openvpn_list_query": data["openvpn_list_query"],
+        "openvpn_page_meta": data["openvpn_page_meta"],
         "openvpn_config": data["openvpn_config"],
-        "vpn_connections": data["connections"],
         "vpn_summary": data["summary"],
         "vpn_alerts": data["alerts"],
         "control_job_id": control_job_id,

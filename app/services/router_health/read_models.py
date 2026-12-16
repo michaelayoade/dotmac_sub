@@ -13,8 +13,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.admin_alert import AdminAlert
 from app.models.network_monitoring import AlertStatus
@@ -154,25 +155,89 @@ def _sort_key(view: FindingView) -> tuple[int, str, str]:
     return (_RANK.get(view.priority, len(_RANK)), view.title, view.check)
 
 
-def _open_alerts(db: Session) -> list[AdminAlert]:
-    return list(
-        db.execute(
-            select(AdminAlert).where(
-                AdminAlert.fingerprint.like(f"{FINGERPRINT_ROOT}%"),
-                AdminAlert.status != AlertStatus.resolved,
-            )
-        ).scalars()
+def _normalized_alert_router_id() -> ColumnElement[str]:
+    return func.lower(
+        func.replace(AdminAlert.details["router_id"].as_string(), "-", "")
     )
 
 
-def _router_names(db: Session) -> dict[UUID, str]:
-    return {rid: name for rid, name in db.execute(select(Router.id, Router.name))}
+def health_filter_clause(health: str) -> ColumnElement[bool]:
+    """Match the same worst-open-alert and evidence rules used by badges."""
+    if health not in HEALTH_FILTERS:
+        raise ValueError("Unsupported router health")
+
+    router_id = func.lower(func.replace(cast(Router.id, String), "-", ""))
+    priority = func.coalesce(
+        func.nullif(AdminAlert.details["priority"].as_string(), ""), "low"
+    )
+
+    def open_alert_exists(levels: tuple[str, ...] | None = None) -> ColumnElement[bool]:
+        stmt = select(AdminAlert.id).where(
+            AdminAlert.fingerprint.like(f"{FINGERPRINT_ROOT}%"),
+            AdminAlert.status != AlertStatus.resolved,
+            _normalized_alert_router_id() == router_id,
+        )
+        if levels is not None:
+            stmt = stmt.where(priority.in_(levels))
+        return stmt.exists().correlate(Router)
+
+    if health in PRIORITY_ORDER:
+        higher = PRIORITY_ORDER[: PRIORITY_ORDER.index(health)]
+        return and_(
+            open_alert_exists((health,)),
+            ~open_alert_exists(higher) if higher else True,
+        )
+
+    with_signal = (
+        select(RouterHealthSignal.router_id)
+        .where(RouterHealthSignal.router_id == Router.id)
+        .exists()
+        .correlate(Router)
+    )
+    with_snapshot = (
+        select(RouterConfigSnapshot.router_id)
+        .where(RouterConfigSnapshot.router_id == Router.id)
+        .exists()
+        .correlate(Router)
+    )
+    has_data = or_(with_signal, with_snapshot)
+    return and_(
+        ~open_alert_exists(),
+        has_data if health == LEVEL_OK else ~has_data,
+    )
 
 
-def _views_by_router(db: Session) -> dict[UUID, list[FindingView]]:
-    names = _router_names(db)
+def _open_alerts(
+    db: Session, router_ids: Iterable[UUID] | None = None
+) -> list[AdminAlert]:
+    stmt = select(AdminAlert).where(
+        AdminAlert.fingerprint.like(f"{FINGERPRINT_ROOT}%"),
+        AdminAlert.status != AlertStatus.resolved,
+    )
+    if router_ids is not None:
+        ids = [rid.hex for rid in router_ids]
+        if not ids:
+            return []
+        stmt = stmt.where(_normalized_alert_router_id().in_(ids))
+    return list(db.execute(stmt).scalars())
+
+
+def _router_names(
+    db: Session, router_ids: Iterable[UUID] | None = None
+) -> dict[UUID, str]:
+    stmt = select(Router.id, Router.name)
+    if router_ids is not None:
+        stmt = stmt.where(Router.id.in_(list(router_ids)))
+    return {rid: name for rid, name in db.execute(stmt)}
+
+
+def _views_by_router(
+    db: Session, router_ids: Iterable[UUID] | None = None
+) -> dict[UUID, list[FindingView]]:
+    ids = list(router_ids) if router_ids is not None else None
+    names = _router_names(db, ids)
     grouped: dict[UUID, list[FindingView]] = defaultdict(list)
-    for alert in _open_alerts(db):
+    for alert in _open_alerts(db, ids):
         view = _view(alert, names)
         if view.router_id is not None:
             grouped[view.router_id].append(view)
@@ -215,17 +280,17 @@ def router_health_badges(
 ) -> dict[UUID, HealthBadge]:
     """Worst open priority per router (one alerts query, two existence queries)."""
     ids = list(router_ids)
-    grouped = _views_by_router(db)
+    grouped = _views_by_router(db, ids)
     with_data = _routers_with_data(db, ids)
     return {rid: _badge_for(grouped.get(rid, []), rid in with_data) for rid in ids}
 
 
 def router_health_findings(db: Session, router_id: UUID) -> tuple[FindingView, ...]:
-    return tuple(_views_by_router(db).get(router_id, []))
+    return tuple(_views_by_router(db, [router_id]).get(router_id, []))
 
 
 def router_health_detail(db: Session, router_id: UUID) -> RouterHealthDetail:
-    views = tuple(_views_by_router(db).get(router_id, []))
+    views = tuple(_views_by_router(db, [router_id]).get(router_id, []))
     last_snapshot = db.scalar(
         select(func.max(RouterConfigSnapshot.created_at)).where(
             RouterConfigSnapshot.router_id == router_id

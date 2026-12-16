@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from typing import cast
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -27,6 +28,7 @@ from app.services.auth_dependencies import require_permission, require_role
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.ipam_adapter import ipam_adapter
+from app.services.list_query import ListQuery, PageMeta
 from app.services.network import olt_operations as olt_operations_service
 from app.services.network import olt_pon_port_control as olt_pon_port_control_service
 from app.services.network import olt_tr069_admin as olt_tr069_admin_service
@@ -223,34 +225,6 @@ def _olt_delete_impact(db: Session, olt: OLTDevice) -> dict[str, object]:
     }
 
 
-@router.get(
-    "/pon-interfaces",
-    response_class=HTMLResponse,
-    dependencies=[Depends(require_permission("network:olt:read"))],
-)
-def pon_interfaces_list(
-    request: Request,
-    search: str | None = None,
-    status: str | None = None,
-    olt_id: str | None = None,
-    aliased: str | None = None,
-    db: Session = Depends(get_db),
-) -> HTMLResponse:
-    context = _base_context(request, db, active_page="pon-interfaces")
-    context.update(
-        web_network_pon_interfaces_service.build_page_data(
-            db,
-            search=search,
-            status=status,
-            olt_id=olt_id,
-            aliased=aliased,
-        )
-    )
-    return templates.TemplateResponse(
-        "admin/network/pon_interfaces/index.html", context
-    )
-
-
 @router.post(
     "/pon-interfaces/alias",
     response_class=HTMLResponse,
@@ -286,18 +260,44 @@ def olts_list(
     request: Request,
     search: str | None = None,
     status: str | None = None,
+    sort: str = "name",
+    dir: str = "asc",
     page: int = Query(1, ge=1),
-    per_page: int = Query(50, ge=10, le=200),
+    per_page: int = Query(25, ge=10, le=200),
     db: Session = Depends(get_db),
-) -> HTMLResponse:
+) -> HTMLResponse | RedirectResponse:
     """List all OLT devices."""
-    page_data = web_network_core_devices_service.olts_list_page_data(
-        db,
-        search=search,
-        status=status,
-        page=page,
-        per_page=per_page,
-    )
+    if per_page not in (10, 25, 50, 100):
+        replacement = min(
+            (10, 25, 50, 100), key=lambda size: (abs(size - per_page), size)
+        )
+        return RedirectResponse(
+            str(request.url.include_query_params(per_page=replacement)), status_code=303
+        )
+    try:
+        list_query = web_network_core_devices_service.OLTS_LIST.build_query(
+            search=search,
+            filters={"status": status},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        page_data = web_network_core_devices_service.olts_list_page_data(
+            db,
+            search=search,
+            status=status,
+            page=page,
+            per_page=per_page,
+            list_query=list_query,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cast(PageMeta, page_data["page_meta"]).page != page:
+        return RedirectResponse(
+            cast(ListQuery, page_data["list_query"]).url("/admin/network/olts"),
+            status_code=303,
+        )
     context = _base_context(request, db, active_page="olts")
     context.update(page_data)
     return templates.TemplateResponse("admin/network/olts/index.html", context)

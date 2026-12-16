@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% block title %}Collection Accounts - Admin{% endblock %}
 
 {% block content %}
@@ -17,12 +18,26 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Customer transfer destinations and settlement identities. Gateway checkout remains owned by Payment Routing.</p>
         </div>
         <form method="get" class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+            {% if list_query.search %}<input type="hidden" name="search" value="{{ list_query.search }}">{% endif %}
+            {% if list_query.filter_value('account_type') %}<input type="hidden" name="account_type" value="{{ list_query.filter_value('account_type') }}">{% endif %}
+            <input type="hidden" name="sort" value="{{ list_query.sort_by }}"><input type="hidden" name="dir" value="{{ list_query.sort_dir }}"><input type="hidden" name="per_page" value="{{ list_query.per_page }}">
             <input type="checkbox" name="show_inactive" value="true" onchange="this.form.submit()"
                    class="rounded border-slate-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700"
                    {% if show_inactive %}checked{% endif %}>
             <span>Show inactive</span>
         </form>
     </div>
+
+    <form method="get" action="/admin/settings/billing/collection-accounts" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+        {% if show_inactive %}<input type="hidden" name="show_inactive" value="true">{% endif %}
+        <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
+        <label class="text-sm">Search<input type="search" name="search" value="{{ list_query.search or '' }}" placeholder="Name, bank, or last four digits" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"></label>
+        <label class="text-sm">Type<select name="account_type" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="">All</option>{% for item in account_types %}<option value="{{ item }}" {% if list_query.filter_value('account_type') == item %}selected{% endif %}>{{ item|replace('_',' ')|title }}</option>{% endfor %}</select></label>
+        <label class="text-sm">Sort<select name="sort" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="created_at" {% if list_query.sort_by == 'created_at' %}selected{% endif %}>Created</option><option value="name" {% if list_query.sort_by == 'name' %}selected{% endif %}>Name</option></select></label>
+        <label class="text-sm">Direction<select name="dir" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700"><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option></select></label>
+        <button type="submit" class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white">Apply</button>
+        <a href="/admin/settings/billing/collection-accounts" class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">Clear</a>
+    </form>
 
     {% if error %}
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-200">
@@ -106,7 +121,7 @@
                 <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-collection-accounts-1">
                     <thead class="bg-slate-50 dark:bg-slate-800/50">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Name</th>
+                            {{ sort_header(list_query, '/admin/settings/billing/collection-accounts', 'name', 'Name', entity='collection accounts') }}
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Currency</th>
                             <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Active</th>
@@ -153,6 +168,7 @@
                     </tbody>
                 </table>
             </div>
+            {{ list_pagination(list_query, page_meta, '/admin/settings/billing/collection-accounts', entity='accounts') }}
         </div>
     </div>
 </div>

@@ -483,12 +483,41 @@ def integrations_marketplace_check_updates():
 
 
 @router.get("/installed", response_class=HTMLResponse)
-def integrations_installed(request: Request, db: Session = Depends(get_db)):
-    state = web_integrations_service.build_installed_integrations_data(db)
+def integrations_installed(
+    request: Request,
+    search: str | None = Query(default=None, max_length=160),
+    state: str | None = None,
+    environment: str | None = None,
+    sort: str | None = None,
+    dir: str | None = None,
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    try:
+        list_query = web_integrations_service.INSTALLED_INTEGRATIONS_LIST.build_query(
+            search=search,
+            filters={"state": state, "environment": environment},
+            sort_by=sort,
+            sort_dir=dir,
+            page=page,
+            per_page=per_page,
+        )
+        list_state = web_integrations_service.build_installed_integrations_data(
+            db, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    page_meta = list_state["page_meta"]
+    effective_query = list_state["list_query"]
+    if page_meta.page != page:
+        return RedirectResponse(
+            effective_query.url("/admin/integrations/installed"), status_code=303
+        )
     context = _base_context(request, db, active_page="connectors")
     context.update(
         {
-            **state,
+            **list_state,
             "saved": request.query_params.get("saved") == "1",
         }
     )

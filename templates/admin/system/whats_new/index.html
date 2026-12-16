@@ -1,5 +1,6 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 {% from "components/ui/macros.html" import ambient_background, page_header, stats_card, animation_styles %}
 
 {% block title %}What's New - Admin{% endblock %}
@@ -20,16 +21,6 @@
             {"label": "What's New"}
         ]
     ) %}
-        <form method="GET" action="/admin/system/whats-new" class="contents">
-            <select name="status"
-                    onchange="this.form.submit()"
-                    class="block appearance-none rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-10 text-sm text-slate-900 transition focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
-                {% for status in statuses %}
-                <option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status | title }}</option>
-                {% endfor %}
-            </select>
-        </form>
         <a href="/admin/system/whats-new/new" class="group inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-amber-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-amber-500/30">
             <svg class="h-4 w-4 transition-transform group-hover:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -45,6 +36,32 @@
         {{ stats_card("Inactive", stats.inactive, icon='<svg class="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>', color="blue", color2="cyan") }}
         {{ stats_card("Archived", stats.archived, icon='<svg class="h-5 w-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8l2-3h10l2 3M5 8h14v11a2 2 0 01-2 2H7a2 2 0 01-2-2V8z"/></svg>', color="rose", color2="pink") }}
     </div>
+
+    <form method="GET" action="/admin/system/whats-new" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+        <input type="hidden" name="per_page" value="{{ list_query.per_page }}">
+        <label class="min-w-48 flex-1 text-sm font-medium text-slate-700 dark:text-slate-200">Search slides
+            <input type="search" name="search" value="{{ list_query.search or '' }}" maxlength="120" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700" placeholder="Title or message">
+        </label>
+        <label class="text-sm font-medium text-slate-700 dark:text-slate-200">Status
+            <select name="status" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700">
+                <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+                {% for status in statuses %}<option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status | title }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="text-sm font-medium text-slate-700 dark:text-slate-200">Order
+            <select name="sort" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700">
+                <option value="priority" {% if list_query.sort_by == 'priority' %}selected{% endif %}>Priority</option>
+                <option value="created_at" {% if list_query.sort_by == 'created_at' %}selected{% endif %}>Created</option>
+                <option value="title" {% if list_query.sort_by == 'title' %}selected{% endif %}>Title</option>
+            </select>
+        </label>
+        <select name="dir" aria-label="Sort direction" class="rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-700">
+            <option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option>
+            <option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option>
+        </select>
+        <button type="submit" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white">Apply</button>
+        {% if list_query.search or status_filter %}<a href="/admin/system/whats-new" class="rounded-lg border border-slate-300 px-4 py-2 text-sm">Clear</a>{% endif %}
+    </form>
 
     {% if status_error == "invalid" %}
     <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-900/20 dark:text-rose-300">
@@ -66,7 +83,7 @@
             <table class="min-w-full text-left text-sm" data-dmui-table="sub-admin-system-whats-new-index-1">
                 <thead>
                     <tr class="border-b border-slate-100 dark:border-slate-700/60">
-                        <th class="px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Slide</th>
+                        {{ sort_header(list_query, '/admin/system/whats-new', 'title', 'Slide', entity='slides') }}
                         <th class="px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Status</th>
                         <th class="px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Schedule</th>
                         <th class="px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Button</th>
@@ -132,6 +149,7 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Create your first dashboard slide to start highlighting new admin features.</p>
         </div>
         {% endif %}
+        {{ list_pagination(list_query, page_meta, '/admin/system/whats-new', entity='slides') }}
     </div>
 </div>
 

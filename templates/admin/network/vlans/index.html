@@ -1,6 +1,7 @@
 {% extends "layouts/admin.html" %}
 {% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
-{% from "components/ui/macros.html" import status_badge, pagination as table_pagination %}
+{% from "components/ui/macros.html" import status_badge %}
+{% from "components/ui/list_macros.html" import list_pagination, sort_header %}
 
 {% block title %}VLANs - Admin{% endblock %}
 
@@ -54,9 +55,12 @@
                 {% endfor %}
             </select>
         </div>
+        <div class="w-full sm:w-40"><label for="purpose-filter" class="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Purpose</label><select id="purpose-filter" name="purpose" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option value="">All</option>{% for choice in purpose_choices %}<option value="{{ choice.value }}" {% if list_query.filter_value('purpose') == choice.value %}selected{% endif %}>{{ choice.label }}</option>{% endfor %}</select></div>
+        <div class="w-full sm:w-36"><label for="vlan-sort" class="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Sort</label><select id="vlan-sort" name="sort" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option value="tag" {% if list_query.sort_by == 'tag' %}selected{% endif %}>VLAN ID</option><option value="name" {% if list_query.sort_by == 'name' %}selected{% endif %}>Name</option><option value="created_at" {% if list_query.sort_by == 'created_at' %}selected{% endif %}>Created</option></select></div>
+        <div class="w-full sm:w-36"><label for="vlan-direction" class="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Direction</label><select id="vlan-direction" name="dir" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option value="asc" {% if list_query.sort_dir == 'asc' %}selected{% endif %}>Ascending</option><option value="desc" {% if list_query.sort_dir == 'desc' %}selected{% endif %}>Descending</option></select></div>
         <input type="hidden" name="per_page" value="{{ pagination.per_page }}">
         <button type="submit" class="inline-flex h-[38px] items-center justify-center rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">Filter</button>
-        {% if search or selected_olt_id %}
+        {% if search or selected_olt_id or list_query.filter_value('purpose') %}
         <a href="/admin/network/vlans" class="inline-flex h-[38px] items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Clear</a>
         {% endif %}
     </form>
@@ -116,8 +120,8 @@
             <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-network-vlans-index-1">
                 <thead class="bg-slate-50 dark:bg-slate-800/50">
                     <tr>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">VLAN ID</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Name</th>
+                        {{ sort_header(list_query, '/admin/network/vlans', 'tag', 'VLAN ID', entity='VLANs') }}
+                        {{ sort_header(list_query, '/admin/network/vlans', 'name', 'Name', entity='VLANs') }}
                         <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">OLT</th>
                         <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Purpose</th>
                         <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Usage</th>
@@ -193,15 +197,7 @@
                 </tbody>
             </table>
         </div>
-        {{ table_pagination(
-            pagination.page,
-            pagination.total_pages,
-            pagination.total,
-            pagination.per_page,
-            "/admin/network/vlans",
-            extra_params="&olt_id=" ~ selected_olt_id ~ "&search=" ~ (search | urlencode),
-            item_label="VLANs"
-        ) }}
+        {{ list_pagination(list_query, page_meta, '/admin/network/vlans', entity='VLANs') }}
     </div>
 </div>
 {% endblock %}

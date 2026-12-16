@@ -3,7 +3,7 @@
 from decimal import Decimal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -187,8 +187,8 @@ def fiber_plant_consolidated(
         if is_partial
         else _base_context(request, db, active_page="fiber-plant", active_menu="fiber")
     )
-    context.update(
-        web_network_fiber_plant_ledger_service.fiber_plant_ledger_data(
+    try:
+        page_data = web_network_fiber_plant_ledger_service.fiber_plant_ledger_data(
             db,
             asset_type=asset_type,
             page=page,
@@ -196,7 +196,9 @@ def fiber_plant_consolidated(
             search=search,
             include_activation_count=not is_partial,
         )
-    )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    context.update(page_data)
     template = (
         "admin/network/fiber-plant/_ledger.html"
         if is_partial

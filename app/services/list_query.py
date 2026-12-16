@@ -49,7 +49,9 @@ class ListDefinition:
         field_keys = tuple(field.key for field in self.fields)
         if len(set(field_keys)) != len(field_keys):
             raise ValueError(f"Duplicate fields in list definition: {self.key}")
-        if self.default_sort not in self.sortable_keys:
+        if self.default_sort not in self.sortable_keys and (
+            self.default_sort != "" or self.sortable_keys
+        ):
             raise ValueError(
                 f"Default sort is not sortable for {self.key}: {self.default_sort}"
             )
@@ -92,7 +94,9 @@ class ListDefinition:
             raise ValueError(f"per_page must be one of: {allowed}")
 
         effective_sort = str(sort_by or self.default_sort).strip()
-        if effective_sort not in self.sortable_keys:
+        if effective_sort not in self.sortable_keys and (
+            effective_sort != "" or self.sortable_keys
+        ):
             raise ValueError(f"Unsupported sort field for {self.key}: {effective_sort}")
 
         effective_direction = str(sort_dir or self.default_sort_dir).strip().lower()
@@ -208,13 +212,10 @@ class ListQuery:
         if effective.search:
             params.append(("search", effective.search))
         params.extend(effective.filters)
+        if effective.sort_by:
+            params.extend((("sort", effective.sort_by), ("dir", effective.sort_dir)))
         params.extend(
-            (
-                ("sort", effective.sort_by),
-                ("dir", effective.sort_dir),
-                ("page", str(effective.page)),
-                ("per_page", str(effective.per_page)),
-            )
+            (("page", str(effective.page)), ("per_page", str(effective.per_page)))
         )
         return tuple(params)
 

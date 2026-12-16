@@ -8,10 +8,44 @@ from app.models.network_monitoring import (
     NetworkDevice,
 )
 from app.services.web_network_pon_interfaces import (
+    PON_INTERFACES_LIST,
     build_page_data,
     parse_pon_port_notes,
     save_alias,
 )
+from app.web.admin import router as admin_router
+from app.web.admin.network_pon_interfaces import pon_interfaces_list
+
+
+def test_admin_pon_list_uses_the_canonical_mounted_route():
+    matches = [
+        route
+        for route in admin_router.routes
+        if route.path == "/admin/network/pon-interfaces"
+        and "GET" in (route.methods or set())
+    ]
+    assert len(matches) == 1
+    assert matches[0].endpoint is pon_interfaces_list
+
+
+def test_pon_table_pages_rows_without_shrinking_kpis(db_session):
+    olt = OLTDevice(name="OLT-Page", mgmt_ip="198.51.100.13", is_active=True)
+    db_session.add(olt)
+    db_session.flush()
+    db_session.add_all(
+        PonPort(olt_id=olt.id, name=f"0/9/{index:02}", is_active=True)
+        for index in range(27)
+    )
+    db_session.flush()
+    query = PON_INTERFACES_LIST.build_query(
+        search="0/9/",
+        filters={"olt_id": str(olt.id)},
+        page=2,
+    )
+    page = build_page_data(db_session, list_query=query)
+    assert page["page_meta"].total_items == 27
+    assert page["pon_kpis"]["total"].value.value == 27
+    assert [row["name"] for row in page["rows"]] == ["0/9/25", "0/9/26"]
 
 
 def test_build_page_data_merges_modeled_and_discovered_interfaces(db_session):

@@ -1132,7 +1132,7 @@ def test_build_cpe_list_data_hides_system_owned_inventory_rows(
     serials = {cpe.serial_number for cpe in data["cpes"]}
     assert "VISIBLE-CPE-001" in serials
     assert "PARKED-ONT-001" not in serials
-    assert all(sub.user_type.value != "system_user" for sub in data["subscribers"])
+    assert "subscribers" not in data
 
 
 def test_collect_devices_excludes_system_owned_inventory_cpes(
@@ -1285,6 +1285,30 @@ def test_tr069_dashboard_data_filters_and_stats(db_session, acs_server):
     assert data["stats"]["devices"] == 1
     assert data["stats"]["seen_24h"] == 1
     assert data["stats"]["jobs_failed"] >= 1
+
+
+def test_tr069_dashboard_counts_filtered_cohort_before_device_page(
+    db_session, acs_server
+):
+    db_session.add_all(
+        Tr069CpeDevice(
+            acs_server_id=acs_server.id,
+            serial_number=f"PAGED-TR069-{index:03}",
+            is_active=True,
+        )
+        for index in range(27)
+    )
+    db_session.flush()
+    data = web_network_tr069_service.tr069_dashboard_data(
+        db_session,
+        acs_server_id=str(acs_server.id),
+        search="PAGED-TR069",
+        view="unconfigured",
+        page=2,
+    )
+    assert data["page_meta"].total_items == 27
+    assert len(data["unconfigured_devices"]) == 2
+    assert data["stats"]["devices"] == 27
 
 
 def test_tr069_queue_device_job_admits_durable_operation(db_session, acs_server):
@@ -1444,15 +1468,11 @@ def test_tr069_dashboard_hides_system_owned_inventory_cpes_from_selector(
     assignment = _assign_ont(db_session, ont=ont, pon=pon, subscription=subscription)
     _release_ont(db_session, assignment)
 
-    data = web_network_tr069_service.tr069_dashboard_data(
-        db_session,
-        acs_server_id=str(acs_server.id),
-    )
-
-    labels = set(data["cpe_typeahead_labels"])
+    options = web_network_tr069_service.search_linkable_cpes(db_session, search="TR069")
+    labels = {item["label"] for item in options}
     assert any("VISIBLE-TR069-CPE" in label for label in labels)
     assert all("PARKED-TR069-ONT" not in label for label in labels)
-    assert str(visible_cpe.id) in data["cpe_display_by_id"]
+    assert str(visible_cpe.id) in {item["id"] for item in options}
 
 
 def test_tr069_dashboard_linked_inventory_cpe_uses_device_label_not_inventory_name(
@@ -1516,8 +1536,11 @@ def test_tr069_dashboard_linked_inventory_cpe_uses_device_label_not_inventory_na
     )
     assert linked.linked_cpe is not None
     assert linked.linked_cpe_display_label == "LINKED-PARKED-ONT"
-    assert all(
-        "Network Inventory" not in label for label in data["cpe_typeahead_labels"]
+    assert (
+        web_network_tr069_service.search_linkable_cpes(
+            db_session, search="Network Inventory"
+        )
+        == []
     )
 
 
@@ -2861,6 +2884,39 @@ def test_olts_list_page_data_uses_binary_operational_status(db_session):
     assert [item["name"] for item in working_payload["olts"]] == ["OLT Online"]
 
 
+def test_olts_list_aggregates_only_pon_like_interface_counts(db_session):
+    olt = OLTDevice(name="Counted OLT", mgmt_ip="198.51.100.245", is_active=True)
+    monitoring = NetworkDevice(
+        name="Counted OLT",
+        mgmt_ip="198.51.100.245",
+        role=DeviceRole.access,
+        status=DeviceStatus.online,
+        is_active=True,
+    )
+    db_session.add_all([olt, monitoring])
+    db_session.flush()
+    db_session.add_all(
+        [
+            DeviceInterface(device_id=monitoring.id, name="gpon 0/1/1"),
+            DeviceInterface(
+                device_id=monitoring.id, name="uplink 1", description="PON uplink"
+            ),
+            DeviceInterface(device_id=monitoring.id, name="ethernet 1"),
+        ]
+    )
+    db_session.commit()
+
+    discovered = web_network_core_devices_service.olts_list_page_data(db_session)
+    assert discovered["olts"][0]["pon_ports"] == 2
+    assert discovered["stats"]["total_pon_ports"] == 2
+
+    db_session.add(PonPort(olt_id=olt.id, name="0/1/1", is_active=True))
+    db_session.commit()
+    modeled = web_network_core_devices_service.olts_list_page_data(db_session)
+    assert modeled["olts"][0]["pon_ports"] == 1
+    assert modeled["stats"]["total_pon_ports"] == 1
+
+
 def test_olts_list_page_data_paginates_and_clamps_out_of_range_page(db_session):
     db_session.add_all(
         [
@@ -2889,6 +2945,20 @@ def test_olts_list_page_data_paginates_and_clamps_out_of_range_page(db_session):
         "has_next": False,
     }
     assert len(payload["olts"]) == 1
+    assert payload["page_meta"].page == 2
+    assert payload["list_query"].page == 2
+
+    descending = web_network_core_devices_service.olts_list_page_data(
+        db_session,
+        list_query=web_network_core_devices_service.OLTS_LIST.build_query(
+            sort_by="name", sort_dir="desc", page=1, per_page=10
+        ),
+    )
+    assert descending["page_meta"].total_items == 11
+    assert [row["name"] for row in descending["olts"][:2]] == [
+        "OLT Page 10",
+        "OLT Page 09",
+    ]
 
 
 def test_onts_list_defaults_to_all_authorization_states_and_clamps_page(db_session):

@@ -1,6 +1,8 @@
 """Admin GIS web routes."""
 
-from fastapi import APIRouter, Depends, Form, Request
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -52,24 +54,101 @@ def _gis_context(request: Request, db: Session, **extra) -> dict:
 def gis_index(
     request: Request,
     tab: str = "locations",
-    status: str = "pending",
+):
+    selected = (
+        tab
+        if tab in {"locations", "areas", "layers", "map", "customer-requests"}
+        else "locations"
+    )
+    params = [
+        (key, value)
+        for key, value in request.query_params.multi_items()
+        if key != "tab"
+    ]
+    if selected == "customer-requests" and not any(
+        key == "status" for key, _ in params
+    ):
+        params.append(("status", "pending"))
+    suffix = f"?{urlencode(params)}" if params else ""
+    return RedirectResponse(url=f"/admin/gis/{selected}{suffix}", status_code=303)
+
+
+@router.get(
+    "/{tab}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(require_permission("gis:map:view"))],
+)
+def gis_tab(
+    request: Request,
+    tab: str,
+    search: str = "",
+    type: str = "",
+    state: str = "",
+    sort: str = "created_at",
+    dir: str = "desc",
+    page: int = 1,
+    per_page: int = 25,
+    status: str = "",
     db: Session = Depends(get_db),
 ):
+    if tab not in {"locations", "areas", "layers", "map", "customer-requests"}:
+        raise HTTPException(status_code=404, detail="GIS tab not found")
+    list_query = None
+    if tab in web_gis_service.GIS_LISTS:
+        try:
+            list_query = web_gis_service.GIS_LISTS[tab].build_query(
+                search=search,
+                filters={"type": type, "state": state},
+                sort_by=sort,
+                sort_dir=dir,
+                page=page,
+                per_page=per_page,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        index_data = web_gis_service.build_index_data(
+            db, tab=tab, list_query=list_query
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if list_query and index_data["page_meta"].page != page:
+        return RedirectResponse(
+            url=list_query.url(f"/admin/gis/{tab}", page=index_data["page_meta"].page),
+            status_code=303,
+        )
     context = _gis_context(
         request,
         db,
-        **web_gis_service.build_index_data(db, tab=tab),
+        **index_data,
     )
     if tab == "customer-requests":
         try:
             status_filter = (
                 CustomerLocationChangeRequestStatus(status) if status else None
             )
-        except ValueError:
-            status_filter = CustomerLocationChangeRequestStatus.pending
+            request_query = location_requests_service.ADMIN_REQUESTS_LIST.build_query(
+                search=search,
+                filters={"status": status},
+                sort_by=sort,
+                sort_dir=dir,
+                page=page,
+                per_page=per_page,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         context.update(
-            location_requests_service.get_admin_review_context(db, status=status_filter)
+            location_requests_service.get_admin_review_context(
+                db, status=status_filter, list_query=request_query
+            )
         )
+        if context["page_meta"].page != page:
+            return RedirectResponse(
+                url=request_query.url(
+                    "/admin/gis/customer-requests", page=context["page_meta"].page
+                ),
+                status_code=303,
+            )
     return templates.TemplateResponse("admin/gis/index.html", context)
 
 

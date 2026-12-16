@@ -10,7 +10,7 @@ from typing import Any, Generic, TypeVar, cast
 
 from fastapi import Request
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.catalog import ConnectionType, NasDevice, NasVendor, RadiusProfile
@@ -48,6 +48,26 @@ logger = logging.getLogger(__name__)
 
 RADIUS_CLIENT_EXCLUDE_FIELDS = {"shared_secret_hash"}
 RADIUS_OVERVIEW_PAGE_SIZE = 10
+
+ACTIVE_SESSIONS_LIST = ListDefinition(
+    key="radius-active-sessions",
+    fields=(
+        ListFieldDefinition("username", "Username", searchable=True, sortable=True),
+        ListFieldDefinition("session_start", "Session start", sortable=True),
+        ListFieldDefinition("nas_filter", "NAS", filterable=True),
+    ),
+    default_sort="session_start",
+)
+
+AUTH_ERRORS_LIST = ListDefinition(
+    key="radius-auth-errors",
+    fields=(
+        ListFieldDefinition("username", "Username", searchable=True, sortable=True),
+        ListFieldDefinition("occurred_at", "Timestamp", sortable=True),
+        ListFieldDefinition("error_type", "Error type", filterable=True),
+    ),
+    default_sort="occurred_at",
+)
 
 RADIUS_CLIENT_LIST_DEFINITION = ListDefinition(
     key="admin.radius.clients",
@@ -772,31 +792,68 @@ def active_sessions_page_data(
     *,
     search: str = "",
     nas_filter: str = "",
+    list_query: ListQuery | None = None,
 ) -> dict[str, object]:
+    effective_query = list_query or ACTIVE_SESSIONS_LIST.build_query(
+        search=search, filters={"nas_filter": nas_filter}
+    )
+    if effective_query.definition != ACTIVE_SESSIONS_LIST:
+        raise ValueError("Active sessions list definition is required")
+    conditions = []
+    if effective_query.search:
+        escaped = (
+            effective_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        conditions.append(
+            or_(
+                RadiusActiveSession.username.ilike(pattern, escape="\\"),
+                RadiusActiveSession.framed_ip_address.ilike(pattern, escape="\\"),
+            )
+        )
+    nas_value = effective_query.filter_value("nas_filter")
+    if nas_value:
+        try:
+            conditions.append(
+                RadiusActiveSession.nas_device_id == coerce_uuid(nas_value)
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid NAS filter") from exc
+    count = (
+        db.scalar(select(func.count(RadiusActiveSession.id)).where(*conditions)) or 0
+    )
+    page_meta = PageMeta.from_query(effective_query, count)
+    effective_query = effective_query.with_page(page_meta.page)
+    sort_column = {
+        "username": RadiusActiveSession.username,
+        "session_start": RadiusActiveSession.session_start,
+    }[effective_query.sort_by]
+    sort_order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
     stmt = (
         select(RadiusActiveSession)
         .options(
             joinedload(RadiusActiveSession.subscriber),
             joinedload(RadiusActiveSession.nas_device),
         )
-        .order_by(RadiusActiveSession.session_start.desc())
+        .where(*conditions)
+        .order_by(sort_order, RadiusActiveSession.id.asc())
+        .offset(effective_query.offset)
+        .limit(effective_query.per_page)
     )
-    if search:
-        pattern = f"%{search}%"
-        stmt = stmt.where(
-            RadiusActiveSession.username.ilike(pattern)
-            | RadiusActiveSession.framed_ip_address.ilike(pattern)
-        )
-    if nas_filter:
-        stmt = stmt.where(RadiusActiveSession.nas_device_id == nas_filter)
 
     return {
-        "sessions": db.scalars(stmt.limit(500)).unique().all(),
+        "sessions": db.scalars(stmt).unique().all(),
         "total_online": db.scalar(select(func.count(RadiusActiveSession.id))) or 0,
         "nas_devices": db.scalars(select(NasDevice).order_by(NasDevice.name)).all(),
-        "search": search,
-        "nas_filter": nas_filter,
+        "search": effective_query.search or "",
+        "nas_filter": nas_value or "",
         "snapshot_at": datetime.now(UTC),
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 
@@ -805,18 +862,52 @@ def radius_auth_errors_page_data(
     *,
     error_type: str = "",
     page: int = 1,
+    list_query: ListQuery | None = None,
 ) -> dict[str, Any]:
-    per_page = 50
-    stmt = select(RadiusAuthError).order_by(RadiusAuthError.occurred_at.desc())
-    if error_type:
+    effective_query = list_query or AUTH_ERRORS_LIST.build_query(
+        search=None, filters={"error_type": error_type}, page=page
+    )
+    if effective_query.definition != AUTH_ERRORS_LIST:
+        raise ValueError("RADIUS auth errors list definition is required")
+    conditions = []
+    selected_type = effective_query.filter_value("error_type")
+    if selected_type:
         try:
-            stmt = stmt.where(
-                RadiusAuthError.error_type == RadiusAuthErrorType(error_type)
+            conditions.append(
+                RadiusAuthError.error_type == RadiusAuthErrorType(selected_type)
             )
-        except ValueError:
-            pass
-
-    total = db.scalar(select(func.count(RadiusAuthError.id))) or 0
+        except ValueError as exc:
+            raise ValueError("Unsupported RADIUS error type") from exc
+    if effective_query.search:
+        escaped = (
+            effective_query.search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        conditions.append(
+            or_(
+                RadiusAuthError.username.ilike(pattern, escape="\\"),
+                RadiusAuthError.nas_ip_address.ilike(pattern, escape="\\"),
+            )
+        )
+    total = db.scalar(select(func.count(RadiusAuthError.id)).where(*conditions)) or 0
+    page_meta = PageMeta.from_query(effective_query, total)
+    effective_query = effective_query.with_page(page_meta.page)
+    sort_column = {
+        "occurred_at": RadiusAuthError.occurred_at,
+        "username": RadiusAuthError.username,
+    }[effective_query.sort_by]
+    sort_order = (
+        sort_column.asc() if effective_query.sort_dir == "asc" else sort_column.desc()
+    )
+    stmt = (
+        select(RadiusAuthError)
+        .where(*conditions)
+        .order_by(sort_order, RadiusAuthError.id.asc())
+        .offset(effective_query.offset)
+        .limit(effective_query.per_page)
+    )
     type_counts = db.execute(
         select(RadiusAuthError.error_type, func.count(RadiusAuthError.id)).group_by(
             RadiusAuthError.error_type
@@ -824,13 +915,15 @@ def radius_auth_errors_page_data(
     ).all()
 
     return {
-        "errors": db.scalars(stmt.limit(per_page).offset((page - 1) * per_page)).all(),
+        "errors": db.scalars(stmt).all(),
         "total": total,
         "type_counts": type_counts,
         "error_types": [e.value for e in RadiusAuthErrorType],
-        "selected_error_type": error_type,
-        "page": page,
-        "total_pages": (total + per_page - 1) // per_page if total > 0 else 1,
+        "selected_error_type": selected_type or "",
+        "page": effective_query.page,
+        "total_pages": page_meta.total_pages,
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

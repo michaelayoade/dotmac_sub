@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from typing import TypedDict
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
@@ -18,11 +19,42 @@ from app.models.network_monitoring import (
 )
 from app.schemas.status_presentation import StatusTone
 from app.services.common import coerce_uuid
+from app.services.list_query import (
+    ListDefinition,
+    ListFieldDefinition,
+    ListQuery,
+    PageMeta,
+)
 from app.services.ui_contracts import Kpi, StateValue
 
 _PON_TOKENS = ("pon", "gpon", "epon", "xgpon", "xgs")
 _ALIAS_PREFIX = "[[alias:"
 _ALIAS_SUFFIX = "]]"
+
+PON_INTERFACES_LIST = ListDefinition(
+    key="pon-interfaces",
+    fields=(
+        ListFieldDefinition("search", "Search", searchable=True),
+        ListFieldDefinition("status", "Status", filterable=True, sortable=True),
+        ListFieldDefinition("olt_id", "OLT", filterable=True),
+        ListFieldDefinition("aliased", "Aliased", filterable=True),
+        ListFieldDefinition("olt_name", "OLT", sortable=True),
+        ListFieldDefinition("name", "Interface", sortable=True),
+        ListFieldDefinition("subscriber_count", "Subscribers", sortable=True),
+    ),
+    default_sort="olt_name",
+    default_sort_dir="asc",
+)
+
+
+class PonInterfacesPageData(TypedDict):
+    filters: dict[str, str]
+    stats: dict[str, int]
+    pon_kpis: dict[str, Kpi]
+    rows: list[dict[str, object]]
+    olts: list[dict[str, str]]
+    list_query: ListQuery
+    page_meta: PageMeta
 
 
 def _is_pon_like(text: str | None) -> bool:
@@ -224,13 +256,24 @@ def build_page_data(
     status: str | None = None,
     olt_id: str | None = None,
     aliased: str | None = None,
-) -> dict[str, object]:
+    list_query: ListQuery | None = None,
+) -> PonInterfacesPageData:
+    effective_query = list_query or PON_INTERFACES_LIST.build_query(
+        search=search,
+        filters={"status": status, "olt_id": olt_id, "aliased": aliased},
+    )
+    if effective_query.definition != PON_INTERFACES_LIST:
+        raise ValueError("PON interfaces list definition is required")
     filters = {
-        "search": (search or "").strip(),
-        "status": (status or "").strip(),
-        "olt_id": (olt_id or "").strip(),
-        "aliased": (aliased or "").strip(),
+        "search": effective_query.search or "",
+        "status": effective_query.filter_value("status") or "",
+        "olt_id": effective_query.filter_value("olt_id") or "",
+        "aliased": effective_query.filter_value("aliased") or "",
     }
+    if filters["status"] and filters["status"] not in {"up", "down", "unknown"}:
+        raise ValueError("Unsupported PON status")
+    if filters["aliased"] and filters["aliased"] != "1":
+        raise ValueError("Unsupported PON alias filter")
 
     olt_stmt = (
         select(OLTDevice)
@@ -251,12 +294,17 @@ def build_page_data(
         port_stmt = port_stmt.where(PonPort.olt_id == coerce_uuid(filters["olt_id"]))
     pon_ports = list(db.scalars(port_stmt).all())
 
-    for port in pon_ports:
-        if str(port.olt_id) not in olts_by_id:
-            olt = db.get(OLTDevice, port.olt_id)
-            if olt and olt.is_active:
-                olts.append(olt)
-                olts_by_id[str(olt.id)] = olt
+    missing_olt_ids = {
+        port.olt_id for port in pon_ports if str(port.olt_id) not in olts_by_id
+    }
+    if missing_olt_ids:
+        for missing_olt in db.scalars(
+            select(OLTDevice).where(
+                OLTDevice.id.in_(missing_olt_ids), OLTDevice.is_active.is_(True)
+            )
+        ).all():
+            olts.append(missing_olt)
+            olts_by_id[str(missing_olt.id)] = missing_olt
 
     monitoring_devices = _resolve_monitoring_devices(db, olts)
     monitoring_interfaces = _load_monitoring_interfaces(db, monitoring_devices)
@@ -279,19 +327,20 @@ def build_page_data(
     matched_monitoring_keys: set[tuple[str, str]] = set()
 
     interfaces_by_olt: dict[str, list[DeviceInterface]] = defaultdict(list)
+    interface_by_pon_key: dict[str, dict[str, DeviceInterface]] = defaultdict(dict)
     for olt_key, device in monitoring_devices.items():
         interfaces_by_olt[olt_key] = monitoring_interfaces.get(str(device.id), [])
+        for iface in interfaces_by_olt[olt_key]:
+            key = _normalize_pon_key(iface.name)
+            if key:
+                interface_by_pon_key[olt_key].setdefault(key, iface)
 
     for port in pon_ports:
         olt = olts_by_id.get(str(port.olt_id))
-        iface_match = None
         port_key = _normalize_pon_key(port.name)
-        for iface in interfaces_by_olt.get(str(port.olt_id), []):
-            iface_key = _normalize_pon_key(iface.name)
-            if iface_key and iface_key == port_key:
-                iface_match = iface
-                matched_monitoring_keys.add((str(port.olt_id), iface_key))
-                break
+        iface_match = interface_by_pon_key.get(str(port.olt_id), {}).get(port_key)
+        if iface_match and port_key:
+            matched_monitoring_keys.add((str(port.olt_id), port_key))
 
         status_value = (
             iface_match.status.value
@@ -382,6 +431,21 @@ def build_page_data(
             str(row.get("name") or "").lower(),
         )
     )
+    if effective_query.sort_by != "olt_name" or effective_query.sort_dir != "asc":
+        sort_key = effective_query.sort_by
+        rows.sort(
+            key=lambda row: (
+                int(str(row.get(sort_key) or 0))
+                if sort_key == "subscriber_count"
+                else str(row.get(sort_key) or "").lower()
+            ),
+            reverse=effective_query.sort_dir == "desc",
+        )
+    page_meta = PageMeta.from_query(effective_query, len(rows))
+    effective_query = effective_query.with_page(page_meta.page)
+    rows = rows[
+        effective_query.offset : effective_query.offset + effective_query.per_page
+    ]
 
     stats = {
         "total": len(scope_rows),
@@ -443,6 +507,8 @@ def build_page_data(
         "pon_kpis": pon_kpis,
         "rows": rows,
         "olts": olt_options,
+        "list_query": effective_query,
+        "page_meta": page_meta,
     }
 
 

@@ -1009,6 +1009,50 @@ class GenieACSClient:
     # Preset Operations
     # -------------------------------------------------------------------------
 
+    def _list_configuration_page(
+        self,
+        collection: str,
+        *,
+        search: str | None,
+        sort_dir: str,
+        limit: int,
+        skip: int,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Read one NBI configuration page and its filtered total."""
+        if collection not in {"presets", "provisions"}:
+            raise ValueError("Unsupported GenieACS configuration collection")
+        if sort_dir not in {"asc", "desc"} or limit < 1 or skip < 0:
+            raise ValueError("Invalid GenieACS configuration page")
+        params: dict[str, str | int] = {
+            "sort": json.dumps({"_id": 1 if sort_dir == "asc" else -1}),
+            "limit": limit,
+            "skip": skip,
+        }
+        if search:
+            params["query"] = json.dumps(
+                {"_id": {"$regex": re.escape(search[:120]), "$options": "i"}}
+            )
+        response = self._request("GET", f"/{collection}", params=params)
+        total_header = response.headers.get("total")
+        if total_header is None:
+            raise GenieACSError("GenieACS configuration page omitted total header")
+        try:
+            total = int(total_header)
+        except ValueError as exc:
+            raise GenieACSError(
+                "GenieACS configuration page has invalid total"
+            ) from exc
+        if total < 0:
+            raise GenieACSError("GenieACS configuration page has invalid total")
+        return cast(list[dict[str, Any]], response.json()), total
+
+    def list_presets_page(
+        self, *, search: str | None, sort_dir: str, limit: int, skip: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        return self._list_configuration_page(
+            "presets", search=search, sort_dir=sort_dir, limit=limit, skip=skip
+        )
+
     def list_presets(self) -> list[dict[str, Any]]:
         """List all presets.
 
@@ -1055,6 +1099,13 @@ class GenieACSClient:
     # -------------------------------------------------------------------------
     # Provision Operations
     # -------------------------------------------------------------------------
+
+    def list_provisions_page(
+        self, *, search: str | None, sort_dir: str, limit: int, skip: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        return self._list_configuration_page(
+            "provisions", search=search, sort_dir=sort_dir, limit=limit, skip=skip
+        )
 
     def list_provisions(self) -> list[dict[str, Any]]:
         """List all provisions.

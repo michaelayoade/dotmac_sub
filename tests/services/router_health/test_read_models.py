@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from app.models.router_management import Router, RouterStatus
 from app.services import web_network_routers
@@ -222,6 +223,56 @@ def test_router_list_health_filter_narrows_rows(db_session) -> None:
     assert context["pagination"]["total"] == 1
     html = render("admin/network/routers/index.html", context)
     assert "rm-new" not in html
+
+
+def test_sql_health_filter_matches_badges_for_every_level(db_session) -> None:
+    from app.models.router_health import RouterHealthSignal
+
+    routers = {
+        level.value: add_router(db_session, f"rm-{level.value}")
+        for level in HealthPriority
+    }
+    routers["ok"] = add_router(db_session, "rm-ok")
+    routers["no_data"] = add_router(db_session, "rm-no-data")
+    checks = {
+        HealthPriority.critical: CheckId.bgp_session_down,
+        HealthPriority.high: CheckId.rest_auth_failed,
+        HealthPriority.medium: CheckId.clock_skew,
+        HealthPriority.low: CheckId.router_rebooted,
+    }
+    record(
+        db_session,
+        *(
+            finding(routers[level.value].id, check, level)
+            for level, check in checks.items()
+        ),
+    )
+    db_session.add(
+        RouterHealthSignal(
+            router_id=routers["ok"].id,
+            signal="rest_access",
+            scope="router",
+            status="ok",
+            samples=[],
+            consecutive_abnormal=0,
+            last_observed_at=NOW,
+        )
+    )
+    db_session.commit()
+
+    ids = [router.id for router in routers.values()]
+    badges = read_models.router_health_badges(db_session, ids)
+    for level in read_models.HEALTH_FILTERS:
+        selected = set(
+            db_session.scalars(
+                select(Router.id).where(
+                    Router.id.in_(ids), read_models.health_filter_clause(level)
+                )
+            ).all()
+        )
+        assert selected == {
+            router_id for router_id, badge in badges.items() if badge.level == level
+        }
 
 
 def test_router_detail_renders_each_finding_part(db_session) -> None:
