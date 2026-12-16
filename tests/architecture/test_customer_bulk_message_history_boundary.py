@@ -71,6 +71,7 @@ def test_navigation_uses_breadcrumb_links_and_bulk_history_button() -> None:
     assert 'href="/admin/notifications/queue"' not in history
     assert 'href="/admin/notifications/bulk-message-history"' in history
     assert "Bulk history" in history
+    assert '{% if can(request, "communications:customer:send") %}' in history
 
 
 def test_bulk_history_uses_staff_principal_without_subscriber_fallback() -> None:
@@ -86,3 +87,21 @@ def test_bulk_history_uses_staff_principal_without_subscriber_fallback() -> None
     assert 'auth.get("principal_id")' in body
     assert "subscriber_id" not in body
     assert "status_code=401" in body
+
+
+def test_history_has_no_python_receipt_scan_or_orm_recipient_hydration() -> None:
+    source = (ROOT / "app/services/customer_bulk_messages.py").read_text(
+        encoding="utf-8"
+    )
+    module = ast.parse(source)
+    for node in module.body:
+        if isinstance(node, ast.FunctionDef) and node.name in {
+            "history",
+            "history_detail",
+        }:
+            assert not any(isinstance(child, ast.While) for child in ast.walk(node))
+            body = ast.get_source_segment(source, node)
+            assert body is not None and ".scalars(" not in body
+    assert "_history_details" not in source
+    assert "LIMIT :limit OFFSET :offset" in source
+    assert "row_number() OVER" in source

@@ -4,9 +4,12 @@
 <div class="space-y-6">
     {% with breadcrumb_page='bulk_detail', breadcrumb_title='Bulk Send Details' %}{% include 'admin/notifications/_breadcrumbs.html' %}{% endwith %}
     <h1 class="text-2xl font-bold">{{ detail.summary.template_name }}</h1>
+    {% if detail.summary.evidence_error %}
+    <p role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">Incomplete evidence: this receipt is damaged or linked notifications are missing. Delivery totals are unknown. Only available recipient evidence is shown. Contact an administrator to reconcile this send; do not resend it to repair history.</p>
+    {% endif %}
     <p class="font-mono text-sm">{{ detail.summary.request_id }}</p>
-    <p>Status: {{ detail.summary.status.value | replace('_',' ') | title }} &middot; Recipients: {{ detail.summary.recipients }} &middot; Delivered: {{ detail.summary.delivered }} &middot; Failed: {{ detail.summary.failed }} &middot; Pending: {{ detail.summary.pending }}</p>
-    <p>Suppressed: {{ detail.summary.suppressed }} &middot; Skipped: {{ detail.summary.skipped }} &middot; Canceled: {{ detail.summary.canceled }}</p>
+    <p>Status: {{ detail.summary.status.value | replace('_',' ') | title }} &middot; Recipients: {{ detail.summary.recipients if detail.summary.recipients is not none else 'Unknown' }} &middot; Delivered: {{ detail.summary.delivered if detail.summary.delivered is not none else 'Unknown' }} &middot; Failed: {{ detail.summary.failed if detail.summary.failed is not none else 'Unknown' }} &middot; Pending: {{ detail.summary.pending if detail.summary.pending is not none else 'Unknown' }}</p>
+    <p>Suppressed: {{ detail.summary.suppressed if detail.summary.suppressed is not none else 'Unknown' }} &middot; Skipped: {{ detail.summary.skipped if detail.summary.skipped is not none else 'Unknown' }} &middot; Canceled: {{ detail.summary.canceled if detail.summary.canceled is not none else 'Unknown' }}</p>
     <p class="text-sm">Requested: {{ detail.summary.requested_at | app_datetime('%b %d, %Y %H:%M') }} &middot; First sent: {{ detail.summary.first_sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</p>
     {% if detail.preparation_error %}<p role="alert" class="text-rose-700 dark:text-rose-300">Preparation failed: {{ detail.preparation_error }}</p>{% endif %}
     <p class="text-sm text-slate-600 dark:text-slate-300">One row per recipient. Suppressed and skipped totals come from the preparation receipt; no delivery was attempted for them.</p>
@@ -33,7 +36,7 @@
     {% set detail_url = '/admin/notifications/bulk-message-history/' ~ detail.summary.request_id %}
     <nav aria-label="Recipient pagination" class="flex flex-wrap items-center justify-between gap-3 text-sm">
         <div class="flex flex-wrap items-center gap-4">
-            <span>{{ detail.page_meta.start_item }} to {{ detail.page_meta.end_item }} of {{ detail.page_meta.total_items }} matching recipients</span>
+            <span>{{ detail.page_meta.start_item }} to {{ detail.page_meta.end_item }} of {{ detail.page_meta.total_items }} matching available recipients</span>
             <form method="get" class="flex items-center gap-2">
                 {% for key, value in detail.list_query.params() if key not in ['page', 'per_page'] %}
                 <input type="hidden" name="{{ key }}" value="{{ value }}">

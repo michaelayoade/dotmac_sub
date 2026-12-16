@@ -227,17 +227,35 @@ are stable provenance. Unavailable templates retain their identifiers.
 
 History filters by template/reference search, channel, derived status and inclusive
 UTC request-date range before pagination. Stable order is requested time then UUID.
-Receipt batches of 100 bound notification queries, avoiding per-send queries.
-Exact derived filtering scans the actor's receipt history; this avoids
-a second persisted counter authority. Large histories may require a subsequent
-SQL projection optimization. The details query filters unique recipients by
-case-insensitive recipient search and exact delivery status before pagination.
-Its typed BulkHistoryDetailQuery and BulkHistoryDetailPage use ListQuery/PageMeta,
-with stable recipient/notification UUID ordering, clamped pages, and preserved
-filters in navigation. Default size is 25; Rows (10/25/50/100) sits below the table
-and resets to page one. Summary totals always describe the complete bulk send,
-independent of recipient filters. Deduplication and complete-send summary reads
-still materialize all linked evidence; only the selected recipient page is rendered.
+Metadata filters and exact counts execute in PostgreSQL. With no derived-status
+filter, receipts are paged before expanding membership. SQL window functions
+select one authoritative outcome per recipient, and aggregates return scalar
+summaries. Delivery confirmation lookups run only for the selected receipt page.
+A derived-status filter necessarily aggregates the metadata-matching receipt set
+in PostgreSQL to obtain an exact filtered count; it does not load those recipients
+into Python or query their delivery observations before selecting the page.
+
+Details use SQL deduplication, filtering, count and LIMIT/OFFSET. A separate scalar
+aggregate describes the entire send. Only page recipients are returned; full
+receipt payloads, notification bodies and recipient-ID arrays are not returned
+by history queries. Per-statement freshness can differ during active delivery;
+refresh recomputes from current evidence. Rows remains below each table.
+
+Missing links and malformed receipt metadata become Incomplete evidence rows.
+Unreliable outcome totals and aggregate timestamps are unknown, never zero or
+successful. A damaged receipt does not hide other sends, including across page
+boundaries. Details show only available authoritative recipient observations and
+an explicit reconciliation warning. Structured logs carry only the reference and
+evidence error code. Bulk history navigation requires customer-send permission;
+the destination retains both permissions and authenticated-principal scope.
+
+Migration 715 adds concurrent receipt-scope and delivery-lookup indexes. Its
+predecessor and fresh-baseline rehearsals, load profiles and recovery procedure
+are documented in docs/runbooks/BULK_HISTORY_QUERY_RECOVERY.md. PostgreSQL tests
+measure 1,000 sends / 100,000 notifications / 300,000 delivery observations and
+a 10,000-recipient send, asserting the selected-page evidence plan and delivery
+index use. The tests use the real Alembic chain, never metadata-created schema.
+
 
 Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
 responses. Refresh deterministically rebuilds from receipts and delivery evidence;

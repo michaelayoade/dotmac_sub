@@ -282,7 +282,7 @@ DOMAIN = DomainSOT(
                         freshness="Fresh database read on every request, with refreshed_at and no-store responses.",
                         stale_behavior="Manual refresh recomputes; unavailable evidence never implies delivered or accepted.",
                         drift_signal="Missing receipt-linked notifications or mismatch between unique outcomes and materialization counts.",
-                        rebuild_operation="history and history_detail rebuild from receipt-linked notifications and active confirmed observations without transport calls; typed recipient filters apply before pagination, with complete-send summary totals.",
+                        rebuild_operation="history and history_detail use PostgreSQL metadata paging, window deduplication and aggregates; only page rows return to Python. Missing receipt evidence produces an explicit incomplete row with unknown totals. Refresh rebuilds without transport calls.",
                         repair_owner="communications.customer_bulk_messages",
                     ),
                 ),
@@ -299,6 +299,7 @@ DOMAIN = DomainSOT(
                 test_refs=(
                     "tests/test_customer_bulk_message_receipts.py",
                     "tests/test_customer_bulk_message_history.py",
+                    "tests/integration/test_bulk_history_postgres.py",
                     "tests/architecture/test_customer_bulk_message_history_boundary.py",
                     "tests/architecture/test_customer_bulk_message_receipt_boundary.py",
                 ),
