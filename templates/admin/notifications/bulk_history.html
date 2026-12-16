@@ -22,7 +22,7 @@
     </form>
     <div class="overflow-x-auto rounded-lg border border-slate-300 dark:border-slate-600">
     <table class="min-w-full divide-y divide-slate-300 text-sm dark:divide-slate-600">
-        <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Message / template','Channel','Requested at','Status','Recipients','Delivered','Failed','Pending','Last delivered at','Details'] %}<th scope="col" class="whitespace-nowrap px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
+        <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Message / template','Channel','Initiated at','Status','Recipients','Delivered','Failed','Pending','Last delivered at','Details'] %}<th scope="col" class="whitespace-nowrap px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
         {% for row in history.rows %}<tr>
             <td class="px-4 py-3"><span class="font-medium">{{ row.template_name }}</span><span class="block font-mono text-xs">{{ row.request_id }}</span></td>
