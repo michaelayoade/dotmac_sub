@@ -86,6 +86,7 @@ def test_domain_sot_relationships_encode_cross_domain_dependencies() -> None:
     )
     assert sot_relationships.dependencies_for("communications.campaigns") == (
         "communications.eligibility",
+        "communications.customer_policy",
         "communications.intents",
         "communications.team_inbox_campaigns",
     )

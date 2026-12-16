@@ -166,7 +166,7 @@ def test_campaign_workspace_sender_suppression_step_and_recipient_routes(
     page.goto(f"{base}/suppressions")
     suppress = page.locator('form[action$="/suppressions"][method="post"]')
     address = f"suppress-{suffix}@example.com"
-    suppress.get_by_label("Address").fill(address)
+    suppress.get_by_role("textbox", name="Address").fill(address)
     suppress.locator('input[name="confirmed"]').check()
     suppress.get_by_role("button", name="Suppress marketing").click()
     expect(

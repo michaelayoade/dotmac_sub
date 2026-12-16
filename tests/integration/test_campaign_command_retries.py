@@ -76,11 +76,18 @@ def test_large_preview_uses_bounded_policy_reads(
 
     event.listen(connection, "before_cursor_execute", observe)
     try:
+        single = comms_campaigns.preview_campaign_send(
+            db_session, campaign_id=campaign.id, batch_size=1
+        )
+        single_query_count = len(statements)
+        statements.clear()
+
         started = perf_counter()
         preview = comms_campaigns.preview_campaign_send(
             db_session, campaign_id=campaign.id, batch_size=100
         )
         record_property("send_preview_seconds", perf_counter() - started)
+        record_property("send_preview_queries", len(statements))
     finally:
         event.remove(connection, "before_cursor_execute", observe)
 
@@ -89,7 +96,10 @@ def test_large_preview_uses_bounded_policy_reads(
         100,
         1900,
     )
-    assert len(statements) <= 15
+    assert single.selected == 1
+    # Sender configuration and campaign steps add fixed overhead.
+    assert len(statements) == single_query_count
+    assert len(statements) <= 20
     recipient_reads = [
         statement.lower()
         for statement in statements
