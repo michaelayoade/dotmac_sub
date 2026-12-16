@@ -105,3 +105,17 @@ def test_history_has_no_python_receipt_scan_or_orm_recipient_hydration() -> None
     assert "_history_details" not in source
     assert "LIMIT :limit OFFSET :offset" in source
     assert "row_number() OVER" in source
+
+
+def test_bulk_history_revision_loads_without_sys_modules_registration() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "bulk_history_revision_probe",
+        ROOT / "alembic/versions/715_bulk_history_query_indexes.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "715_bulk_history_query_indexes"
+    assert len(module.INDEXES) == 2

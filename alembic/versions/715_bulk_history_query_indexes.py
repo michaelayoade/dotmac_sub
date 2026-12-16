@@ -1,7 +1,5 @@
 """Index actor-scoped bulk history and confirmed delivery evidence without blocking writes."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 import sqlalchemy as sa
