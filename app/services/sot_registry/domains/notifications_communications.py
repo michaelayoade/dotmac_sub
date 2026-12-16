@@ -2592,6 +2592,128 @@ DOMAIN = DomainSOT(
                 "communications.intents",
                 "communications.team_inbox_campaigns",
             ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="native communication campaign lifecycle",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign",),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="periodic campaign admission decision",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign", "staff review"),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="campaign sender and sequence lifecycle",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign",),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="campaign audience and recipient delivery state",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=(
+                            "stored campaign",
+                            "delivery eligibility",
+                            "staff review",
+                        ),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="committed staff campaign send receipts",
+                        role=OwnerRole.AUTHORITATIVE_RECORD,
+                        input_names=("stored campaign", "staff review"),
+                        canonical_writer="communications.campaigns",
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="stored campaign",
+                        owner="communications.campaigns",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Campaign, sender, sequence and recipient rows.",
+                    ),
+                    AuthorityInput(
+                        name="delivery eligibility",
+                        owner="communications.eligibility",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Normalized destination and current marketing suppression scope.",
+                    ),
+                    AuthorityInput(
+                        name="staff review",
+                        owner="communications.campaigns",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Owner-issued impact preview with authenticated staff identity.",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary=(
+                        "Staff send and schedule each enter execute_owner_command once. "
+                        "Receipt, campaign changes and audit evidence commit together; "
+                        "delivery participants only flush. Existing maintenance and "
+                        "worker entry points retain their transaction boundaries."
+                    ),
+                    locking=(
+                        "Actor and request key serialize receipt lookup on PostgreSQL; "
+                        "the locked campaign row serializes admission and audience changes."
+                    ),
+                    idempotency=(
+                        "An exact staff retry with a supplied key returns the stored outcome. "
+                        "Changed input for that key conflicts. Recipient intent keys deduplicate queueing."
+                    ),
+                    retries=(
+                        "Retry after rollback with the same key. A stale confirmation "
+                        "requires a new preview and request key."
+                    ),
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "campaign_create_requires_draft",
+                        "campaign_preview_changed",
+                        "campaign_edit_unavailable",
+                        "campaign_transition_unavailable",
+                        "campaign_idempotency_invalid",
+                        "campaign_idempotency_conflict",
+                        "communications.campaigns.detail_not_found",
+                        "communications.campaigns.reference_not_found",
+                        "communications.campaigns.invalid_input",
+                        "communications.campaigns.state_conflict",
+                        "communications.campaigns.staff_identity_required",
+                        *owner_command_boundary_error_codes("communications.campaigns"),
+                    ),
+                    mapping_owner="Campaign API and admin workspace adapters",
+                    fail_closed_on=(
+                        "stale impact",
+                        "missing staff identity",
+                        "changed replay inputs",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=(
+                        "campaign.send",
+                        "campaign.queue",
+                        "campaign.scheduled",
+                    ),
+                    schema_version=1,
+                    delivery_owner="communications.intents",
+                    compatibility=(
+                        "Campaign intents keep their existing recipient dedupe key. "
+                        "Staff queue and schedule evidence remains in the canonical audit ledger."
+                    ),
+                    replay="An exact staff replay stages neither audit nor delivery again.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.campaigns",
+                ),
+                steward="customer communications",
+                design_refs=("docs/designs/CAMPAIGNS_ADMIN_UI.md",),
+                test_refs=("tests/integration/test_campaign_command_retries.py",),
+            ),
             notes=(
                 "Owns Sub outbound communication campaigns, not external "
                 "advertising campaigns. External provider campaign IDs are "

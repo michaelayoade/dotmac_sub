@@ -1553,8 +1553,8 @@
         "app/services/dotmac_erp/domain_sync.py:354",
         "app/services/integrations/erp_admin.py:175",
         "app/tasks/bandwidth.py:65",
-        "app/web/admin/sales_campaigns.py:599",
-        "app/web/admin/sales_campaigns.py:979",
+        "app/web/admin/sales_campaigns.py:600",
+        "app/web/admin/sales_campaigns.py:983",
         "templates/admin/sales/campaigns.html:182"
       ]
     },
@@ -7673,8 +7673,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/comms_campaigns.py:1453",
-        "app/services/comms_campaigns.py:177"
+        "app/services/comms_campaigns.py:1473",
+        "app/services/comms_campaigns.py:186"
       ]
     },
     {
@@ -8591,7 +8591,7 @@
         "app/services/billing_payment_receipts.py:92",
         "app/services/channel_health_contracts.py:29",
         "app/services/channel_health_contracts.py:52",
-        "app/services/comms_campaigns.py:1147",
+        "app/services/comms_campaigns.py:1169",
         "app/services/control_relationships.py:106",
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",
@@ -8715,7 +8715,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:5775",
+        "app/services/sot_registry/domains/notifications_communications.py:5897",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8859,8 +8859,8 @@
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
-        "app/web/admin/sales_campaigns.py:229",
-        "app/web/admin/sales_campaigns.py:232",
+        "app/web/admin/sales_campaigns.py:230",
+        "app/web/admin/sales_campaigns.py:233",
         "app/web/admin/system.py:1068",
         "app/web/admin/system.py:655",
         "app/web/admin/system.py:691",

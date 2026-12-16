@@ -11,7 +11,6 @@ ai.insights
 app_sessions.store
 auth.permission_gate
 auth.token_signing
-communications.campaigns
 communications.channel_policy
 communications.customer_experience_intents
 communications.customer_read_state

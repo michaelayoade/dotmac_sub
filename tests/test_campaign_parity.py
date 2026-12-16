@@ -524,11 +524,9 @@ def test_suppression_after_queue_cancels_without_calling_transport(
 
 
 def test_unknown_unsubscribe_token_is_a_404(db_session):
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as excinfo:
+    with pytest.raises(comms_campaigns.CampaignReferenceNotFound) as excinfo:
         comms_campaigns.unsubscribe_by_token(db_session, "not-a-real-token")
-    assert excinfo.value.status_code == 404
+    assert excinfo.value.message
 
 
 def test_a_complaint_escalates_an_unsubscribe_and_is_never_downgraded(db_session):
@@ -767,8 +765,6 @@ def test_step_content_falls_back_to_the_campaign_subject(db_session, captured_em
 
 
 def test_a_step_with_recipients_cannot_be_deleted(db_session, captured_email):
-    from fastapi import HTTPException
-
     _subscriber(db_session, email="locked@example.com")
     campaign = _campaign(db_session, name="Drip", campaign_type="nurture")
     step = comms_campaigns.create_campaign_step(
@@ -784,9 +780,9 @@ def test_a_step_with_recipients_cannot_be_deleted(db_session, captured_email):
         db_session, now=start + timedelta(days=2)
     )
 
-    with pytest.raises(HTTPException) as excinfo:
+    with pytest.raises(comms_campaigns.CampaignStateConflict) as excinfo:
         comms_campaigns.delete_campaign_step(db_session, campaign.id, step.id)
-    assert excinfo.value.status_code == 409
+    assert excinfo.value.message
 
 
 # ---------------------------------------------------------------------------
@@ -829,8 +825,6 @@ def test_campaign_queues_its_canonical_sender_key(
 
 
 def test_unconfigured_campaign_sender_fails_closed(db_session, monkeypatch):
-    from fastapi import HTTPException
-
     _subscriber(db_session, email="target@example.com")
     sender = comms_campaigns.create_sender(
         db_session,
@@ -848,9 +842,9 @@ def test_unconfigured_campaign_sender_fails_closed(db_session, monkeypatch):
         },
     )
 
-    with pytest.raises(HTTPException) as excinfo:
+    with pytest.raises(comms_campaigns.CampaignStateConflict) as excinfo:
         comms_campaigns.send_campaign_batch(db_session, campaign.id)
-    assert excinfo.value.status_code == 409
+    assert excinfo.value.message
 
 
 def test_campaign_without_a_profile_queues_the_team_sender(db_session, captured_email):
@@ -867,8 +861,6 @@ def test_campaign_without_a_profile_queues_the_team_sender(db_session, captured_
 
 
 def test_inactive_campaign_sender_fails_closed(db_session):
-    from fastapi import HTTPException
-
     _subscriber(db_session, email="target@example.com")
     sender = comms_campaigns.create_sender(
         db_session,
@@ -879,9 +871,9 @@ def test_inactive_campaign_sender_fails_closed(db_session):
     sender.is_active = False
     db_session.flush()
 
-    with pytest.raises(HTTPException) as excinfo:
+    with pytest.raises(comms_campaigns.CampaignStateConflict) as excinfo:
         comms_campaigns.send_campaign_batch(db_session, campaign.id)
-    assert excinfo.value.status_code == 409
+    assert excinfo.value.message
     recipient = db_session.query(CampaignRecipient).one()
     assert recipient.status == CampaignRecipientStatus.pending.value
     assert recipient.attempt_count == 0
@@ -893,15 +885,13 @@ def test_inactive_campaign_sender_fails_closed(db_session):
 
 
 def test_periodic_campaign_admission_is_rejected_while_gate_is_closed(db_session):
-    from fastapi import HTTPException
-
     scheduled_at = datetime(2026, 7, 1, 9, 0, tzinfo=UTC)
-    with pytest.raises(HTTPException) as create_error:
+    with pytest.raises(comms_campaigns.CampaignStateConflict) as create_error:
         _campaign(db_session, scheduled_at=scheduled_at)
-    assert create_error.value.status_code == 409
+    assert create_error.value.message
 
     draft = _campaign(db_session)
-    with pytest.raises(HTTPException) as update_error:
+    with pytest.raises(comms_campaigns.CampaignStateConflict) as update_error:
         comms_campaigns.update_campaign(
             db_session,
             draft.id,
@@ -910,7 +900,7 @@ def test_periodic_campaign_admission_is_rejected_while_gate_is_closed(db_session
                 scheduled_at=scheduled_at,
             ),
         )
-    assert update_error.value.status_code == 409
+    assert update_error.value.message
 
 
 def test_scheduled_campaign_is_picked_up_when_due(db_session, captured_email):
@@ -993,20 +983,18 @@ def test_a_campaign_without_a_window_always_sends(db_session):
 
 
 def test_send_window_requires_both_bounds_and_a_valid_timezone(db_session):
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as incomplete:
+    with pytest.raises(comms_campaigns.CampaignValidationError) as incomplete:
         _campaign(db_session, send_window_start_hour=9)
-    assert incomplete.value.status_code == 400
+    assert incomplete.value.message
 
-    with pytest.raises(HTTPException) as invalid_timezone:
+    with pytest.raises(comms_campaigns.CampaignValidationError) as invalid_timezone:
         _campaign(
             db_session,
             send_window_start_hour=9,
             send_window_end_hour=17,
             send_window_timezone="Not/A_Timezone",
         )
-    assert invalid_timezone.value.status_code == 400
+    assert invalid_timezone.value.message
 
 
 def test_due_campaign_processing_continues_a_second_batch(db_session):
@@ -1107,15 +1095,19 @@ def test_staff_send_replays_the_original_result(db_session: Session) -> None:
     assert preview.confirmation_token
     actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
 
+    campaign_id = campaign.id
+    db_session.commit()
+
     def send(size: int) -> comms_campaigns.CampaignSendResult:
         return comms_campaigns.send_campaign_batch_committed(
             db=db_session,
-            campaign_id=campaign.id,
-            batch_size=size,
-            confirmation_token=preview.confirmation_token,
-            require_review=True,
-            audit_actor=actor,
-            idempotency_key="retry-staff-send",
+            command=comms_campaigns.SendCampaignCommand(
+                campaign_id=campaign_id,
+                batch_size=size,
+                confirmation_token=preview.confirmation_token,
+                audit_actor=actor,
+                idempotency_key="retry-staff-send",
+            ),
         )
 
     original = send(1)
@@ -1161,14 +1153,19 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
         status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
     )
 
+    campaign_id = campaign.id
+    db_session.commit()
+
     def schedule(values: CampaignUpdate):
         return comms_campaigns.schedule_campaign_committed(
             db=db_session,
-            campaign_id=campaign.id,
-            payload=values,
-            confirmation_token=preview.confirmation_token,
-            audit_actor=actor,
-            idempotency_key="retry-staff-schedule",
+            command=comms_campaigns.ScheduleCampaignCommand(
+                campaign_id=campaign_id,
+                payload=values,
+                confirmation_token=preview.confirmation_token,
+                audit_actor=actor,
+                idempotency_key="retry-staff-schedule",
+            ),
         )
 
     original = schedule(payload)

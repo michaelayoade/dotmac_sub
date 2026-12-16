@@ -177,24 +177,19 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     writes: list[UUID] = []
 
     def send(
-        *,
-        db: Session,
-        campaign_id: UUID,
-        batch_size: int,
-        confirmation_token: str | None,
-        require_review: bool,
-        audit_actor: AuditActor,
-        idempotency_key: str | None,
+        *, db: Session, command: comms_campaigns.SendCampaignCommand
     ) -> comms_campaigns.CampaignSendResult:
-        if confirmation_token != token:
+        if command.confirmation_token != token:
             raise comms_campaigns.DomainError(
                 code="campaign_preview_changed", message="Review a fresh preview."
             )
-        assert require_review and batch_size == 1
-        assert idempotency_key == token
-        assert audit_actor.label == "Campaign operator"
-        writes.append(campaign_id)
-        return comms_campaigns.CampaignSendResult(campaign_id, 1, 0, 0, 0, False)
+        assert command.batch_size == 1
+        assert command.idempotency_key == token
+        assert command.audit_actor.label == "Campaign operator"
+        writes.append(command.campaign_id)
+        return comms_campaigns.CampaignSendResult(
+            command.campaign_id, 1, 0, 0, 0, False
+        )
 
     monkeypatch.setattr(comms_campaigns, "send_campaign_batch_committed", send)
     missing = await campaign_ui.post(f"{path}/send", data={"batch_size": "1"})

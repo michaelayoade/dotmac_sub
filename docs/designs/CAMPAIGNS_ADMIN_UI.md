@@ -99,3 +99,8 @@ Campaigns reconciles the unattempted base audience against current eligibility
 and destinations. Attempts and delivery history retain their recorded addresses.
 Staff cannot manually send scheduled or paused campaigns, and manual send
 confirmation observes the configured send window.
+
+The typed staff send and schedule commands own their transaction. A failure
+while recording the receipt rolls back the campaign, audit evidence and any
+queued intents. API adapters open a fresh command session after resolving the
+staff account. They translate domain errors to HTTP responses.

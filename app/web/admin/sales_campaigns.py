@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
+from app.api.campaigns import campaign_error_status
 from app.api.deps import require_staff_audit_actor
 from app.db import get_db
 from app.models.comms_campaign import (
@@ -680,7 +681,7 @@ def _apply(
             code = 409
         else:
             error = exc.message
-            code = 409
+            code = campaign_error_status(exc)
         with db_session_adapter.read_session() as db:
             editor = None
             if (
@@ -932,12 +933,13 @@ def campaign_action(
             send = _payload(_BatchSend, form)
             send_result = campaigns.send_campaign_batch_committed(
                 db=db,
-                campaign_id=campaign_id,
-                batch_size=send.batch_size,
-                confirmation_token=send.confirmation_token,
-                require_review=True,
-                audit_actor=actor,
-                idempotency_key=send.confirmation_token,
+                command=campaigns.SendCampaignCommand(
+                    campaign_id=campaign_id,
+                    batch_size=send.batch_size,
+                    confirmation_token=send.confirmation_token,
+                    audit_actor=actor,
+                    idempotency_key=send.confirmation_token,
+                ),
             )
             return target, f"{send_result.queued} messages queued."
         if action == "schedule":
@@ -947,11 +949,13 @@ def campaign_action(
             )
             campaigns.schedule_campaign_committed(
                 db=db,
-                campaign_id=campaign_id,
-                payload=payload,
-                confirmation_token=schedule.confirmation_token,
-                audit_actor=actor,
-                idempotency_key=schedule.confirmation_token,
+                command=campaigns.ScheduleCampaignCommand(
+                    campaign_id=campaign_id,
+                    payload=payload,
+                    confirmation_token=schedule.confirmation_token,
+                    audit_actor=actor,
+                    idempotency_key=schedule.confirmation_token,
+                ),
             )
             return target, "Campaign scheduled."
         if action == "edit":
