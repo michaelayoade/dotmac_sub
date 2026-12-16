@@ -66,7 +66,7 @@ def test_navigation_uses_breadcrumb_links_and_bulk_history_button() -> None:
     assert 'href="/admin/notifications/templates"' not in history
     assert 'href="/admin/notifications/queue"' not in history
     assert 'href="/admin/notifications/bulk-message-history"' in history
-    assert "Bulk Messaging History" in history
+    assert "Bulk messages history" in history
 
 
 def test_bulk_history_uses_staff_principal_without_subscriber_fallback() -> None:

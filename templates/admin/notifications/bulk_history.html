@@ -1,12 +1,12 @@
 {% extends "layouts/admin.html" %}
-{% block title %}Bulk Messaging History - Admin{% endblock %}
+{% block title %}Bulk messages history - Admin{% endblock %}
 {% block content %}
 <div class="space-y-6">
-    {% with breadcrumb_page='bulk', breadcrumb_title='Bulk Messaging History' %}
+    {% with breadcrumb_page='bulk', breadcrumb_title='Bulk messages history' %}
     {% include 'admin/notifications/_breadcrumbs.html' %}
     {% endwith %}
     <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 class="text-2xl font-bold text-slate-900 dark:text-white">Bulk Messaging History</h1>
+        <div><h1 class="text-2xl font-bold text-slate-900 dark:text-white">Bulk messages history</h1>
         <p class="text-sm text-slate-600 dark:text-slate-300">Your bulk sends and current recipient outcomes. Provider acceptance is awaiting confirmation.</p></div>
         <a class="rounded-lg border border-slate-300 px-4 py-2 dark:border-slate-600" href="{{ history.list_query.url('/admin/notifications/bulk-message-history') }}">Refresh</a>
     </div>
