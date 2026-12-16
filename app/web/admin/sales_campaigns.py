@@ -21,8 +21,10 @@ from app.api.deps import require_staff_audit_actor
 from app.db import get_db
 from app.models.comms_campaign import (
     CampaignChannel,
+    CampaignSender,
     CampaignRecipientStatus,
     CampaignStatus,
+    CampaignStep,
 )
 from app.models.notification import (
     NotificationChannel,
@@ -364,23 +366,14 @@ def new_campaign(request: Request, db: Annotated[Session, Depends(get_db)]) -> R
     )
 
 
-@router.get("/senders", response_class=HTMLResponse)
-def senders(
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    page: PageNumber = 1,
-    is_active: SenderActiveFilter = None,
-    edit: UUID | None = None,
-) -> Response:
-    rows = campaigns.list_senders(
-        db=db, is_active=is_active, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE
-    )
-    row = next((item for item in rows if item.id == edit), None)
-    form = _form(
+def _sender_form(
+    *, sender_id: UUID | None, row: CampaignSender | None = None
+) -> ActionForm:
+    return _form(
         "sender-edit",
-        "Edit sender" if row else "Add sender",
+        "Edit sender" if sender_id else "Add sender",
         "Select a sender key registered for outbound delivery.",
-        f"{BASE}/senders/{row.id}" if row else f"{BASE}/senders",
+        f"{BASE}/senders/{sender_id}" if sender_id else f"{BASE}/senders",
         "Save sender",
         (
             _field("name", "Name", row.name if row else None, required=True),
@@ -402,6 +395,21 @@ def senders(
             ),
         ),
     )
+
+
+@router.get("/senders", response_class=HTMLResponse)
+def senders(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    page: PageNumber = 1,
+    is_active: SenderActiveFilter = None,
+    edit: UUID | None = None,
+) -> Response:
+    rows = campaigns.list_senders(
+        db=db, is_active=is_active, limit=PAGE_SIZE + 1, offset=(page - 1) * PAGE_SIZE
+    )
+    row = next((item for item in rows if item.id == edit), None)
+    form = _sender_form(sender_id=row.id if row else None, row=row)
     value = "" if is_active is None else str(is_active).lower()
     return _render(
         request,
@@ -415,20 +423,10 @@ def senders(
     )
 
 
-@router.get("/suppressions", response_class=HTMLResponse)
-def suppressions(
-    request: Request,
-    db: Annotated[Session, Depends(get_db)],
-    channel: NotificationChannelFilter = None,
-    page: PageNumber = 1,
-) -> Response:
-    rows = communication_eligibility.list_suppressions(
-        db=db,
-        channel=channel,
-        offset=(page - 1) * PAGE_SIZE,
-        limit=PAGE_SIZE + 1,
-    )
-    editor = _form(
+def _suppression_form(
+    *, channel: NotificationChannel | None = None, request_key: str | None = None
+) -> ActionForm:
+    return _form(
         "suppress-address",
         "Add marketing suppression",
         "Prevent marketing messages to this address on the selected channel.",
@@ -448,9 +446,25 @@ def suppressions(
             _field("subscriber_id", "Subscriber ID"),
             _field("note", "Reason or source", kind=ActionFieldKind.textarea),
         ),
-        hidden=(ActionHiddenValue("idempotency_key", str(uuid4())),),
+        hidden=(ActionHiddenValue("idempotency_key", request_key or str(uuid4())),),
         confirmation="Confirm this marketing suppression for the specified address and channel.",
     )
+
+
+@router.get("/suppressions", response_class=HTMLResponse)
+def suppressions(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    channel: NotificationChannelFilter = None,
+    page: PageNumber = 1,
+) -> Response:
+    rows = communication_eligibility.list_suppressions(
+        db=db,
+        channel=channel,
+        offset=(page - 1) * PAGE_SIZE,
+        limit=PAGE_SIZE + 1,
+    )
+    editor = _suppression_form(channel=channel)
     return _render(
         request,
         db,
@@ -464,6 +478,64 @@ def suppressions(
             page,
             len(rows),
             channel=channel.value if channel else "",
+        ),
+    )
+
+
+def _step_form(
+    path: str, *, step_id: UUID | None, step: CampaignStep | None = None
+) -> ActionForm:
+    return _form(
+        "campaign-step",
+        "Edit step" if step_id else "Add step",
+        "Step delays follow the preceding step.",
+        f"{path}/steps/{step_id}" if step_id else f"{path}/steps",
+        "Save step",
+        (
+            _field("name", "Name", step.name if step else None),
+            _field(
+                "step_index",
+                "Position (starts at zero)",
+                step.step_index if step else None,
+                kind=ActionFieldKind.decimal,
+            ),
+            _field("subject", "Subject", step.subject if step else None),
+            _field(
+                "body_text",
+                "Message",
+                step.body_text if step else None,
+                kind=ActionFieldKind.textarea,
+            ),
+            _field(
+                "body_html",
+                "HTML message",
+                step.body_html if step else None,
+                kind=ActionFieldKind.textarea,
+            ),
+            _field(
+                "delay_days",
+                "Delay in days",
+                step.delay_days if step else 0,
+                kind=ActionFieldKind.decimal,
+                required=True,
+            ),
+            _field(
+                "delay_hours",
+                "Additional hours",
+                step.delay_hours if step else 0,
+                kind=ActionFieldKind.decimal,
+                required=True,
+            ),
+            _field(
+                "is_active",
+                "Availability",
+                "true" if step is None or step.is_active else "false",
+                kind=ActionFieldKind.select,
+                options=(
+                    ActionOption("true", "Active"),
+                    ActionOption("false", "Inactive"),
+                ),
+            ),
         ),
     )
 
@@ -514,59 +586,7 @@ def detail(
         rows = list(steps)
         step = next((item for item in steps if item.id == edit), None)
         if access.edit_steps:
-            editor = _form(
-                "campaign-step",
-                "Edit step" if step else "Add step",
-                "Step delays follow the preceding step.",
-                f"{path}/steps/{step.id}" if step else f"{path}/steps",
-                "Save step",
-                (
-                    _field("name", "Name", step.name if step else None),
-                    _field(
-                        "step_index",
-                        "Position (starts at zero)",
-                        step.step_index if step else None,
-                        kind=ActionFieldKind.decimal,
-                    ),
-                    _field("subject", "Subject", step.subject if step else None),
-                    _field(
-                        "body_text",
-                        "Message",
-                        step.body_text if step else None,
-                        kind=ActionFieldKind.textarea,
-                    ),
-                    _field(
-                        "body_html",
-                        "HTML message",
-                        step.body_html if step else None,
-                        kind=ActionFieldKind.textarea,
-                    ),
-                    _field(
-                        "delay_days",
-                        "Delay in days",
-                        step.delay_days if step else 0,
-                        kind=ActionFieldKind.decimal,
-                        required=True,
-                    ),
-                    _field(
-                        "delay_hours",
-                        "Additional hours",
-                        step.delay_hours if step else 0,
-                        kind=ActionFieldKind.decimal,
-                        required=True,
-                    ),
-                    _field(
-                        "is_active",
-                        "Availability",
-                        "true" if step is None or step.is_active else "false",
-                        kind=ActionFieldKind.select,
-                        options=(
-                            ActionOption("true", "Active"),
-                            ActionOption("false", "Inactive"),
-                        ),
-                    ),
-                ),
-            )
+            editor = _step_form(path, step_id=step.id if step else None, step=step)
     elif review:
         if review == "schedule" and scheduled_at is None:
             raise HTTPException(
@@ -762,7 +782,13 @@ def save_sender(
             )
         return f"{BASE}/senders", "Sender saved."
 
-    return _apply(request, f"{BASE}/senders", save)
+    return _apply(
+        request,
+        f"{BASE}/senders",
+        save,
+        submitted=form,
+        error_form=lambda _db: _sender_form(sender_id=sender_id),
+    )
 
 
 @router.post("/suppressions")
@@ -808,7 +834,17 @@ def save_suppression(
         )
         return f"{BASE}/suppressions", "Marketing suppression recorded."
 
-    return _apply(request, f"{BASE}/suppressions", save)
+    return _apply(
+        request,
+        f"{BASE}/suppressions",
+        save,
+        submitted=form,
+        error_form=(
+            None
+            if request.url.path.endswith("/remove")
+            else lambda _db: _suppression_form(request_key=idempotency_key)
+        ),
+    )
 
 
 @router.post("/{campaign_id}/steps")
@@ -852,7 +888,17 @@ def save_step(
             )
         return target, "Step saved."
 
-    return _apply(request, target, save)
+    return _apply(
+        request,
+        target,
+        save,
+        submitted=form,
+        error_form=(
+            None
+            if request.url.path.endswith("/delete")
+            else lambda _db: _step_form(f"{BASE}/{campaign_id}", step_id=step_id)
+        ),
+    )
 
 
 @router.post("/{campaign_id}/{action}")
