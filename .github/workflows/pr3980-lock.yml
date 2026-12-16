@@ -43,6 +43,9 @@ jobs:
           import base64
           import os
           import re
+          import io
+          import zipfile
+          from urllib.parse import urljoin, urlparse
           from urllib.request import Request, urlopen
 
           credential = (os.environ["POETRY_HTTP_BASIC_FORGEJO_USERNAME"] + ":" + os.environ["POETRY_HTTP_BASIC_FORGEJO_PASSWORD"]).encode()
@@ -50,6 +53,25 @@ jobs:
           with urlopen(request, timeout=30) as response:
               index = response.read().decode()
           print("Published UI artifacts:", sorted(set(re.findall(r"dotmac_ui-[^<>\s\"/]+(?:whl|tar.gz)", index))))
+          wheel_name = "dotmac_ui-0.1.0a9-py3-none-any.whl"
+          link = next(link for link in re.findall(r'href="([^"]+)"', index) if wheel_name in link and ".metadata" not in link)
+          wheel_url = urljoin(request.full_url, link).split("#", 1)[0]
+          assert urlparse(wheel_url).hostname == "registry.dotmac.io"
+          with urlopen(Request(wheel_url, headers=request.headers), timeout=30) as response:
+              wheel = response.read()
+          with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+              names = archive.namelist()
+              assets = archive.read("dotmac_ui/assets.py").decode()
+              print("UI a9 assets API:", assets)
+              print("UI a9 table assets:", [name for name in names if "table" in name])
+              assert "def table_columns_url(" in assets, "Published a9 lacks the required asset API"
+              assert any(name.endswith("table_column_picker.html") for name in names), "Published a9 lacks the picker template"
+              assert any(name.endswith(".js") and "table" in name for name in names), "Published a9 lacks the browser asset"
+          from pathlib import Path
+          project = Path("pyproject.toml")
+          original_project = project.read_text()
+          assert original_project.count("0.1.0a10") == 2
+          project.write_text(original_project.replace("0.1.0a10", "0.1.0a9"))
           PY
           cp poetry.lock "$RUNNER_TEMP/original.lock"
           poetry lock --no-interaction
@@ -57,7 +79,6 @@ jobs:
       - name: Verify package scope and record artifact provenance
         run: |
           set -euo pipefail
-          git diff --exit-code -- pyproject.toml
           python - <<'PY'
           from dataclasses import asdict, dataclass
           import hashlib
@@ -80,13 +101,14 @@ jobs:
           after = tomllib.loads(lock_bytes.decode())
           assert [p for p in before["package"] if p["name"] != "dotmac-ui"] == [p for p in after["package"] if p["name"] != "dotmac-ui"], "Unrelated package entries changed"
           ui = [p for p in after["package"] if p["name"] == "dotmac-ui"]
-          assert len(ui) == 1 and ui[0]["version"] == "0.1.0a10"
+          assert len(ui) == 1 and ui[0]["version"] == "0.1.0a9"
           old_ui = next(p for p in before["package"] if p["name"] == "dotmac-ui")
           assert ui[0]["source"] == old_ui["source"]
           assert ui[0]["files"] and all(f["hash"].startswith("sha256:") and len(f["hash"]) == 71 for f in ui[0]["files"])
           output = Path(os.environ["RUNNER_TEMP"]) / "pr3980-lock"
           output.mkdir()
           (output / "poetry.lock").write_bytes(lock_bytes)
+          (output / "pyproject.toml").write_bytes(Path("pyproject.toml").read_bytes())
           receipt = LockReceipt(
               source_sha=os.environ["SOURCE_SHA"],
               pyproject_sha256=hashlib.sha256(Path("pyproject.toml").read_bytes()).hexdigest(),
