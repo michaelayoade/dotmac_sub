@@ -60,7 +60,7 @@ The unassessed query/control work is material. This inventory does **not** decla
 | 4 | `sub-admin-network-olts-index-1` | Separate the live OLT status/count projection from page-only enrichment. Preserve promoted monitoring-device resolution and the canonical freshness rules. | Search/status/sort and fleet summary parity; page detail queries scale with page size; benchmark against the deployed OLT latency baseline. |
 | 5 | `sub-admin-system-users-table-content-1` | Page a cross-source SystemUser/reseller identity query before loading credentials, MFA, and roles. Preserve dynamic filters and bulk-action scope; then use the shared table shell. | Mixed-source filter/sort/page parity, exact totals, no per-row enrichment beyond page IDs, and HTMX route checks. |
 
-`dotmac_kernel` is still unavailable in this checkout. Run the added database parity tests and authenticated route checks for every source cutover before changing any of these rows to `Done`. The branch remains local and uncommitted.
+`dotmac_kernel` is still unavailable in this checkout. Run the added database parity tests and authenticated route checks for every source cutover before changing any of these rows to `Done`. Continue on `feat/table-standardization` in draft PR #3980; the published branch includes this tracker.
 
 ## UI record-grid checklist
 
