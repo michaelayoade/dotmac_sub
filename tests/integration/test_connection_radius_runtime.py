@@ -15,13 +15,16 @@ from uuid import uuid4
 
 import psycopg
 from psycopg import sql
+from sqlalchemy.engine import Engine
 
 from scripts.ci import template_database
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_real_radius_authentication_and_worker_independent_expiry(engine):
+def test_real_radius_authentication_and_worker_independent_expiry(
+    engine: Engine,
+) -> None:
     docker = shutil.which("docker")
     assert docker is not None, (
         "RADIUS integration requires Docker on the development/CI host"
@@ -69,7 +72,7 @@ def test_real_radius_authentication_and_worker_independent_expiry(engine):
         (
             "-v",
             f"{ROOT}:/repo:ro",
-            "ubuntu:24.04",
+            "mirror.gcr.io/library/ubuntu:24.04",
             "bash",
             "-c",
             """

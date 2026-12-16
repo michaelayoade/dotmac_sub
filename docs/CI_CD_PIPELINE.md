@@ -46,6 +46,8 @@ still requires the complete set before merge.
 CI pulls its PostGIS 16/3.4 and Redis 7 services and BuildKit bootstrap image
 through Google's public Docker Hub cache at `mirror.gcr.io`. BuildKit also uses
 that mirror for Docker Hub base images, including the existing Python image.
+The RADIUS runtime integration test pulls its Ubuntu 24.04 container from the
+same cache; containers launched inside tests do not inherit BuildKit's mirror.
 Service containers start before workflow steps, so a later Docker login cannot
 repair their image-download failures. This covers both service startup and
 builder startup when Docker Hub rejects anonymous pulls. These are the same
