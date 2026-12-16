@@ -1,0 +1,47 @@
+{% extends "layouts/admin.html" %}
+{% block title %}NCC report SLA settings{% endblock %}
+{% block content %}
+{% include "admin/system/_settings_hub_navigation.html" %}
+<div class="space-y-6 text-slate-900 dark:text-slate-100">
+  <div>
+    <h1 class="text-2xl font-bold">NCC report SLA settings</h1>
+    <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Choose how the NCC report judges resolution time for each category and subcategory. Custom hours start when the ticket was created. Ticket due date uses the deadline already on the ticket.</p>
+    <p class="mt-2 text-sm"><a class="font-semibold text-amber-700 underline dark:text-amber-300" href="/admin/reports/ncc-complaints/mappings">View NCC filing mappings</a></p>
+  </div>
+  {% if errors %}<div role="alert" class="rounded-lg border border-red-300 bg-red-50 p-4 text-red-800 dark:bg-red-950 dark:text-red-200">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+  {% if saved %}<p role="status" class="rounded-lg bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">NCC SLA settings saved.</p>{% endif %}
+  <form method="post" action="/admin/system/settings-hub/ncc-sla" class="space-y-6">
+    {% include "components/forms/csrf_input.html" %}
+    <input type="hidden" name="expected_value_fingerprint" value="{{ sla_view.fingerprint }}">
+    {% for category in sla_view.categories %}
+    <section class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+      <h2 class="text-lg font-semibold">{{ category.code }} · {{ category.label }}</h2>
+      <div class="mt-3 grid gap-3 border-b border-slate-200 pb-4 dark:border-slate-700 sm:grid-cols-[minmax(0,1fr)_12rem_8rem]">
+        <span class="font-medium">Category rule</span>
+        <label>Use<select name="category__{{ category.code }}__mode" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900">
+          <option value="ticket" {% if category.rule.mode.value == 'ticket' %}selected{% endif %}>Ticket due date</option>
+          <option value="custom" {% if category.rule.mode.value == 'custom' %}selected{% endif %}>Custom hours</option>
+        </select></label>
+        <label>Hours<input name="category__{{ category.code }}__hours" type="number" min="1" max="8760" step="1" value="{{ category.rule.hours or '' }}" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900"></label>
+      </div>
+      <div class="mt-4 space-y-3">
+        {% for issue in category.issues %}
+        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_8rem]">
+          <span>{{ issue.code }} · {{ issue.label }}</span>
+          <label class="sr-only" for="mode-{{ issue.code }}">{{ issue.code }} SLA option</label>
+          <select id="mode-{{ issue.code }}" name="subcategory__{{ issue.code }}__mode" class="rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900">
+            <option value="inherit" {% if issue.rule.mode.value == 'inherit' %}selected{% endif %}>Inherit category</option>
+            <option value="ticket" {% if issue.rule.mode.value == 'ticket' %}selected{% endif %}>Ticket due date</option>
+            <option value="custom" {% if issue.rule.mode.value == 'custom' %}selected{% endif %}>Custom hours</option>
+          </select>
+          <label class="sr-only" for="hours-{{ issue.code }}">{{ issue.code }} custom hours</label>
+          <input id="hours-{{ issue.code }}" name="subcategory__{{ issue.code }}__hours" type="number" min="1" max="8760" step="1" value="{{ issue.rule.hours or '' }}" class="rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900">
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+    {% if can(request, 'system:settings:write') %}<button type="submit" class="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-700">Save NCC SLA rules</button>{% endif %}
+  </form>
+</div>
+{% endblock %}

@@ -90,6 +90,9 @@ their historical projection.
 
 ## Failure, retry and repair
 
+Newly projected weekly reports use the NCC report SLA setting by mapped
+category and subcategory. Changing a rule does not rewrite a queued artifact.
+
 A failed artifact or intent is recorded on the occurrence with a bounded
 failure code. The savepoint removes any partial artifact/notification work,
 while the owner transaction preserves durable failure evidence. The next

@@ -2,6 +2,14 @@
 
 All notable changes to DotMac Sub are tracked here.
 
+## 12.55.0 - 2026-12-15
+
+- Version bump.
+
+## 12.54.5 - 2026-12-11
+
+- Version bump.
+
 ## 12.54.4 - 2026-12-11
 
 - Version bump.

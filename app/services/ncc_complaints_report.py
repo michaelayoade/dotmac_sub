@@ -54,7 +54,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.subscriber import Subscriber
 from app.models.support import Ticket, TicketComment
-from app.services import ncc_location, support_ticket_settings
+from app.services import ncc_location, ncc_sla_policy, support_ticket_settings
 from app.services.customer_identity_normalization import normalize_phone_identifier
 from app.services.domain_errors import DomainError
 from app.services.list_query import (
@@ -70,6 +70,7 @@ from app.services.ncc_filing_profile import (
     ReportFacts,
     field_key,
 )
+from app.services.ncc_sla_contracts import NccSlaConfiguration, resolved_within_sla
 from app.services.ncc_subscriber_report import _UNKNOWN, infer_state, normalize_state
 from app.services.ncc_workbook import (
     COLUMNS,
@@ -735,19 +736,23 @@ def _project_ncc_msisdn(value: object) -> NccMsisdnProjection:
     return NccMsisdnProjection(value=projected)
 
 
-def _resolved_within_sla(ticket: Ticket) -> str:
+def _resolved_within_sla(
+    ticket: Ticket, *, config: NccSlaConfiguration, category_code: str, issue_code: str
+) -> str:
     """Yes/No only when we know. Blank when the SLA target was never set.
 
     CRM returned "No" for a missing ``due_at`` — filing a breach it had no
     evidence for. An absent due date is an absence of knowledge, not a miss.
     """
-    if _status_value(ticket) != "Resolved":
-        return ""
-    resolved_at = _as_utc(ticket.resolved_at or ticket.closed_at)
-    due_at = _as_utc(ticket.due_at)
-    if resolved_at is None or due_at is None:
-        return ""
-    return "Yes" if resolved_at <= due_at else "No"
+    return resolved_within_sla(
+        config=config,
+        category_code=category_code,
+        issue_code=issue_code,
+        status=_status_value(ticket),
+        created_at=_as_utc(ticket.created_at),
+        resolved_at=_as_utc(ticket.resolved_at or ticket.closed_at),
+        ticket_due_at=_as_utc(ticket.due_at),
+    )
 
 
 def _ticket_id(ticket: Ticket) -> str:
@@ -974,7 +979,9 @@ def _subscriber_for(
     return None
 
 
-def _record_for(ticket: Ticket, subscriber: Subscriber | None) -> dict[str, str]:
+def _record_for(
+    ticket: Ticket, subscriber: Subscriber | None, *, sla_config: NccSlaConfiguration
+) -> dict[str, str]:
     status = _status_value(ticket)
     # Read the STORED classification. A blank one means nothing captured it —
     # the export's validation flags the row rather than us guessing now.
@@ -1008,7 +1015,12 @@ def _record_for(ticket: Ticket, subscriber: Subscriber | None) -> dict[str, str]
         "Resolved date": _display_timestamp(ticket.resolved_at or ticket.closed_at)
         if status == "Resolved"
         else "",
-        "Resolved within SLA": _resolved_within_sla(ticket),
+        "Resolved within SLA": _resolved_within_sla(
+            ticket,
+            config=sla_config,
+            category_code=category_code_value(category),
+            issue_code=subcategory.partition(" - ")[0],
+        ),
         "Resolution Note": resolution_note,
         "User Note": user_note,
         "user notes datetime": user_note_dt,
@@ -1046,6 +1058,7 @@ def _project_records(
     infrastructure_policy = support_ticket_settings.infrastructure_type_kinds(
         db=db, require_valid=True
     )
+    sla_config = ncc_sla_policy.get_configuration(db)
     infrastructure_types = frozenset(
         name for name, kinds in infrastructure_policy.items() if kinds
     )
@@ -1097,7 +1110,9 @@ def _project_records(
     for ticket in tickets:
         if _is_excluded(ticket, infrastructure_types=infrastructure_types):
             continue
-        record = _record_for(ticket, _subscriber_for(ticket, by_id))
+        record = _record_for(
+            ticket, _subscriber_for(ticket, by_id), sla_config=sla_config
+        )
         if _is_test_record(record):
             continue
         metadata = ticket.metadata_ if isinstance(ticket.metadata_, dict) else {}
@@ -1126,6 +1141,9 @@ def _project_records(
                     else "",
                     intake_channel=original_channel,
                     resolution_note=explicit_resolution,
+                    created_at=_as_utc(ticket.created_at),
+                    resolved_at=_as_utc(ticket.resolved_at or ticket.closed_at),
+                    ticket_due_at=_as_utc(ticket.due_at),
                 ),
             )
         )

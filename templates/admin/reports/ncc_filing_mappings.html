@@ -14,6 +14,7 @@
 {% block content %}
 <div class="space-y-6 text-slate-900 dark:text-slate-100">
   <a class="text-sm font-semibold text-amber-700 dark:text-amber-300" href="/admin/reports/ncc-complaints">← NCC complaints</a>
+  {% if can(request, 'system:settings:read') %}<a class="ml-4 text-sm font-semibold text-amber-700 dark:text-amber-300" href="/admin/system/settings-hub/ncc-sla">NCC report SLA settings</a>{% endif %}
   {% call page_header(title="NCC filing mappings", subtitle="Import the NCC standard, map Selfcare ticket values, and review a completed week.", color="amber", color2="orange") %}{% endcall %}
   {% if error %}<p role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-900 dark:bg-rose-950 dark:text-rose-100">{{ error }}</p>{% endif %}
   <div class="grid gap-4 lg:grid-cols-[1fr_2fr]">
