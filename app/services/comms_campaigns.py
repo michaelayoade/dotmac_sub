@@ -465,7 +465,7 @@ def create_sender(db: Session, payload: CampaignSenderCreate) -> CampaignSender:
         name=payload.name,
         sender_key=payload.sender_key.strip().lower(),
         is_active=payload.is_active,
-        metadata_=metadata,
+        metadata_=payload.metadata or {},
     )
     db.add(sender)
     db.flush()
@@ -666,7 +666,11 @@ def create_campaign(
 ) -> Campaign:
     if payload.scheduled_at is not None:
         if require_review:
-            raise _preview_conflict()
+            raise DomainError(
+                code="campaign_create_requires_draft",
+                message="Create a draft first, then review its schedule.",
+                retryable=False,
+            )
         _assert_periodic_campaign_admission_enabled(db)
     metadata = dict(payload.metadata or {})
     metadata.pop(_AUDIENCE_REBUILD_REQUIRED, None)
@@ -693,7 +697,7 @@ def create_campaign(
         campaign_sender_id=payload.campaign_sender_id,
         service_team_id=payload.service_team_id,
         connector_config_id=payload.connector_config_id,
-        metadata_=payload.metadata or {},
+        metadata_=metadata,
     )
     if payload.campaign_sender_id is not None:
         _sender_or_404(db, payload.campaign_sender_id)
@@ -754,10 +758,9 @@ def update_campaign(
         and campaign.status != CampaignStatus.scheduled.value
     ):
         _assert_periodic_campaign_admission_enabled(db)
-    targeting_changed = (
-        "segment_filter" in changes
-        and (changes["segment_filter"] or {}) != (campaign.segment_filter or {})
-    )
+    targeting_changed = "segment_filter" in changes and (
+        changes["segment_filter"] or {}
+    ) != (campaign.segment_filter or {})
     rebuild_required = _audience_rebuild_required(campaign) or targeting_changed
     for field_name, value in changes.items():
         if field_name == "metadata":
@@ -1342,7 +1345,9 @@ def _send_preview(
         blocker=(
             _AUDIENCE_REBUILD_MESSAGE
             if _audience_rebuild_required(campaign)
-            else ("Campaign is not sendable" if not _campaign_sendable(campaign) else None)
+            else (
+                "Campaign is not sendable" if not _campaign_sendable(campaign) else None
+            )
         ),
     )
 

@@ -1554,7 +1554,8 @@
         "app/services/integrations/erp_admin.py:175",
         "app/tasks/bandwidth.py:65",
         "app/web/admin/sales_campaigns.py:576",
-        "templates/admin/sales/campaigns.html:177"
+        "app/web/admin/sales_campaigns.py:882",
+        "templates/admin/sales/campaigns.html:181"
       ]
     },
     {
@@ -7672,7 +7673,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/comms_campaigns.py:1335",
+        "app/services/comms_campaigns.py:1392",
         "app/services/comms_campaigns.py:167"
       ]
     },
@@ -8590,7 +8591,7 @@
         "app/services/billing_payment_receipts.py:92",
         "app/services/channel_health_contracts.py:29",
         "app/services/channel_health_contracts.py:52",
-        "app/services/comms_campaigns.py:1077",
+        "app/services/comms_campaigns.py:1127",
         "app/services/control_relationships.py:106",
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",

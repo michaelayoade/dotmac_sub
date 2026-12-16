@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue
 
 from app.models.notification import NotificationChannel
 from app.schemas.action_readiness import ActionReadinessRead
@@ -30,17 +30,6 @@ class CampaignCreate(BaseModel):
     service_team_id: UUID | None = None
     connector_config_id: UUID | None = None
     metadata: dict | None = None
-
-
-class StaffCampaignCreate(CampaignCreate):
-    @field_validator("scheduled_at")
-    @classmethod
-    def require_draft(cls, value: datetime | None) -> None:
-        if value is not None:
-            raise ValueError(
-                "Create a draft first, then review its schedule before confirming."
-            )
-        return None
 
 
 class CampaignUpdate(BaseModel):

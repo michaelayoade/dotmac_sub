@@ -10,7 +10,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.models.comms_campaign import (
@@ -33,7 +32,6 @@ from app.schemas.campaigns import (
     CampaignSenderCreate,
     CampaignStepCreate,
     CampaignUpdate,
-    StaffCampaignCreate,
 )
 from app.services import comms_campaigns
 from app.services import communication_eligibility as eligibility
@@ -174,11 +172,15 @@ def test_confirmed_campaign_send_refuses_changed_eligibility(
     assert (sent.queued, sent.suppressed) == (1, 1)
 
 
-def test_staff_campaign_creation_rejects_a_schedule() -> None:
-    with pytest.raises(ValidationError, match="Create a draft first"):
-        StaffCampaignCreate(
-            name="Fibre offer",
-            scheduled_at=datetime.now(UTC) + timedelta(days=1),
+def test_staff_campaign_creation_rejects_a_schedule(db_session: Session) -> None:
+    with pytest.raises(DomainError, match="Create a draft first"):
+        comms_campaigns.create_campaign(
+            db=db_session,
+            payload=CampaignCreate(
+                name="Fibre offer",
+                scheduled_at=datetime.now(UTC) + timedelta(days=1),
+            ),
+            require_review=True,
         )
 
 

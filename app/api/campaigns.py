@@ -16,6 +16,7 @@ from app.models.notification import (
 from app.schemas.action_readiness import ActionReadinessRead
 from app.schemas.campaigns import (
     CampaignAudienceBuildRead,
+    CampaignCreate,
     CampaignDetailRead,
     CampaignImpactPreviewRead,
     CampaignRead,
@@ -29,7 +30,6 @@ from app.schemas.campaigns import (
     CampaignStepUpdate,
     CampaignUnsubscribeRead,
     CampaignUpdate,
-    StaffCampaignCreate,
     SuppressionCreate,
 )
 from app.schemas.common import ListResponse
@@ -106,17 +106,22 @@ def _sender_read(sender) -> CampaignSenderRead:
 
 @router.post("", response_model=CampaignRead, status_code=status.HTTP_201_CREATED)
 def create_campaign(
-    payload: StaffCampaignCreate,
+    payload: CampaignCreate,
     db: Session = Depends(get_db),
     actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    campaign = comms_campaigns.create_campaign_committed(
-        db=db,
-        payload=payload,
-        created_by_system_user_id=actor.actor_id,
-        require_review=True,
-        audit_actor=actor,
-    )
+    try:
+        campaign = comms_campaigns.create_campaign_committed(
+            db=db,
+            payload=payload,
+            created_by_system_user_id=actor.actor_id,
+            require_review=True,
+            audit_actor=actor,
+        )
+    except DomainError as exc:
+        if exc.code != "campaign_create_requires_draft":
+            raise
+        raise HTTPException(status_code=422, detail=exc.message) from exc
     return _campaign_read(campaign)
 
 
@@ -392,7 +397,11 @@ def create_campaign_sender(
     db: Session = Depends(get_db),
     actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    return _sender_read(comms_campaigns.create_sender_committed(db=db, payload=payload, audit_actor=actor))
+    return _sender_read(
+        comms_campaigns.create_sender_committed(
+            db=db, payload=payload, audit_actor=actor
+        )
+    )
 
 
 @router.patch("/senders/{sender_id}", response_model=CampaignSenderRead)
@@ -402,9 +411,11 @@ def update_campaign_sender(
     db: Session = Depends(get_db),
     actor: AuditActor = Depends(require_staff_audit_actor),
 ):
-    return _sender_read(comms_campaigns.update_sender_committed(
+    return _sender_read(
+        comms_campaigns.update_sender_committed(
             db=db, sender_id=sender_id, payload=payload, audit_actor=actor
-        ))
+        )
+    )
 
 
 # --- Suppression ------------------------------------------------------------

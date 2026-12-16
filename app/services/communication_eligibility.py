@@ -463,9 +463,12 @@ def unsuppress_marketing(
     address: str,
     audit_actor: AuditActor | None = None,
 ) -> bool:
-    return _remove_marketing_suppression(
-        db, channel=channel, address=address, audit_actor=audit_actor
-    ) is MarketingSuppressionRemoval.REMOVED
+    return (
+        _remove_marketing_suppression(
+            db, channel=channel, address=address, audit_actor=audit_actor
+        )
+        is MarketingSuppressionRemoval.REMOVED
+    )
 
 
 def unsuppress_marketing_committed(
@@ -475,9 +478,12 @@ def unsuppress_marketing_committed(
     address: str,
     audit_actor: AuditActor | None = None,
 ) -> bool:
-    return remove_marketing_suppression_committed(
-        db, channel=channel, address=address, audit_actor=audit_actor
-    ) is MarketingSuppressionRemoval.REMOVED
+    return (
+        remove_marketing_suppression_committed(
+            db, channel=channel, address=address, audit_actor=audit_actor
+        )
+        is MarketingSuppressionRemoval.REMOVED
+    )
 
 
 def unsuppress_by_id(
