@@ -183,17 +183,25 @@ def test_retry_preparation_skips_steps_that_already_succeeded() -> None:
     assert [step.action_key for step in prepared] == ["action.1", "action.2"]
 
 
-def test_run_history_list_contract_preserves_filter_and_page() -> None:
+def test_run_history_list_contract_preserves_search_filter_sort_and_page() -> None:
     query = automation_runtime.RUN_HISTORY_LIST.build_query(
-        search=None,
+        search="ticket%",
         filters={"status": automation_runtime.AutomationRunStatus.failed.value},
+        sort_by="event_type",
+        sort_dir="asc",
         page=2,
         per_page=25,
     )
 
+    assert query.search == "ticket%"
     assert query.filter_value("status") == "failed"
+    assert query.sort_by == "event_type"
     assert query.offset == 25
-    assert "status=failed" in query.url("/admin/automation/runs", page=3)
+    next_url = query.url("/admin/automation/runs", page=3)
+    assert "search=ticket%25" in next_url
+    assert "status=failed" in next_url
+    assert "sort=event_type" in next_url
+    assert "page=3" in next_url
 
 
 def test_execute_prepared_run_releases_action_read_transaction_before_finishing(

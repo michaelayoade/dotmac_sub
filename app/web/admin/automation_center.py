@@ -966,6 +966,7 @@ def server_script_workspace(
 def automation_run_history(
     request: Request,
     status: automation_runtime.AutomationRunStatus | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=160),
     page: int = Query(default=1, ge=1, le=10000),
     per_page: int = Query(default=50, ge=1, le=100),
     sort: str | None = Query(default=None),
@@ -979,6 +980,7 @@ def automation_run_history(
             read_db,
             automation_runtime.GetAutomationRunHistoryQuery(
                 tenant_id=web_automation_center.OPERATOR_TENANT_ID,
+                search=search,
                 status=status,
                 page=page,
                 per_page=per_page,
@@ -998,10 +1000,7 @@ def automation_run_history(
             "runs": page_data.runs,
             "list_query": page_data.list_query,
             "page_meta": page_data.page,
-            "previous_url": page_data.previous_url,
-            "next_url": page_data.next_url,
             "selected_status": page_data.list_query.filter_value("status") or "",
-            "selected_per_page": page_data.list_query.per_page,
             "statuses": tuple(automation_runtime.AutomationRunStatus),
         },
     )
