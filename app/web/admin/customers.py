@@ -62,6 +62,7 @@ from app.services import (
 )
 from app.services import web_customer_details as web_customer_details_service
 from app.services import web_customer_lists as web_customer_lists_service
+from app.services import table_views as table_views_service
 from app.services import web_customer_sla as web_customer_sla_service
 from app.services import web_customer_user_access as web_customer_user_access_service
 from app.services import web_notifications as web_notifications_service
@@ -832,6 +833,36 @@ def customers_list(
             auth=getattr(request.state, "auth", None) or {},
         )
     )
+    table_context: dict[str, object] = {}
+    if is_fragment or eager:
+        table_policy = table_views_service.resolve_policy(
+            db, table_key=table_views_service.CUSTOMER_TABLE_KEY
+        )
+        auth = getattr(request.state, "auth", None) or {}
+        principal_id = auth.get("principal_id")
+        table_context = {
+            "table_key": table_views_service.CUSTOMER_TABLE_KEY,
+            "table_policy": table_policy,
+            "table_required_columns": [
+                column.key
+                for column in table_views_service.CUSTOMERS.columns
+                if column.key in table_views_service.CUSTOMERS.required_columns
+            ],
+            "table_columns": table_views_service.ordered_columns(
+                table_views_service.CUSTOMERS, table_policy
+            ),
+            "picker_columns": [
+                {"key": column.key, "label": column.label}
+                for column in table_views_service.ordered_columns(
+                    table_views_service.CUSTOMERS, table_policy
+                )
+            ],
+            "table_scope": (
+                f"{auth.get('principal_type', 'staff')}:{principal_id}"
+                if principal_id
+                else ""
+            ),
+        }
 
     # Check if this is an HTMX request for table body only
     if is_fragment:
@@ -844,6 +875,7 @@ def customers_list(
                 "eager": eager,
                 **_subscription_action_permission_context(request, db),
                 "customer_bulk_action_contract": customer_bulk_action_contract,
+                **table_context,
             },
         )
         if effective_query.page != page:
@@ -870,6 +902,7 @@ def customers_list(
             "eager": eager,
             **(_subscription_action_permission_context(request, db) if eager else {}),
             "customer_bulk_action_contract": customer_bulk_action_contract,
+            **table_context,
             **(
                 web_notifications_service.customer_notification_picker_context(db)
                 if eager

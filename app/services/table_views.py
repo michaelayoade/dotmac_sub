@@ -1,0 +1,228 @@
+"""Approved fields and effective presentation policy for main record lists.
+
+Each list contributes a bounded code catalog. Administrators may enable fields
+from that catalog; neither settings nor browser preferences can name ORM fields.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping, Sequence
+
+from sqlalchemy.orm import Session
+
+from app.models.domain_settings import SettingDomain
+
+CUSTOMER_TABLE_KEY = "admin-customers"
+CUSTOMER_POLICY_KEY = "customer_table_columns"
+CUSTOMER_POLICY_DOMAIN = SettingDomain.subscriber
+
+
+@dataclass(frozen=True, slots=True)
+class TableColumn:
+    key: str
+    label: str
+    description: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TableDefinition:
+    key: str
+    module_key: str
+    module_label: str
+    setting_domain: SettingDomain
+    setting_key: str
+    columns: tuple[TableColumn, ...]
+    default_columns: tuple[str, ...]
+    required_columns: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class TablePolicy:
+    allowed_columns: tuple[str, ...]
+    default_columns: tuple[str, ...]
+
+    def as_setting(self) -> dict[str, list[str]]:
+        return {
+            "allowed_columns": list(self.allowed_columns),
+            "default_columns": list(self.default_columns),
+        }
+
+
+CUSTOMERS = TableDefinition(
+    key=CUSTOMER_TABLE_KEY,
+    module_key="customers",
+    module_label="Customers",
+    setting_domain=CUSTOMER_POLICY_DOMAIN,
+    setting_key=CUSTOMER_POLICY_KEY,
+    columns=(
+        TableColumn(
+            "customer", "Customer", "Includes the connectivity indicator."
+        ),
+        TableColumn("account", "Account"),
+        TableColumn("billing_classification", "Billing classification"),
+        TableColumn(
+            "nas_location",
+            "NAS / Location",
+            "Includes NAS, location, IP and PPPoE access details.",
+        ),
+        TableColumn("region", "Region"),
+        TableColumn("billing_status", "Billing status"),
+        TableColumn("subscriber_number", "Subscriber number"),
+        TableColumn("account_number", "Account number"),
+        TableColumn("email", "Email"),
+        TableColumn("phone", "Phone"),
+        TableColumn("customer_type", "Customer type"),
+        TableColumn("pppoe_login", "PPPoE login"),
+        TableColumn("nas_name", "NAS device"),
+        TableColumn("ipv4", "IPv4 address"),
+        TableColumn("pop_site_name", "Location"),
+        TableColumn("connectivity", "Connectivity"),
+        TableColumn("active_services", "Active services"),
+        TableColumn("suspended_services", "Suspended services"),
+        TableColumn("business_name", "Business name"),
+        TableColumn("is_active", "Account enabled"),
+        TableColumn("created_at", "Created"),
+        TableColumn("customer_id", "Customer ID"),
+    ),
+    default_columns=(
+        "customer",
+        "account",
+        "billing_classification",
+        "nas_location",
+        "region",
+        "billing_status",
+    ),
+    required_columns=frozenset({"customer"}),
+)
+
+TABLES: Mapping[str, TableDefinition] = {CUSTOMERS.key: CUSTOMERS}
+TABLE_MODULES: Mapping[str, TableDefinition] = {
+    table.module_key: table for table in TABLES.values()
+}
+TABLE_POLICY_SETTINGS = frozenset(
+    (table.setting_domain, table.setting_key) for table in TABLES.values()
+)
+
+
+def definition(table_key: str) -> TableDefinition:
+    """Return a registered table contract, never a caller supplied field list."""
+
+    try:
+        return TABLES[table_key]
+    except KeyError as exc:
+        raise ValueError("Unknown table view") from exc
+
+
+def module_definition(module_key: str) -> TableDefinition:
+    """Return the configured table for a registered settings module."""
+
+    try:
+        return TABLE_MODULES[module_key]
+    except KeyError as exc:
+        raise ValueError("Unknown table module") from exc
+
+
+def default_policy(table: TableDefinition) -> TablePolicy:
+    return TablePolicy(
+        allowed_columns=tuple(column.key for column in table.columns),
+        default_columns=table.default_columns,
+    )
+
+
+def policy_error(table: TableDefinition, value: object) -> str | None:
+    """Validate a persisted admin policy against the code approved catalog."""
+
+    if not isinstance(value, dict) or set(value) != {
+        "allowed_columns",
+        "default_columns",
+    }:
+        return "Table columns must contain allowed and default column lists."
+    allowed = value["allowed_columns"]
+    defaults = value["default_columns"]
+    keys = {column.key for column in table.columns}
+    if not isinstance(allowed, list) or not isinstance(defaults, list):
+        return "Table columns must be lists."
+    if any(not isinstance(key, str) for key in allowed + defaults):
+        return "Table column keys must be text."
+    if not allowed or len(allowed) > len(keys) or len(set(allowed)) != len(allowed):
+        return "Choose at least one unique available column."
+    if not defaults or len(defaults) > 8 or len(set(defaults)) != len(defaults):
+        return "Choose one to eight unique default columns."
+    if not set(allowed) <= keys or not set(defaults) <= set(allowed):
+        return "Choose columns from the supported fields."
+    if not table.required_columns <= set(defaults):
+        return "Required columns must remain available and visible by default."
+    return None
+
+
+def customer_policy_error(value: object) -> str | None:
+    return policy_error(CUSTOMERS, value)
+
+
+def policy_from_value(table: TableDefinition, value: object) -> TablePolicy:
+    if policy_error(table, value):
+        raise ValueError("Configured table columns are invalid")
+    assert isinstance(value, dict)
+    return TablePolicy(
+        allowed_columns=tuple(value["allowed_columns"]),
+        default_columns=tuple(value["default_columns"]),
+    )
+
+
+def policy_from_form(
+    table: TableDefinition,
+    *,
+    column_order: str,
+    enabled_columns: Sequence[str],
+    default_columns: Sequence[str],
+) -> TablePolicy:
+    """Resolve form choices in display order and reject unknown or stale keys."""
+
+    order = tuple(column_order.split(","))
+    known = {column.key for column in table.columns}
+    if len(order) != len(known) or set(order) != known:
+        raise ValueError("Reload the page before saving table columns.")
+    enabled = set(enabled_columns)
+    defaults = set(default_columns)
+    if len(enabled) != len(enabled_columns) or len(defaults) != len(default_columns):
+        raise ValueError("A table column was submitted more than once.")
+    value = {
+        "allowed_columns": [key for key in order if key in enabled],
+        "default_columns": [key for key in order if key in defaults],
+    }
+    if enabled - known or defaults - known:
+        raise ValueError("Unsupported table column.")
+    error = policy_error(table, value)
+    if error:
+        raise ValueError(error)
+    return policy_from_value(table, value)
+
+
+def resolve_policy(db: Session, *, table_key: str) -> TablePolicy:
+    from app.services import settings_spec
+
+    table = definition(table_key)
+    value = settings_spec.resolve_value(db, table.setting_domain, table.setting_key)
+    if value is None:
+        return default_policy(table)
+    return policy_from_value(table, value)
+
+
+def ordered_columns(
+    table: TableDefinition, policy: TablePolicy
+) -> tuple[TableColumn, ...]:
+    by_key = {column.key: column for column in table.columns}
+    return tuple(by_key[key] for key in policy.allowed_columns)
+
+
+def editor_columns(
+    table: TableDefinition, policy: TablePolicy
+) -> tuple[TableColumn, ...]:
+    by_key = {column.key: column for column in table.columns}
+    tail = (
+        column.key
+        for column in table.columns
+        if column.key not in policy.allowed_columns
+    )
+    return tuple(by_key[key] for key in (*policy.allowed_columns, *tail))

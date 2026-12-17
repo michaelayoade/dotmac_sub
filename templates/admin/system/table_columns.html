@@ -1,0 +1,70 @@
+{% extends "layouts/admin.html" %}
+
+{% block title %}Table Columns - Settings{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-6">
+    <div>
+        <a href="/admin/system/settings-hub" class="text-sm font-medium text-amber-700 hover:underline dark:text-amber-400">← Settings</a>
+        <h1 class="mt-3 text-2xl font-bold text-slate-900 dark:text-white">Table Columns</h1>
+        <p class="mt-2 max-w-3xl text-sm text-slate-600 dark:text-slate-300">
+            Configure the columns available on each module's main table. Default columns appear for a new view or after a user resets their view. Existing user choices keep their order among columns that remain available.
+        </p>
+    </div>
+
+    <nav aria-label="Table modules" class="flex flex-wrap gap-2 border-b border-slate-200 pb-4 dark:border-slate-700">
+        {% for module in table_modules %}
+        <a href="/admin/system/table-columns?module={{ module.module_key }}" {% if module.module_key == table_definition.module_key %}aria-current="page"{% endif %}
+           class="rounded-lg px-4 py-2 text-sm font-semibold {% if module.module_key == table_definition.module_key %}bg-amber-600 text-white{% else %}border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700{% endif %}">{{ module.module_label }}</a>
+        {% endfor %}
+    </nav>
+
+    <div>
+        <h2 class="text-lg font-semibold text-slate-900 dark:text-white">{{ table_definition.module_label }}</h2>
+        <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose which columns staff can add to this table, set the default view, and arrange the picker order.</p>
+    </div>
+
+    {% if saved %}<p role="status" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{{ table_definition.module_label }} table columns saved.</p>{% endif %}
+    {% if error %}<p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{{ error }}</p>{% endif %}
+
+    <form method="post" action="{{ save_url }}" data-table-policy-editor class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        {% include "components/forms/csrf_input.html" %}
+        <input type="hidden" name="policy_fingerprint" value="{{ policy_fingerprint }}">
+        <input type="hidden" name="column_order" value="{{ editor_columns | map(attribute='key') | join(',') }}" data-column-order>
+        <div class="grid gap-3 border-b border-slate-200 pb-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-700 dark:text-slate-400 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_7rem]">
+            <span>Field</span><span>Available</span><span>Default</span><span>Order</span>
+        </div>
+        <div data-column-rows class="divide-y divide-slate-100 dark:divide-slate-700">
+            {% for column in editor_columns %}
+            {% set required = column.key in table_definition.required_columns %}
+            <div class="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_7rem] sm:items-center" data-column-row="{{ column.key }}" draggable="{{ 'true' if can(request, 'system:settings:write') else 'false' }}">
+                <span class="text-sm font-medium text-slate-800 dark:text-slate-100">{{ column.label }}{% if required %} <span class="text-xs font-normal text-slate-500">(required)</span>{% endif %}{% if column.description %}<span class="mt-1 block text-xs font-normal text-slate-500 dark:text-slate-400">{{ column.description }}</span>{% endif %}</span>
+                <label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                    {% if required %}<input type="hidden" name="enabled_columns" value="{{ column.key }}">{% endif %}
+                    <input type="checkbox" name="enabled_columns" value="{{ column.key }}" {% if column.key in table_policy.allowed_columns %}checked{% endif %} {% if required or not can(request, 'system:settings:write') %}disabled{% endif %} data-available>
+                    <span class="sm:sr-only">Available</span>
+                </label>
+                <label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                    {% if required %}<input type="hidden" name="default_columns" value="{{ column.key }}">{% endif %}
+                    <input type="checkbox" name="default_columns" value="{{ column.key }}" {% if column.key in table_policy.default_columns %}checked{% endif %} {% if required or not can(request, 'system:settings:write') %}disabled{% endif %} data-default>
+                    <span class="sm:sr-only">Default</span>
+                </label>
+                <span class="flex gap-1">
+                    <button type="button" data-move="up" aria-label="Move {{ column.label }} up" class="rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-600" {% if not can(request, 'system:settings:write') %}disabled{% endif %}>↑</button>
+                    <button type="button" data-move="down" aria-label="Move {{ column.label }} down" class="rounded border border-slate-200 px-2 py-1 text-sm dark:border-slate-600" {% if not can(request, 'system:settings:write') %}disabled{% endif %}>↓</button>
+                </span>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="mt-4 text-xs text-slate-500 dark:text-slate-400">Drag rows or use the arrow buttons to set their order. Required columns stay available and visible by default.</p>
+        {% if can(request, 'system:settings:write') %}
+        <button type="submit" class="mt-5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">Save {{ table_definition.module_label }} columns</button>
+        {% endif %}
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-view-settings.js" defer></script>
+{% endblock %}

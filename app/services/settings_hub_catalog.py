@@ -45,6 +45,7 @@ class SettingsSection:
             "notification": "/admin/system/email",
             "company": "/admin/system/company-info",
             "ncc-sla": "/admin/system/settings-hub/ncc-sla",
+            "table-columns": "/admin/system/table-columns",
         }
         return specialised.get(self.id, f"/admin/system/settings-hub/edit/{self.id}")
 
@@ -73,6 +74,7 @@ SECTIONS: tuple[SettingsSection, ...] = (
     SettingsSection(
         "subscriber", "Subscriber Defaults", SettingsTab.CATALOG, "subscriber"
     ),
+    SettingsSection("table-columns", "Table Columns", SettingsTab.SYSTEM, "subscriber"),
     SettingsSection(
         "referrals", "Referrals & Loyalty", SettingsTab.CATALOG, "subscriber"
     ),
@@ -165,8 +167,11 @@ def setting_section(*, domain: str, key: str) -> SettingsSection:
             section_id = "company"
         elif key.startswith(("starter_", "sole_approver_")):
             section_id = "starter-accounting"
-    elif domain == "subscriber" and key.startswith(("referral_", "loyalty_")):
-        section_id = "referrals"
+    elif domain == "subscriber":
+        if key == "customer_table_columns":
+            section_id = "table-columns"
+        elif key.startswith(("referral_", "loyalty_")):
+            section_id = "referrals"
     elif domain == "radius" and key.startswith("test_connection_"):
         section_id = "test-connection"
     elif domain == "network":

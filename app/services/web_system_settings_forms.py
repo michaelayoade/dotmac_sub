@@ -41,7 +41,7 @@ def update_hub_section(
     """Only the section's declared identities participate in this atomic save."""
     from app.services.web_system_settings_hub import HubSectionQuery, section_specs
 
-    if command.section_id in {"branding-values", "company"}:
+    if command.section_id in {"branding-values", "company", "table-columns"}:
         return HubSettingsUpdateResult(
             errors=("Use this section's specialised editor.",)
         )

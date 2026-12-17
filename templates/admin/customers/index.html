@@ -2102,3 +2102,8 @@ function customersPage(bulkContract) {
 
 {{ animation_styles() }}
 {% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-views.js" defer></script>
+{% endblock %}

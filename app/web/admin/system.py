@@ -3948,6 +3948,7 @@ def settings_overview(request: Request, section_id: str, db: Session = Depends(g
         "notification": "/admin/system/email",
         "company": "/admin/system/company-info",
         "ncc-sla": "/admin/system/settings-hub/ncc-sla",
+        "table-columns": "/admin/system/table-columns",
     }
     if section_id in specialised:
         return RedirectResponse(url=specialised[section_id], status_code=303)
@@ -3968,9 +3969,14 @@ def settings_update(
     form=Depends(parse_form_data),
     db: Session = Depends(get_db),
 ):
-    if section_id == "ncc-sla":
+    if section_id in {"ncc-sla", "table-columns"}:
         return RedirectResponse(
-            url="/admin/system/settings-hub/ncc-sla", status_code=303
+            url=(
+                "/admin/system/table-columns"
+                if section_id == "table-columns"
+                else "/admin/system/settings-hub/ncc-sla"
+            ),
+            status_code=303,
         )
     try:
         result = web_system_settings_forms_service.update_hub_section(

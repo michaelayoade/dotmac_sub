@@ -1,0 +1,133 @@
+<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+    <p class="text-sm text-slate-600 dark:text-slate-300">Choose the fields and order for your customer list.</p>
+    <div class="relative" data-table-picker="{{ table_key }}" data-table-scope="{{ table_scope }}"
+         data-table-columns="{{ picker_columns | tojson | forceescape }}"
+         data-table-defaults="{{ table_policy.default_columns | tojson | forceescape }}"
+         data-table-required="{{ table_required_columns | tojson | forceescape }}">
+        <details class="group">
+            <summary class="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200">Columns</summary>
+            <fieldset class="absolute right-0 z-30 mt-2 max-h-96 w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-800" aria-label="Customer list columns">
+                <legend class="sr-only">Customer list columns</legend>
+                <p class="mb-2 text-xs text-slate-500 dark:text-slate-400">Select fields, then drag or use the arrows to change order.</p>
+                <div data-table-picker-list class="space-y-1"></div>
+                <div class="mt-3 flex items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+                    <button type="button" data-table-reset class="text-xs font-semibold text-amber-700 hover:underline dark:text-amber-400">Reset to defaults</button>
+                    <span data-table-picker-status role="status" aria-live="polite" class="text-xs text-slate-500"></span>
+                </div>
+            </fieldset>
+        </details>
+    </div>
+</div>
+<div class="overflow-x-auto overflow-y-visible">
+    <table class="min-w-max w-full divide-y divide-slate-200 dark:divide-slate-700" data-table-view="{{ table_key }}" data-selection-enabled="{{ 'true' if bulk_selection_enabled else 'false' }}">
+        <caption class="sr-only">Customers matching the current search and filters</caption>
+        <thead class="bg-slate-50/80 dark:bg-slate-800/80">
+            <tr>
+                {% if bulk_selection_enabled %}
+                <th scope="col" class="w-10 px-3 py-3.5 sm:px-4" data-fixed-column="selection">
+                    <input type="checkbox" data-select-all @change="toggleSelectAll($event)" :disabled="selectionMode === 'filtered'"
+                           aria-label="Select all customers on this page"
+                           class="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 dark:border-slate-600 dark:bg-slate-700 dark:ring-offset-slate-800" />
+                </th>
+                {% endif %}
+                {% for column in table_columns %}
+                <th scope="col" data-column-key="{{ column.key }}" {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                    {% if column.key == 'customer' and list_query.sort_by == 'name' %}aria-sort="{{ 'ascending' if list_query.sort_dir == 'asc' else 'descending' }}"{% elif column.key == 'billing_status' and list_query.sort_by == 'status' %}aria-sort="{{ 'ascending' if list_query.sort_dir == 'asc' else 'descending' }}"{% endif %}
+                    class="whitespace-nowrap px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {% if column.key == 'customer' %}
+                        {% set name_sort_dir = 'desc' if list_query.sort_by == 'name' and list_query.sort_dir == 'asc' else 'asc' %}
+                        {% set name_sort_url = list_query.url('/admin/customers', page=1, sort_by='name', sort_dir=name_sort_dir) %}
+                        <a href="{{ name_sort_url }}{{ eager_suffix }}" hx-get="{{ name_sort_url }}" hx-target="#customers-table" hx-push-url="true" hx-sync="#customers-filters:replace"
+                           aria-label="Sort customers by name {{ 'descending' if name_sort_dir == 'desc' else 'ascending' }}" class="hover:text-slate-700 dark:hover:text-slate-200">Customer</a>
+                    {% elif column.key == 'billing_status' %}
+                        {{ billing_status_sort_link() }}
+                    {% else %}{{ column.label }}{% endif %}
+                </th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 bg-white dark:divide-slate-700/50 dark:bg-slate-800">
+            {% if customers %}
+            {% for customer in customers %}
+            {% set customer_path = '/admin/customers/business/' ~ customer.id if customer.is_business else '/admin/customers/person/' ~ customer.id %}
+            <tr class="group hover:bg-slate-50/60 dark:hover:bg-slate-700/30" data-customer-id="{{ customer.id }}" data-customer-type="{{ customer.type }}">
+                {% if bulk_selection_enabled %}
+                <td class="px-3 py-4 align-top sm:px-4" data-fixed-column="selection">
+                    <input type="checkbox" data-customer-checkbox data-id="{{ customer.id }}" data-type="{{ customer.type }}"
+                           @change="toggleCustomer($event)" :disabled="selectionMode === 'filtered'"
+                           aria-label="Select {{ customer.name }}"
+                           class="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 dark:border-slate-600 dark:bg-slate-700 dark:ring-offset-slate-800" />
+                </td>
+                {% endif %}
+                {% for column in table_columns %}
+                <td data-column-key="{{ column.key }}" {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                    class="px-4 py-4 align-top text-sm text-slate-700 dark:text-slate-300">
+                    {% if column.key == 'customer' %}
+                        <div class="flex min-w-44 items-center gap-3">
+                            {{ customer_connectivity_indicator(customer.connectivity.presentation, 'customer-connectivity-' ~ customer.id) }}
+                            <a href="{{ customer_path }}" aria-label="{{ customer.name }}" class="max-w-56 truncate font-semibold text-slate-900 hover:text-amber-600 dark:text-white dark:hover:text-amber-400"
+                               {% if customer.name_presentation.is_truncated %}title="{{ customer.name_presentation.full_text }}"{% endif %}>{{ customer.name_presentation.display_text }}</a>
+                        </div>
+                        <div class="ml-14 mt-2 max-w-56 space-y-2 lg:hidden" data-table-mobile-summary>
+                            {% if 'account' in table_policy.allowed_columns %}
+                            <div data-table-mobile-echo="account" {% if 'account' not in table_policy.default_columns %}style="display:none"{% endif %}>{{ account_details(customer) }}</div>
+                            {% endif %}
+                            {% if 'billing_classification' in table_policy.allowed_columns %}
+                            <div data-table-mobile-echo="billing_classification" {% if 'billing_classification' not in table_policy.default_columns %}style="display:none"{% endif %}>{{ billing_classification(customer) }}</div>
+                            {% endif %}
+                            {% if 'nas_location' in table_policy.allowed_columns %}
+                            <details data-table-mobile-echo="nas_location" {% if 'nas_location' not in table_policy.default_columns %}style="display:none"{% endif %}>
+                                <summary class="cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">Access details</summary>
+                                <div class="mt-2">{{ access_details(customer) }}</div>
+                            </details>
+                            {% endif %}
+                            {% if 'region' in table_policy.allowed_columns %}
+                            <div data-table-mobile-echo="region" {% if 'region' not in table_policy.default_columns %}style="display:none"{% endif %}>{{ customer_region_badges(customer.regions) }}</div>
+                            {% endif %}
+                            {% if 'billing_status' in table_policy.allowed_columns %}
+                            <div data-table-mobile-echo="billing_status" {% if 'billing_status' not in table_policy.default_columns %}style="display:none"{% endif %}>{{ status_presentation_badge(customer.status_presentation, size="sm") }}</div>
+                            {% endif %}
+                        </div>
+                    {% elif column.key == 'account' %}{{ customer.account_label or '—' }}
+                    {% elif column.key == 'billing_classification' %}{{ billing_classification(customer) }}
+                    {% elif column.key == 'nas_location' %}{{ access_details(customer) }}
+                    {% elif column.key == 'nas_name' %}{{ customer.nas_name or '—' }}
+                    {% elif column.key == 'region' %}{{ customer_region_badges(customer.regions) }}
+                    {% elif column.key == 'billing_status' %}{{ status_presentation_badge(customer.status_presentation, size="sm") }}
+                    {% elif column.key == 'subscriber_number' %}{{ customer.subscriber_number or '—' }}
+                    {% elif column.key == 'account_number' %}{{ customer.account_number or '—' }}
+                    {% elif column.key == 'email' %}{{ customer.email or '—' }}
+                    {% elif column.key == 'phone' %}{{ customer.phone or '—' }}
+                    {% elif column.key == 'customer_type' %}{{ 'Business' if customer.is_business else 'Person' }}
+                    {% elif column.key == 'pppoe_login' %}{{ customer.pppoe_login or '—' }}
+                    {% elif column.key == 'ipv4' %}{{ customer.ipv4 or '—' }}
+                    {% elif column.key == 'pop_site_name' %}{{ customer.pop_site_name or '—' }}
+                    {% elif column.key == 'connectivity' %}{{ customer.connectivity.presentation.label }}
+                    {% elif column.key == 'active_services' %}{{ customer.active_subscription_count }}
+                    {% elif column.key == 'suspended_services' %}{{ customer.suspended_subscription_count }}
+                    {% elif column.key == 'business_name' %}{{ customer.business_name or '—' }}
+                    {% elif column.key == 'is_active' %}{{ 'Enabled' if customer.is_active else 'Disabled' }}
+                    {% elif column.key == 'created_at' %}{{ customer.created_at | local_datetime }}
+                    {% elif column.key == 'customer_id' %}<span class="font-mono text-xs">{{ customer.id }}</span>
+                    {% endif %}
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+            {% else %}
+            <tr>
+                <td data-table-empty colspan="{{ table_policy.default_columns|length + (1 if bulk_selection_enabled else 0) }}" class="px-6 py-16 text-center">
+                    <div class="mx-auto max-w-sm">
+                        <h3 class="text-base font-semibold text-slate-900 dark:text-white">No customers found</h3>
+                        <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">Try adjusting your search or filters, or add a customer.</p>
+                        <div class="mt-6 flex justify-center gap-3">
+                            <a href="/admin/customers/new?type=person" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium dark:border-slate-600">Add Person</a>
+                            <a href="/admin/customers/new?type=business" class="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-white">Add Organization</a>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            {% endif %}
+        </tbody>
+    </table>
+</div>
