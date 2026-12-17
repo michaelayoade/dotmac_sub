@@ -42,6 +42,7 @@ def test_the_schema_set_is_derived_from_the_composed_lineages() -> None:
     assert set(derived) == set(composed_lineage_import_names())
     assert derived == {
         "dotmac_billing": "mod_billing",
+        "dotmac_campaigns": "mod_campaigns",
         "dotmac_collections": "mod_coll",
         "dotmac_inbox": "mod_inbox",
         "dotmac_numbering": "mod_numbering",
