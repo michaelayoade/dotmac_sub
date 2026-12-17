@@ -29,7 +29,7 @@ from app.models.team_inbox import (
 from app.services.integrations.connectors.fiber_inquiry_http import (
     FIBER_INQUIRY_CAPABILITY,
 )
-from app.services.sales import fiber_feasibility
+from app.services.sales import capture, fiber_feasibility
 from tests.integration_platform_helpers import enable_capability
 
 SIGNING_SECRET = "test-fiber-inquiry-signing-secret"
@@ -185,6 +185,17 @@ def test_signed_unmatched_inquiry_creates_observation_inbox_and_prospect(
     assert db_session.query(Party).count() == 1
     assert db_session.query(Lead).count() == 1
     assert db_session.query(InboxConversationLeadLink).count() == 1
+    lead = db_session.query(Lead).one()
+    origin = db_session.query(LeadOriginCapture).one()
+    assert capture.get_fiber_enquiry_origin(db=db_session, lead_id=lead.id) == (
+        capture.FiberEnquiryOrigin(
+            lead_id=lead.id,
+            party_id=lead.party_id,
+            origin_id=origin.id,
+            source_interaction_id="fiber-delivery-1",
+            submitted_at=origin.submitted_at,
+        )
+    )
 
 
 def test_exact_replay_returns_same_conversation_and_message(
