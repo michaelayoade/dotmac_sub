@@ -104,7 +104,8 @@ def test_run_history_exposes_only_tenant_scoped_owner_projections() -> None:
     assert "Affected record" in detail
     assert "Retry history" in detail
     assert "page_meta" in history
-    assert "previous_url" in history
+    assert "list_filter_form" in history
+    assert "list_table" in history
     assert "RUN_HISTORY_LIST" in _source("app/services/automation_runtime.py")
 
 

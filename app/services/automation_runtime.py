@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.automation import (
@@ -48,6 +48,7 @@ from app.services.owner_commands import (
     OwnerCommandDefinition,
     execute_owner_command,
 )
+from app.services.query_builders import literal_contains_pattern
 
 OWNER = "automation.execution"
 logger = logging.getLogger(__name__)
@@ -56,7 +57,13 @@ RUN_REDRIVE_PERMISSION = "automation:run:redrive"
 RUN_HISTORY_LIST = ListDefinition(
     key="automation-runs",
     fields=(
-        ListFieldDefinition("status", label="Status", filterable=True),
+        ListFieldDefinition(
+            "event_type", label="Event", searchable=True, sortable=True
+        ),
+        ListFieldDefinition(
+            "target_type", label="Affected record", searchable=True, sortable=True
+        ),
+        ListFieldDefinition("status", label="Status", filterable=True, sortable=True),
         ListFieldDefinition("created_at", label="Started", sortable=True),
     ),
     default_sort="created_at",
@@ -230,6 +237,7 @@ class GetAutomationRunDetailQuery:
 @dataclass(frozen=True, slots=True)
 class GetAutomationRunHistoryQuery:
     tenant_id: UUID
+    search: str | None = None
     status: AutomationRunStatus | None = None
     page: int = 1
     per_page: int = RUN_HISTORY_LIST.default_per_page
@@ -242,8 +250,6 @@ class AutomationRunHistoryPage:
     list_query: ListQuery
     page: PageMeta
     runs: tuple[AutomationRunSummary, ...]
-    previous_url: str | None
-    next_url: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -878,7 +884,7 @@ def list_run_history(
 ) -> AutomationRunHistoryPage:
     try:
         list_query = RUN_HISTORY_LIST.build_query(
-            search=None,
+            search=(query.search or "")[:160],
             filters={"status": query.status.value if query.status else None},
             sort_by=query.sort_by,
             sort_dir=query.sort_dir,
@@ -890,26 +896,44 @@ def list_run_history(
             "run_history_query_invalid",
             "The run history filter or page size is invalid.",
         ) from exc
-    status = query.status
-    count_statement = select(func.count(AutomationRun.id)).where(
-        AutomationRun.tenant_id == query.tenant_id
-    )
-    if status is not None:
-        count_statement = count_statement.where(AutomationRun.status == status.value)
-    total = int(db.scalar(count_statement) or 0)
+    conditions = [AutomationRun.tenant_id == query.tenant_id]
+    if query.status is not None:
+        conditions.append(AutomationRun.status == query.status.value)
+    if list_query.search:
+        pattern = literal_contains_pattern(list_query.search)
+        search_condition = or_(
+            AutomationRun.event_type.ilike(pattern, escape="\\"),
+            AutomationRun.target_type.ilike(pattern, escape="\\"),
+        )
+        try:
+            target_id = UUID(list_query.search)
+        except ValueError:
+            pass
+        else:
+            search_condition = or_(
+                search_condition, AutomationRun.target_id == target_id
+            )
+        conditions.append(search_condition)
+
+    total = int(db.scalar(select(func.count(AutomationRun.id)).where(*conditions)) or 0)
     page_meta = PageMeta.from_query(list_query, total)
     normalized_query = list_query.with_page(page_meta.page)
-    statement = select(AutomationRun).where(AutomationRun.tenant_id == query.tenant_id)
-    if status is not None:
-        statement = statement.where(AutomationRun.status == status.value)
+    sort_columns = {
+        "event_type": AutomationRun.event_type,
+        "target_type": AutomationRun.target_type,
+        "status": AutomationRun.status,
+        "created_at": AutomationRun.created_at,
+    }
+    sort_column = sort_columns[normalized_query.sort_by]
     ordering = (
-        AutomationRun.created_at.asc()
-        if normalized_query.sort_dir == "asc"
-        else AutomationRun.created_at.desc()
+        sort_column.asc() if normalized_query.sort_dir == "asc" else sort_column.desc()
     )
+    statement = select(AutomationRun).where(*conditions).order_by(ordering)
+    if normalized_query.sort_by != "created_at":
+        statement = statement.order_by(AutomationRun.created_at.desc())
     rows = tuple(
         db.scalars(
-            statement.order_by(ordering, AutomationRun.id.desc())
+            statement.order_by(AutomationRun.id.desc())
             .offset(normalized_query.offset)
             .limit(normalized_query.per_page)
         )
@@ -935,16 +959,6 @@ def list_run_history(
                 completed_at=row.completed_at,
             )
             for row in rows
-        ),
-        previous_url=(
-            normalized_query.url("/admin/automation/runs", page=page_meta.page - 1)
-            if page_meta.has_previous
-            else None
-        ),
-        next_url=(
-            normalized_query.url("/admin/automation/runs", page=page_meta.page + 1)
-            if page_meta.has_next
-            else None
         ),
     )
 

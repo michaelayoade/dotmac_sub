@@ -131,7 +131,7 @@ files are harmless; it prevents the subtraction from changing silently.
 | `tests/test_crm_client_resilience.py` | `<module>` | `outbound_transport` | `974bab075ee7f50f5ca145ea60ed80a48b5ae9effd3ac222a0650b5b8db0af57` |
 | `tests/test_email_services.py` | `test_send_email_auth_failure_logs` | `outbound_transport` | `d683e108d08534885850232a8391432cb4ac57e01aa93845a184b09f2c238c2a` |
 | `tests/test_email_services.py` | `test_smtp_connection_auth_failure_logs` | `outbound_transport` | `d683e108d08534885850232a8391432cb4ac57e01aa93845a184b09f2c238c2a` |
-| `tests/test_genieacs_services.py` | `<module>` | `outbound_transport` | `dca9111674449650e18c22334eb3c70c7e778b40894d79d9fb7d7be8c47bec6a` |
+| `tests/test_genieacs_services.py` | `<module>` | `outbound_transport` | `cfc1341f06e824ad2bfc34a59d5adece457c40bea620b65d7badd43779956d99` |
 | `tests/test_integration_meta_social.py` | `test_typed_facade_returns_sanitized_outcome` | `outbound_transport` | `358e9784cd774b9cdd9e693c57365fc3842862f6cf7d8653bf3c4fcf53a13959` |
 | `tests/test_meta_capi_fiber_leads.py` | `<module>` | `outbound_transport` | `8128bc3956ebaff578adbfe2de1fec12f415e084450036187409e8c86beaf8ed` |
 | `tests/test_meta_oauth.py` | `test_provider_rejection_records_only_sanitized_evidence` | `outbound_transport` | `d081abb25b5f09a8dc4658709a0103d25b9d866728c1dc80594621e32fb3a582` |
@@ -171,11 +171,3 @@ The Nextcloud Talk credential setup test module uses fake OpenBao HTTP responses
 and a GET-only validation harness. It declares tests, offers no public runtime
 definition, and no source outside the excluded set imports it. Its conserved
 exclusion adds no runtime exclusion or production surface allowance.
-
-## GenieACS pagination test review (2026-12-16)
-
-The conserved `tests/test_genieacs_services.py` transport surface was reviewed
-after adding preset pagination and provision-total tests. Both new cases patch
-`httpx.Client` and supply mock responses; neither opens an outbound connection.
-The module remains test-only. Its fingerprint is refreshed in the declaration
-and ledger above, with connector category budgets and runtime boundaries unchanged.

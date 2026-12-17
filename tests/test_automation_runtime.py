@@ -185,7 +185,7 @@ def test_retry_preparation_skips_steps_that_already_succeeded() -> None:
 
 def test_run_history_list_contract_preserves_filter_and_page() -> None:
     query = automation_runtime.RUN_HISTORY_LIST.build_query(
-        search=None,
+        search="ticket%",
         filters={"status": automation_runtime.AutomationRunStatus.failed.value},
         page=2,
         per_page=25,
@@ -193,6 +193,7 @@ def test_run_history_list_contract_preserves_filter_and_page() -> None:
 
     assert query.filter_value("status") == "failed"
     assert query.offset == 25
+    assert "search=ticket%25" in query.url("/admin/automation/runs", page=3)
     assert "status=failed" in query.url("/admin/automation/runs", page=3)
 
 
