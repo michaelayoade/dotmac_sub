@@ -12,7 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.integration_platform import IntegrationInbox
+from app.models.integration_platform import (
+    IntegrationCapabilityBinding,
+    IntegrationInbox,
+)
 from app.models.party import PartyContactPointType, PartyRoleStatus, PartyRoleType
 from app.models.sales import (
     Lead,
@@ -29,6 +32,9 @@ from app.services.customer_identity_normalization import (
 )
 from app.services.events import EventType, emit_event
 from app.services.integrations import inbox as integration_inbox
+from app.services.integrations.connectors.fiber_inquiry_http import (
+    FIBER_INQUIRY_CAPABILITY,
+)
 from app.services.operator_tenant import OPERATOR_TENANT_ID
 from app.services.owner_commands import owner_command_active
 from app.services.sales import lifecycle
@@ -74,12 +80,24 @@ def get_fiber_enquiry_origin(
             LeadOriginCapture.submitted_at,
         )
         .join(LeadOriginCapture, LeadOriginCapture.lead_id == Lead.id)
+        .join(
+            IntegrationInbox,
+            IntegrationInbox.id == LeadOriginCapture.integration_inbox_id,
+        )
+        .join(
+            IntegrationCapabilityBinding,
+            IntegrationCapabilityBinding.id == IntegrationInbox.capability_binding_id,
+        )
         .where(
             Lead.id == lead_id,
             LeadOriginCapture.capture_source == FIBER_WEBSITE_INQUIRY_SOURCE,
             LeadOriginCapture.capture_method == LeadCaptureMethod.landing_page.value,
             LeadOriginCapture.source_platform == LeadSourcePlatform.website.value,
-            LeadOriginCapture.integration_inbox_id.is_not(None),
+            IntegrationCapabilityBinding.capability_id == FIBER_INQUIRY_CAPABILITY,
+            IntegrationInbox.event_type == FIBER_INQUIRY_CAPABILITY,
+            IntegrationInbox.state == "processed",
+            IntegrationInbox.provider_event_id
+            == LeadOriginCapture.source_interaction_id,
         )
     ).one_or_none()
     if row is None:
