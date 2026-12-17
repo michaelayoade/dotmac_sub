@@ -216,6 +216,21 @@ Completed in this slice:
   actor, and reason, then resumes only from structural payment, fulfillment,
   RADIUS, or provisioning evidence. A crash after payment settlement but before
   fulfillment release is explicitly detectable and repairable.
+- Admin Customer 360 Stats Records uptime/downtime cards offer an
+  independent service-period selector populated by the existing paginated
+  invoice endpoint, using recorded invoice bounds and subscription-linked
+  base lines. Draft, void, proforma, inactive and undated invoices are not
+  service-period options. Future intervals remain visible but unselectable.
+  The selector shows recorded UTC invoice timestamps and labels its figures
+  as whole UTC reporting days: the existing stats route receives the first
+  covered UTC day and last covered UTC day, capped at today for an ongoing
+  interval. Only the two card bodies from that server response are copied.
+  The usage form, totals, chart/table, export links and live bandwidth retain
+  their own filters. A session-scoped invoice/subscription key restores the
+  independent selection after usage navigation. Failed requests retain previous
+  figures; unavailable evidence stays unavailable. If the existing latest-used
+  service resolver returns another subscription, the frontend refuses to apply
+  its figures and explains the mismatch. The portal controls are unchanged.
 - Customer 360 Stats Records treats custom start and end dates as an inclusive
   typed usage window owned by `customer.usage_summary`. The table, chart,
   pagination links, and CSV export preserve that exact window. CSV serialization
