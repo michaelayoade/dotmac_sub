@@ -13,6 +13,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.create_index(
+        "ix_campaign_recipients_notification",
+        "campaign_recipients",
+        ["notification_id"],
+    )
     op.add_column(
         "communication_suppressions",
         sa.Column("review_version", sa.Integer(), nullable=False, server_default="0"),
@@ -27,5 +32,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_campaign_recipients_notification", table_name="campaign_recipients"
+    )
     op.drop_table("campaign_command_receipts")
     op.drop_column("communication_suppressions", "review_version")

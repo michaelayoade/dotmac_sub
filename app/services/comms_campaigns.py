@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html
 import json
 import re
@@ -8,12 +9,12 @@ import secrets
 import zoneinfo
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 from uuid import UUID
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.comms_campaign import (
@@ -29,6 +30,7 @@ from app.models.comms_campaign import (
 from app.models.domain_settings import SettingDomain
 from app.models.notification import (
     CommunicationSuppression,
+    Notification,
     NotificationChannel,
     NotificationStatus,
     SuppressionReason,
@@ -68,6 +70,7 @@ from app.services.audit_adapter import (
     AuditRecord,
     audit_adapter,
 )
+from app.services.auth_token_signing import jwt_secret
 from app.services.bulk_actions import membership_scope_token
 from app.services.campaign_command_receipts import find_campaign_command
 from app.services.common import coerce_uuid
@@ -708,7 +711,8 @@ def create_campaign(
             )
         _assert_periodic_campaign_admission_enabled(db)
     metadata = dict(payload.metadata or {})
-    metadata.pop(_AUDIENCE_REBUILD_REQUIRED, None)
+    for key in (_AUDIENCE_REBUILD_REQUIRED, _STAFF_BATCH_ONLY, _FROZEN_SCHEDULE):
+        metadata.pop(key, None)
     metadata.pop("last_audience_build", None)
     campaign = Campaign(
         name=payload.name,
@@ -742,6 +746,9 @@ def create_campaign(
     return campaign
 
 
+_STAFF_BATCH_ONLY = "campaign_staff_batch_only"
+_FROZEN_SCHEDULE = "campaign_frozen_schedule"
+_PREVIEW_TTL = timedelta(minutes=15)
 _AUDIENCE_REBUILD_REQUIRED = "campaign_audience_rebuild_required"
 _AUDIENCE_REBUILD_MESSAGE = "Targeting changed. Rebuild the audience and review again."
 
@@ -757,9 +764,13 @@ def update_campaign(
     *,
     confirmation_token: str | None = None,
     require_review: bool = False,
+    review_actor: AuditActor | None = None,
 ) -> Campaign:
     campaign = _campaign_for_update_or_404(db, campaign_id)
-    if campaign.status == CampaignStatus.sending.value:
+    if (
+        campaign.status == CampaignStatus.sending.value
+        and payload.status != CampaignStatus.canceled.value
+    ):
         raise CampaignStateConflict("Sending campaigns cannot be edited")
     changes = payload.model_dump(exclude_unset=True)
     if require_review:
@@ -782,10 +793,34 @@ def update_campaign(
             or payload.scheduled_at is None
         ):
             raise _preview_conflict()
-        _verify_confirmation(
-            _schedule_preview(db, campaign=campaign, scheduled_at=payload.scheduled_at),
-            confirmation_token,
+        members = (
+            tuple(_schedule_impact_members(db, campaign=campaign))
+            if review_actor is not None
+            else None
         )
+        _verify_confirmation(
+            db,
+            _schedule_preview(
+                db,
+                campaign=campaign,
+                scheduled_at=payload.scheduled_at,
+                members=members,
+            ),
+            confirmation_token,
+            actor=review_actor,
+        )
+        if members is not None:
+            build_recipient_list(
+                db,
+                campaign.id,
+                reconcile_current=True,
+                reviewed_destinations={
+                    member.reference: member.address
+                    for member in members
+                    if member.eligible and member.address is not None
+                },
+            )
+            campaign.metadata_ = {**(campaign.metadata_ or {}), _FROZEN_SCHEDULE: True}
     if (
         changes.get("status") == CampaignStatus.scheduled.value
         and campaign.status != CampaignStatus.scheduled.value
@@ -799,7 +834,12 @@ def update_campaign(
         if field_name == "metadata":
             last_build = (campaign.metadata_ or {}).get("last_audience_build")
             campaign.metadata_ = dict(value or {})
-            campaign.metadata_.pop(_AUDIENCE_REBUILD_REQUIRED, None)
+            for key in (
+                _AUDIENCE_REBUILD_REQUIRED,
+                _STAFF_BATCH_ONLY,
+                _FROZEN_SCHEDULE,
+            ):
+                campaign.metadata_.pop(key, None)
             campaign.metadata_.pop("last_audience_build", None)
             if last_build is not None:
                 campaign.metadata_["last_audience_build"] = last_build
@@ -925,6 +965,7 @@ def build_recipient_list(
     limit: int | None = None,
     require_review: bool = False,
     reconcile_current: bool = False,
+    reviewed_destinations: dict[UUID, str] | None = None,
 ) -> CampaignAudienceBuildResult:
     campaign = _campaign_for_update_or_404(db, campaign_id)
     _validate_campaign_values(campaign)
@@ -937,6 +978,13 @@ def build_recipient_list(
     candidates = _audience_candidates(
         db, campaign=campaign, limit=None if reconcile else limit
     )
+    if reviewed_destinations is not None:
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.address is not None
+            and reviewed_destinations.get(candidate.subscriber.id) == candidate.address
+        ]
     if reconcile:
         eligible = {
             candidate.subscriber.id: candidate
@@ -1230,7 +1278,10 @@ def _current_destination(
     campaign: Campaign, recipient: CampaignRecipient
 ) -> tuple[str | None, str | None]:
     address, email = _recipient_address(campaign, recipient.subscriber)
-    if address != recipient.address and not _untouched_recipient(recipient):
+    if address != recipient.address and (
+        not _untouched_recipient(recipient)
+        or (campaign.metadata_ or {}).get(_FROZEN_SCHEDULE)
+    ):
         return None, None
     return address, email
 
@@ -1400,18 +1451,22 @@ def _send_preview(
 
 
 def preview_campaign_send(
-    db: Session, *, campaign_id: UUID, batch_size: int
+    db: Session, *, campaign_id: UUID, batch_size: int, actor: AuditActor | None = None
 ) -> CampaignImpactPreview:
     campaign = _campaign_or_404(db, campaign_id)
     recipients = _pending_campaign_recipients(
         db, campaign_id=campaign.id, batch_size=batch_size
     )
-    return _send_preview(
+    return _issue_confirmation(
         db,
-        campaign=campaign,
-        batch_size=batch_size,
-        members=_pending_impact(db, campaign=campaign, recipients=recipients),
-        additional_pending=_additional_pending(db, campaign.id, len(recipients)),
+        _send_preview(
+            db,
+            campaign=campaign,
+            batch_size=batch_size,
+            members=_pending_impact(db, campaign=campaign, recipients=recipients),
+            additional_pending=_additional_pending(db, campaign.id, len(recipients)),
+        ),
+        actor=actor,
     )
 
 
@@ -1457,7 +1512,11 @@ def _schedule_impact_members(
 
 
 def _schedule_preview(
-    db: Session, *, campaign: Campaign, scheduled_at: datetime
+    db: Session,
+    *,
+    campaign: Campaign,
+    scheduled_at: datetime,
+    members: Iterable[_ImpactMember] | None = None,
 ) -> CampaignImpactPreview:
     blocker = None
     if _audience_rebuild_required(campaign):
@@ -1482,7 +1541,11 @@ def _schedule_preview(
             if scheduled_at.utcoffset() is not None
             else scheduled_at.isoformat()
         ),
-        members=_schedule_impact_members(db, campaign=campaign)
+        members=(
+            members
+            if members is not None
+            else _schedule_impact_members(db, campaign=campaign)
+        )
         if blocker is None
         else (),
         blocker=blocker,
@@ -1490,10 +1553,18 @@ def _schedule_preview(
 
 
 def preview_campaign_schedule(
-    db: Session, *, campaign_id: UUID, scheduled_at: datetime
+    db: Session,
+    *,
+    campaign_id: UUID,
+    scheduled_at: datetime,
+    actor: AuditActor | None = None,
 ) -> CampaignImpactPreview:
-    return _schedule_preview(
-        db, campaign=_campaign_or_404(db, campaign_id), scheduled_at=scheduled_at
+    return _issue_confirmation(
+        db,
+        _schedule_preview(
+            db, campaign=_campaign_or_404(db, campaign_id), scheduled_at=scheduled_at
+        ),
+        actor=actor,
     )
 
 
@@ -1527,6 +1598,7 @@ def _require_pause_or_cancel(
         allowed_sources.update(
             {
                 CampaignStatus.draft.value,
+                CampaignStatus.sending.value,
                 CampaignStatus.paused.value,
                 CampaignStatus.failed.value,
             }
@@ -1597,11 +1669,90 @@ def staff_campaign_actions(campaign: CampaignDetailRead) -> CampaignStaffActions
     )
 
 
-def _verify_confirmation(preview: CampaignImpactPreview, token: str) -> None:
-    if preview.confirmation_token is None or not secrets.compare_digest(
-        preview.confirmation_token.encode(), token.encode()
+def _confirmation_mac(
+    db: Session, *, actor: AuditActor, fingerprint: str, expiry: str
+) -> str:
+    material = json.dumps(("campaign-review-v1", actor.actor_id, fingerprint, expiry))
+    return hmac.new(
+        jwt_secret(db).encode(), material.encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def _issue_confirmation(
+    db: Session, preview: CampaignImpactPreview, *, actor: AuditActor | None
+) -> CampaignImpactPreview:
+    if actor is None or preview.confirmation_token is None:
+        return preview
+    expiry = f"{int((_now() + _PREVIEW_TTL).timestamp()):016x}"
+    signature = _confirmation_mac(
+        db, actor=actor, fingerprint=preview.confirmation_token, expiry=expiry
+    )
+    return replace(preview, confirmation_token=expiry + signature)
+
+
+def _verify_confirmation(
+    db: Session, preview: CampaignImpactPreview, token: str, *, actor: AuditActor | None
+) -> None:
+    fingerprint = preview.confirmation_token
+    if fingerprint is None:
+        raise _preview_conflict()
+    if actor is None:
+        if not secrets.compare_digest(fingerprint.encode(), token.encode()):
+            raise _preview_conflict()
+        return
+    if re.fullmatch(r"[0-9a-f]{80}", token) is None:
+        raise _preview_conflict()
+    expiry, signature = token[:16], token[16:]
+    now = int(_now().timestamp())
+    if not now < int(expiry, 16) <= now + int(_PREVIEW_TTL.total_seconds()):
+        raise _preview_conflict()
+    if not secrets.compare_digest(
+        _confirmation_mac(db, actor=actor, fingerprint=fingerprint, expiry=expiry),
+        signature,
     ):
         raise _preview_conflict()
+
+
+def campaign_delivery_allowed(db: Session, *, notification: Notification) -> bool:
+    """Lock the campaign and subscriber until transport admission is recorded."""
+    if notification.event_type != "campaign.send":
+        return True
+    record = db.execute(
+        select(Campaign, CampaignRecipient)
+        .join(CampaignRecipient, CampaignRecipient.campaign_id == Campaign.id)
+        .where(CampaignRecipient.notification_id == notification.id)
+        .with_for_update(of=Campaign)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if record is None:
+        return False
+    campaign, recipient = record
+    if not campaign.is_active or campaign.status in {
+        CampaignStatus.canceled.value,
+        CampaignStatus.paused.value,
+    }:
+        return False
+    subscriber = db.scalar(
+        select(Subscriber)
+        .where(Subscriber.id == recipient.subscriber_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    if subscriber is None or not subscriber.marketing_opt_in:
+        return False
+    address, _ = _recipient_address(campaign, subscriber)
+    return (
+        subscriber.id == notification.subscriber_id
+        and address == notification.recipient
+        and _campaign_recipient_blocker(subscriber, notification.recipient, set())
+        is None
+        and communication_eligibility.admit_campaign_address(
+            db,
+            channel=notification.channel,
+            address=notification.recipient,
+            category=notification.category,
+        )
+    )
 
 
 def send_campaign_batch(
@@ -1612,6 +1763,7 @@ def send_campaign_batch(
     now: datetime | None = None,
     confirmation_token: str | None = None,
     require_review: bool = False,
+    review_actor: AuditActor | None = None,
 ) -> CampaignSendResult:
     campaign = _campaign_for_update_or_404(db, campaign_id)
     _validate_campaign_values(campaign)
@@ -1634,6 +1786,7 @@ def send_campaign_batch(
     if confirmation_token is not None:
         members = _pending_impact(db, campaign=campaign, recipients=recipients)
         _verify_confirmation(
+            db,
             _send_preview(
                 db,
                 campaign=campaign,
@@ -1646,8 +1799,11 @@ def send_campaign_batch(
                 verified_steps=campaign_steps,
             ),
             confirmation_token,
+            actor=review_actor,
         )
         approved = {member.reference for member in members if member.eligible}
+    if review_actor is not None:
+        campaign.metadata_ = {**(campaign.metadata_ or {}), _STAFF_BATCH_ONLY: True}
     if campaign.sending_started_at is None:
         campaign.sending_started_at = current_time
     campaign.status = CampaignStatus.sending.value
@@ -1835,7 +1991,7 @@ def refresh_campaign_delivery_state(db: Session, campaign_id: UUID) -> None:
         )
         .first()
     )
-    if outstanding is None:
+    if outstanding is None and campaign.status == CampaignStatus.sending.value:
         campaign.status = CampaignStatus.completed.value
         campaign.completed_at = _now()
     db.flush()
@@ -1855,7 +2011,10 @@ def process_due_campaigns(
                     Campaign.scheduled_at.is_not(None),
                     Campaign.scheduled_at <= current_time,
                 ),
-                Campaign.status == CampaignStatus.sending.value,
+                and_(
+                    Campaign.status == CampaignStatus.sending.value,
+                    Campaign.metadata_[_STAFF_BATCH_ONLY].as_boolean().is_not(True),
+                ),
             )
         )
         .order_by(Campaign.scheduled_at.asc())
@@ -1874,7 +2033,22 @@ def process_due_campaigns(
         try:
             with db.begin_nested():
                 if was_scheduled:
-                    build_recipient_list(db, campaign.id, reconcile_current=True)
+                    reviewed_destinations = None
+                    if (campaign.metadata_ or {}).get(_FROZEN_SCHEDULE):
+                        reviewed_destinations = {
+                            recipient.subscriber_id: recipient.address
+                            for recipient in _pending_campaign_recipients(
+                                db, campaign_id=campaign.id
+                            )
+                            if recipient.step_id is None
+                            and recipient.address is not None
+                        }
+                    build_recipient_list(
+                        db,
+                        campaign.id,
+                        reconcile_current=True,
+                        reviewed_destinations=reviewed_destinations,
+                    )
                 result = send_campaign_batch(db, campaign.id, now=current_time)
                 queued += result.queued
                 sent += result.sent
@@ -2246,6 +2420,7 @@ def schedule_campaign_committed(
             command.payload,
             confirmation_token=command.confirmation_token,
             require_review=True,
+            review_actor=command.audit_actor,
         )
         _stage_campaign_audit(
             db,
@@ -2318,6 +2493,7 @@ def send_campaign_batch_committed(
             batch_size=command.batch_size,
             confirmation_token=command.confirmation_token,
             require_review=True,
+            review_actor=command.audit_actor,
         )
         _stage_campaign_audit(
             db,

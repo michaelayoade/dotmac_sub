@@ -8,6 +8,7 @@ the audience was built, between build and send, or mid-sequence.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -1088,15 +1089,16 @@ def test_a_failed_send_records_the_reason_and_the_attempt(db_session, monkeypatc
 
 def test_staff_send_replays_the_original_result(db_session: Session) -> None:
     _subscriber(db_session, email="replay@example.com")
+    _subscriber(db_session, email="unreviewed-batch@example.com")
     campaign = _campaign(db_session)
     comms_campaigns.build_recipient_list(db_session, campaign_id=campaign.id)
     campaign_id = campaign.id
     db_session.commit()
+    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
     preview = comms_campaigns.preview_campaign_send(
-        db_session, campaign_id=campaign_id, batch_size=1
+        db_session, campaign_id=campaign_id, batch_size=1, actor=actor
     )
     assert preview.confirmation_token
-    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
 
     finish_read_transaction(db_session)
 
@@ -1115,6 +1117,8 @@ def test_staff_send_replays_the_original_result(db_session: Session) -> None:
     original = send(1)
     assert original.queued == 1
     assert send(1) == original
+    assert comms_campaigns.process_due_campaigns(db=db_session)["queued"] == 0
+    finish_read_transaction(db_session)
     with pytest.raises(DomainError, match="different campaign inputs"):
         send(2)
     db_session.rollback()
@@ -1148,11 +1152,11 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
     scheduled_at = datetime.now(UTC) + timedelta(days=1)
     campaign_id = campaign.id
     db_session.commit()
+    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
     preview = comms_campaigns.preview_campaign_schedule(
-        db_session, campaign_id=campaign_id, scheduled_at=scheduled_at
+        db_session, campaign_id=campaign_id, scheduled_at=scheduled_at, actor=actor
     )
     assert preview.confirmation_token
-    actor = AuditActor.user("17b807af-c937-477e-a2a1-e0d55f795ad6", label="Operator")
     payload = CampaignUpdate(
         status=CampaignStatus.scheduled.value, scheduled_at=scheduled_at
     )
@@ -1303,3 +1307,64 @@ def test_staff_can_cancel_but_cannot_pause_a_started_nurture(
         require_review=True,
     )
     assert canceled.status == CampaignStatus.canceled.value
+
+
+@pytest.mark.parametrize("change", ["cancel", "withdraw", "address"])
+def test_campaign_changes_committed_before_transport_block_delivery(
+    db_session: Session, captured_email, change: str
+) -> None:
+    subscriber = _subscriber(db_session, email="campaign-admission@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign.id)
+    assert comms_campaigns.send_campaign_batch(db_session, campaign.id).queued == 1
+
+    if change == "cancel":
+        campaign.status = CampaignStatus.canceled.value
+    elif change == "withdraw":
+        subscriber.marketing_opt_in = False
+    else:
+        subscriber.email = "new-campaign-address@example.com"
+    db_session.commit()
+
+    assert _deliver_queued(db_session)["suppressed"] == 1
+    assert captured_email == []
+    if change == "cancel":
+        assert campaign.status == CampaignStatus.canceled.value
+
+
+def test_staff_confirmation_is_actor_bound_and_expires(
+    db_session: Session, monkeypatch
+) -> None:
+    _subscriber(db_session, email="review-expiry@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign.id)
+    actor = AuditActor.user(str(uuid4()), label="Reviewer")
+    other = AuditActor.user(str(uuid4()), label="Another operator")
+    now = datetime.now(UTC)
+    monkeypatch.setattr(comms_campaigns, "_now", lambda: now)
+    preview = comms_campaigns.preview_campaign_send(
+        db=db_session,
+        campaign_id=campaign.id,
+        batch_size=1,
+        actor=actor,
+    )
+    assert preview.confirmation_token
+
+    def send(as_actor: AuditActor) -> None:
+        comms_campaigns.send_campaign_batch(
+            db=db_session,
+            campaign_id=campaign.id,
+            batch_size=1,
+            confirmation_token=preview.confirmation_token,
+            require_review=True,
+            review_actor=as_actor,
+        )
+
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        send(other)
+    now += timedelta(minutes=16)
+    with pytest.raises(DomainError, match="Review a fresh preview"):
+        send(actor)
+    assert (
+        not db_session.query(Notification).filter_by(event_type="campaign.send").count()
+    )

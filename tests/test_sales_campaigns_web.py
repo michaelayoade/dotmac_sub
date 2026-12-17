@@ -174,7 +174,7 @@ async def test_send_confirmation_uses_same_owner_with_review_and_staff_actor(
     path = f"/admin/sales/campaigns/{campaign_id}"
     response = await campaign_ui.get(f"{path}?review=send&batch_size=1")
     assert response.status_code == 200
-    assert "2 additional pending recipients" in response.text
+    assert "2 recipients remain pending" in response.text
     assert f'name="confirmation_token" value="{token}"' in response.text
 
     writes: list[UUID] = []

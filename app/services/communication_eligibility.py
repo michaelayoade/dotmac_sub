@@ -270,6 +270,17 @@ def _lock_suppression_address(
         db.execute(select(func.pg_advisory_xact_lock(lock_key)))
 
 
+def admit_campaign_address(
+    db: Session, *, channel: NotificationChannel, address: str, category: str | None
+) -> bool:
+    """Serialize campaign transport admission with the canonical suppression writer."""
+    normalized = normalize_address(channel, address)
+    if not normalized:
+        return False
+    _lock_suppression_address(db, channel=channel, address=normalized)
+    return may_send(db, channel=channel, address=normalized, category=category)
+
+
 def _apply_suppression(
     db: Session,
     *,

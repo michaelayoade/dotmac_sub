@@ -546,6 +546,7 @@ def detail(
     request: Request,
     campaign_id: UUID,
     db: Annotated[Session, Depends(get_db)],
+    actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
     section: CampaignSection = "overview",
     page: PageNumber = 1,
     recipient_status: RecipientStatusFilter = None,
@@ -595,13 +596,13 @@ def detail(
             )
         if review == "send":
             preview = campaigns.preview_campaign_send(
-                db=db, campaign_id=campaign_id, batch_size=batch_size
+                db=db, campaign_id=campaign_id, batch_size=batch_size, actor=actor
             )
             parameter = ActionHiddenValue("batch_size", str(batch_size))
         else:
             assert scheduled_at is not None
             preview = campaigns.preview_campaign_schedule(
-                db=db, campaign_id=campaign_id, scheduled_at=scheduled_at
+                db=db, campaign_id=campaign_id, scheduled_at=scheduled_at, actor=actor
             )
             parameter = ActionHiddenValue("scheduled_at", scheduled_at.isoformat())
         panel = readiness_panel(preview.readiness)
@@ -640,12 +641,12 @@ def detail(
 
 class _BatchSend(BaseModel):
     batch_size: int = Field(100, ge=1, le=1000)
-    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64,80}$")
 
 
 class _Schedule(BaseModel):
     scheduled_at: AwareDatetime
-    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    confirmation_token: str | None = Field(default=None, pattern=r"^[0-9a-f]{64,80}$")
 
 
 class _Audience(BaseModel):

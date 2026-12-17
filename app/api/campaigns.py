@@ -134,7 +134,7 @@ def update_campaign(
     campaign_id: UUID,
     payload: CampaignUpdate,
     db: Session = Depends(get_db),
-    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64,80}$"),
     idempotency_key: str | None = Header(default=None, min_length=1, max_length=120),
     actor: AuditActor = Depends(require_staff_audit_actor),
 ):
@@ -192,7 +192,7 @@ def build_campaign_audience(
 def send_campaign_batch(
     campaign_id: UUID,
     batch_size: int = Query(default=100, ge=1, le=1000),
-    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    confirmation_token: str | None = Query(default=None, pattern=r"^[0-9a-f]{64,80}$"),
     idempotency_key: str | None = Header(default=None, min_length=1, max_length=120),
     actor: AuditActor = Depends(require_staff_audit_actor),
 ):
@@ -235,11 +235,12 @@ def preview_campaign_send(
     campaign_id: UUID,
     batch_size: int = Query(default=100, ge=1, le=1000),
     db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ) -> CampaignImpactPreviewRead:
     try:
         return _impact_read(
             comms_campaigns.preview_campaign_send(
-                db=db, campaign_id=campaign_id, batch_size=batch_size
+                db=db, campaign_id=campaign_id, batch_size=batch_size, actor=actor
             )
         )
     except comms_campaigns.CampaignReferenceNotFound as exc:
@@ -250,12 +251,15 @@ def preview_campaign_send(
 
 @router.get("/{campaign_id}/schedule/preview", response_model=CampaignImpactPreviewRead)
 def preview_campaign_schedule(
-    campaign_id: UUID, scheduled_at: datetime, db: Session = Depends(get_db)
+    campaign_id: UUID,
+    scheduled_at: datetime,
+    db: Session = Depends(get_db),
+    actor: AuditActor = Depends(require_staff_audit_actor),
 ) -> CampaignImpactPreviewRead:
     try:
         return _impact_read(
             comms_campaigns.preview_campaign_schedule(
-                db=db, campaign_id=campaign_id, scheduled_at=scheduled_at
+                db=db, campaign_id=campaign_id, scheduled_at=scheduled_at, actor=actor
             )
         )
     except comms_campaigns.CampaignReferenceNotFound as exc:

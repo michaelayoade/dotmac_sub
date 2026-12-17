@@ -62,11 +62,14 @@ def test_campaign_command_retry_is_atomic(
     scheduled_at = datetime.now(UTC) + timedelta(days=1)
     if action == "send":
         preview = comms_campaigns.preview_campaign_send(
-            db=db_session, campaign_id=campaign_id, batch_size=1
+            db=db_session, campaign_id=campaign_id, batch_size=1, actor=actor
         )
     else:
         preview = comms_campaigns.preview_campaign_schedule(
-            db=db_session, campaign_id=campaign_id, scheduled_at=scheduled_at
+            db=db_session,
+            campaign_id=campaign_id,
+            scheduled_at=scheduled_at,
+            actor=actor,
         )
     assert preview.confirmation_token
     finish_read_transaction(db_session)

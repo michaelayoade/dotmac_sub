@@ -230,6 +230,7 @@ class CampaignRecipient(Base):
         Index("ix_campaign_recipients_status", "campaign_id", "status"),
         Index("ix_campaign_recipients_subscriber", "subscriber_id"),
         Index("ix_campaign_recipients_conversation", "conversation_id"),
+        Index("ix_campaign_recipients_notification", "notification_id"),
         Index("ix_campaign_recipients_step", "campaign_id", "step_id"),
         Index(
             "uq_campaign_recipients_unsubscribe_token",

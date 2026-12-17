@@ -64,9 +64,9 @@ Settings load from the typed detail query. The shared ActionForm, tabs,
 tables and readiness panel compose the workflow. The sender and suppression
 management tabs use the same sidebar and table patterns. Recipient status and
 timestamps describe recorded queue and delivery evidence. The first send
-preview distinguishes the first batch from pending recipients the scheduler
-can drain afterward. A scheduled audience is an estimate and eligibility is
-re-evaluated when due. Manual send and schedule confirmation are enforced
+preview states how many recipients remain pending for a later staff review.
+Scheduling freezes the reviewed audience and destination. The worker rechecks
+eligibility when due and again at final transport admission. Manual send and schedule confirmation are enforced
 again by Campaigns while holding the campaign lock.
 
 Campaigns currently uses the native subscriber audience. Prospect enrollment,
@@ -75,7 +75,8 @@ governed Starter adoption. The existing email unsubscribe links remain
 recipient-facing.
 
 Staff create campaigns as drafts. The API rejects a scheduled time on
-creation. Schedule and send confirmation use a fresh owner-issued preview.
+creation. Schedule and send confirmation use an owner-signed preview bound to the staff
+actor and a 15-minute expiry. Exact keyed retries return their committed result.
 Changing the segment blocks confirmation until an audience rebuild removes
 excluded pending recipients that have never been attempted. The campaign
 continues to show historical delivery evidence.
@@ -94,9 +95,9 @@ return 409. The workspace generates a separate key for each suppression form.
 Send review fingerprints the selected batch, including each current destination,
 and reports the count of additional pending rows. The worker checks destination
 and delivery policy again when it queues each message. Schedule review streams
-the current segment in bounded batches to fingerprint membership. At due time
-Campaigns reconciles the unattempted base audience against current eligibility
-and destinations. Attempts and delivery history retain their recorded addresses.
+the current segment in bounded batches to fingerprint membership. Confirmation retains only reviewed
+destinations. At due time Campaigns rechecks those destinations and can skip
+recipients who are no longer eligible. Attempts and delivery history retain their recorded addresses.
 Staff cannot manually send scheduled or paused campaigns, and manual send
 confirmation observes the configured send window.
 
