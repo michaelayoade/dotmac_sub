@@ -1,4 +1,6 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% block title %}Service Availability - Admin{% endblock %}
 {% block content %}
 <div class="space-y-6">
@@ -54,7 +56,7 @@
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Shared elements this customer sits behind. Overlapping outages count once, not once per element.</p>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            {% call list_table("sub-admin-customers-availability-1", table_class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700") %}
                 <thead class="bg-slate-50 dark:bg-slate-900/40"><tr>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Element</th>
                     <th class="px-5 py-3 text-left font-semibold text-slate-600 dark:text-slate-300">Role</th>
@@ -73,7 +75,7 @@
                     <tr><td colspan="4" class="px-5 py-4 text-slate-500 dark:text-slate-400">No serving infrastructure resolved.</td></tr>
                     {% endfor %}
                 </tbody>
-            </table>
+            {% endcall %}
         </div>
     </div>
 

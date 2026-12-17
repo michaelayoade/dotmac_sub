@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% from "components/forms/action_form.html" import action_form with context %}
 {% from "components/ui/macros.html" import
     detail_header, info_row, info_grid, table_head, table_row, status_badge, card
@@ -70,8 +71,7 @@
         <div class="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
             <h2 id="installments-title" class="text-lg font-semibold text-slate-900 dark:text-white">Installments</h2>
         </div>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {% call list_table("sub-admin-billing-payment-arrangement-detail-1", table_class="min-w-full divide-y divide-slate-200 dark:divide-slate-700") %}
                 {{ table_head([
                     {"label": "#"},
                     {"label": "Amount"},
@@ -108,8 +108,7 @@
                     </tr>
                     {% endif %}
                 </tbody>
-            </table>
-        </div>
+        {% endcall %}
     </section>
 </div>
 {% endblock %}

@@ -1,4 +1,6 @@
 {% extends "layouts/admin.html" %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% from "components/ui/macros.html" import status_presentation_badge %}
 {% from "components/forms/action_form.html" import action_form with context %}
 
@@ -717,7 +719,7 @@
                                 </div>
                                 <div class="max-h-[65vh] overflow-auto p-6">
                                     <div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                                        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                                        {% call list_table("sub-admin-catalog-subscription-detail-1", table_class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700") %}
                                             <thead class="bg-slate-50 dark:bg-slate-900/40">
                                                 <tr>
                                                     <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Setting</th>
@@ -742,7 +744,7 @@
                                                 </tr>
                                                 {% endfor %}
                                             </tbody>
-                                        </table>
+                                        {% endcall %}
                                     </div>
                                 </div>
                             </div>

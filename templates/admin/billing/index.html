@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% from "components/ui/macros.html" import
     stats_card, status_badge, status_presentation_badge,
     action_button,
@@ -228,7 +229,7 @@
         </div>
         <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             {% if invoices %}
-            <table class="w-full text-left text-sm">
+            {% call list_table("sub-admin-billing-index-1", table_class="w-full text-left text-sm") %}
                 <thead>
                     <tr class="border-b border-slate-100 dark:border-slate-700/60">
                         <th class="px-6 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Invoice #</th>
@@ -256,7 +257,7 @@
                     </tr>
                     {% endfor %}
                 </tbody>
-            </table>
+            {% endcall %}
             {% else %}
             <div class="py-12 text-center">
                 <svg class="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>

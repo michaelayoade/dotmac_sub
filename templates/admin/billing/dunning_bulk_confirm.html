@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% from "components/forms/action_form.html" import action_form with context %}
 {% from "components/ui/macros.html" import page_header, status_badge %}
 
@@ -37,8 +38,7 @@
                     {{ bulk_preview.eligible_count }} eligible · {{ bulk_preview.skipped_count }} skipped
                 </p>
             </div>
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            {% call list_table("sub-admin-billing-dunning-bulk-confirm-1", table_class="min-w-full divide-y divide-slate-200 dark:divide-slate-700") %}
                     <thead class="bg-slate-50 dark:bg-slate-800/50">
                         <tr>
                             <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Case</th>
@@ -69,8 +69,7 @@
                         </tr>
                         {% endfor %}
                     </tbody>
-                </table>
-            </div>
+            {% endcall %}
         </section>
 
         <div>

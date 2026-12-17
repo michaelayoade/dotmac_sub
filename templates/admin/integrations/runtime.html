@@ -1,5 +1,5 @@
 {% extends "layouts/admin.html" %}
-
+{% from "components/ui/list_macros.html" import list_table %}
 {% block title %}Connector Runtime - Integrations{% endblock %}
 
 {% block content %}
@@ -42,7 +42,7 @@
     {% endif %}
 
     <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+        {% call list_table("sub-admin-integrations-runtime-1", table_class="min-w-full divide-y divide-slate-200 dark:divide-slate-700") %}
             <thead class="bg-slate-50 dark:bg-slate-900/40">
                 <tr>
                     <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Connector</th>
@@ -86,7 +86,7 @@
                 <tr><td colspan="5" class="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">No connectors registered.</td></tr>
                 {% endfor %}
             </tbody>
-        </table>
+        {% endcall %}
     </div>
 </div>
 {% endblock %}

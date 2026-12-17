@@ -1,3 +1,5 @@
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
+{% from "components/ui/list_macros.html" import list_table %}
 <section aria-labelledby="ai-intake-canary-library" class="border-t border-slate-100 px-5 py-4 dark:border-slate-700">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <div>
@@ -17,7 +19,7 @@
     <div class="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div class="space-y-3">
             <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-                <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+                {% call list_table("sub-admin-inbox-partials-ai-testing-1", table_class="min-w-full divide-y divide-slate-200 text-left text-xs") %}
                     <thead class="bg-slate-50 text-slate-500"><tr><th class="px-3 py-2">Scenario</th><th class="px-3 py-2">Revision</th><th class="px-3 py-2">Required</th><th class="px-3 py-2">Latest</th><th class="px-3 py-2">Run</th></tr></thead>
                     <tbody class="divide-y divide-slate-100">
                     {% for scenario in ai_intake_canary_library %}
@@ -29,7 +31,7 @@
                         </tr>
                     {% endfor %}
                     </tbody>
-                </table>
+                {% endcall %}
             </div>
             <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
                 <table class="min-w-full divide-y divide-slate-200 text-left text-xs">

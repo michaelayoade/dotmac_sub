@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/ui/list_macros.html" import list_table %}
 {% from "components/ui/macros.html" import page_header, stats_card, status_badge, icon_shield, icon_warning, icon_check_circle, icon_credit_card, icon_clock, icon_refresh %}
 
 {% block title %}Billing Health - Admin{% endblock %}
@@ -142,8 +143,7 @@
             <h2 class="text-sm font-bold text-slate-900 dark:text-white">Recent Autopay Failures</h2>
         </div>
         {% if autopay.recent_failures %}
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+        {% call list_table("sub-admin-billing-health-1", table_class="w-full text-left text-sm") %}
                 <thead class="bg-slate-50 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:bg-slate-900/40 dark:text-slate-400">
                     <tr>
                         <th class="px-5 py-3">Account</th>
@@ -164,8 +164,7 @@
                     </tr>
                     {% endfor %}
                 </tbody>
-            </table>
-        </div>
+        {% endcall %}
         {% else %}
         <div class="flex items-center gap-3 px-5 py-6 text-sm text-slate-500 dark:text-slate-400">
             {{ icon_check_circle("h-5 w-5 text-emerald-500") }}
