@@ -6,8 +6,8 @@ from that catalog; neither settings nor browser preferences can name ORM fields.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
@@ -56,9 +56,7 @@ CUSTOMERS = TableDefinition(
     setting_domain=CUSTOMER_POLICY_DOMAIN,
     setting_key=CUSTOMER_POLICY_KEY,
     columns=(
-        TableColumn(
-            "customer", "Customer", "Includes the connectivity indicator."
-        ),
+        TableColumn("customer", "Customer", "Includes the connectivity indicator."),
         TableColumn("account", "Account"),
         TableColumn("billing_classification", "Billing classification"),
         TableColumn(

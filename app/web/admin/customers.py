@@ -47,6 +47,7 @@ from app.services import customer_regions as customer_regions_service
 from app.services import customer_timeline as customer_timeline_service
 from app.services import network_monitoring as network_monitoring_service
 from app.services import subscriber as subscriber_service
+from app.services import table_views as table_views_service
 from app.services import web_billing_invoices as web_billing_invoices_service
 from app.services import web_billing_ledger as web_billing_ledger_service
 from app.services import (
@@ -62,7 +63,6 @@ from app.services import (
 )
 from app.services import web_customer_details as web_customer_details_service
 from app.services import web_customer_lists as web_customer_lists_service
-from app.services import table_views as table_views_service
 from app.services import web_customer_sla as web_customer_sla_service
 from app.services import web_customer_user_access as web_customer_user_access_service
 from app.services import web_notifications as web_notifications_service

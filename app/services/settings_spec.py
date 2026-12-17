@@ -21,7 +21,8 @@ from app.schemas.walled_garden import (
     DEFAULT_WALLED_GARDEN_ALLOWED_RESOURCES,
     walled_garden_allowed_resources_error,
 )
-from app.services import domain_settings as settings_service, table_views
+from app.services import domain_settings as settings_service
+from app.services import table_views
 from app.services.brand_theme import (
     DEFAULT_HEX,
     DEFAULT_SECONDARY_HEX,

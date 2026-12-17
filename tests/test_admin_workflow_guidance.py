@@ -324,6 +324,8 @@ def test_specific_workflow_routes_override_or_reject_broad_sections() -> None:
         "/admin/billing/payments/reconciliation": "payment-reconciliation",
         "/admin/support/tickets/ticket-id": "support-tickets",
         "/admin/system/ticket-settings": "ticket-settings",
+        "/admin/system/table-columns": "table-columns-settings",
+        "/admin/system/table-columns/customers": "table-columns-settings",
         "/admin/inbox/manager-ai": "team-inbox",
         "/admin/network/olts": "olt-operational-health",
     }
@@ -337,6 +339,23 @@ def test_specific_workflow_routes_override_or_reject_broad_sections() -> None:
         "/admin/support/assignment-rules",
     ):
         assert guidance_for_path(unrelated_path) is None
+
+
+def test_table_columns_guidance_explains_admin_and_staff_views() -> None:
+    guide = guidance_for_path("/admin/system/table-columns")
+    assert guide is not None
+    content = " ".join((*guide.steps, *guide.notes)).lower()
+    assert "settings hub > table columns" in content
+    assert "up to eight defaults" in content
+    assert "existing staff choices" in content
+    assert "system settings write permission" in content
+    assert any(
+        action.permission == "system:settings:write"
+        for action in help_actions_for(guide)
+    )
+    assert any(
+        "table-columns-settings" in section.guide_ids for section in HELP_NAVIGATION
+    )
 
 
 def test_customer_detail_guidance_explains_service_extension_states() -> None:

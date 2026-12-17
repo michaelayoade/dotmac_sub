@@ -322,6 +322,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         notes=(
             "Billing Status shows the account lifecycle. Connectivity Status shows Online in green for a fresh active-service session, Away in amber for a stale open session, Offline in red when active services have no open session, and No active service in gray when none is active.",
             "Open a customer by selecting their name; the list has no per-row action menu.",
+            "Use Choose columns to add or remove approved list fields and arrange their order. Reset restores the administrator's current defaults. Your selection is saved for your staff account in this browser; an administrator may remove fields from the picker for everyone.",
             "If records are similar, stop and compare the billing account and subscription before changing anything.",
             "The customer table and totals load after the filters. If loading fails, use Load the list directly to retry the same filters.",
             "Before a filtered bulk action, confirm the region and status filters still describe the intended customers in the preview.",
@@ -1634,6 +1635,23 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ),
     ),
     _guide(
+        "table-columns-settings",
+        "Settings",
+        "Configure table columns",
+        "System administrators",
+        "Choose which approved list fields staff can show and which appear by default.",
+        ("/admin/system/table-columns",),
+        "Open Settings Hub > Table Columns and choose the module. Customers is available now; each future module has its own column policy on this page.",
+        "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select up to eight defaults in the order you want them to appear.",
+        "Keep Customer among the defaults, then save and reopen the module to verify the allowed fields and default order.",
+        "Open the customer list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
+        notes=(
+            "Reading the page requires system settings read permission; saving requires system settings write permission. A stale save is refused so you can reload and review another administrator's change.",
+            "The Customer and NAS / Location columns include grouped facts. Disabling a separate field does not remove the same fact from a grouped column.",
+            "The setting changes list presentation only. It does not change customer filters, exports, or access permissions.",
+        ),
+    ),
+    _guide(
         "ncc-report-sla-settings",
         "Settings",
         "Set NCC report resolution deadlines",
@@ -2810,6 +2828,17 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         ),
         _action("verify-system-change", "Verify and audit a system change", 3),
     ),
+    "table-columns-settings": (
+        _action("open-table-columns", "Choose a table module", 0),
+        _action(
+            "configure-table-columns",
+            "Set available and default columns",
+            1,
+            2,
+            permission="system:settings:write",
+        ),
+        _action("verify-table-columns", "Verify the saved table view", 3),
+    ),
     "system-users-list": (
         _action("find-system-users", "Find users", 0),
         _action("page-system-users", "Move between user pages", 1),
@@ -3101,6 +3130,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
         "Settings",
         (
             "settings",
+            "table-columns-settings",
             "ncc-report-sla-settings",
             "ticket-settings",
             "walled-garden",

@@ -11,7 +11,6 @@ import pytest
 from fastapi.templating import Jinja2Templates
 
 from app.services import table_views
-from app.web.admin import router as admin_router
 from app.services.list_query import PageMeta
 from app.services.network.radius_sessions import SubscriptionSessionState
 from app.services.settings_hub_catalog import setting_section
@@ -25,6 +24,7 @@ from app.services.web_system_settings_hub import (
     HubSectionQuery,
     section_specs,
 )
+from app.web.admin import router as admin_router
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,8 +52,7 @@ def test_shared_settings_routes_are_registered() -> None:
         if category["id"] == "system"
     )
     assert any(
-        link["name"] == "Table Columns"
-        and link["url"] == "/admin/system/table-columns"
+        link["name"] == "Table Columns" and link["url"] == "/admin/system/table-columns"
         for link in system_links
     )
 
