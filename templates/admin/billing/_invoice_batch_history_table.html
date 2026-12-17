@@ -1,7 +1,5 @@
-{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
-<div class="overflow-x-auto">
-    {{ table_column_picker("sub-admin-billing-invoice-batch-history-table-1") }}
-    <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700" data-dmui-table="sub-admin-billing-invoice-batch-history-table-1">
+{% from "components/ui/list_macros.html" import list_table %}
+{% call list_table("sub-admin-billing-invoice-batch-history-table-1", table_class="min-w-full divide-y divide-slate-200 dark:divide-slate-700") %}
         <thead class="bg-slate-50 dark:bg-slate-800/50">
             <tr>
                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Date</th>
@@ -70,5 +68,4 @@
             </tr>
             {% endif %}
         </tbody>
-    </table>
-</div>
+{% endcall %}
