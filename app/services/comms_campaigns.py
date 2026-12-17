@@ -978,12 +978,12 @@ def build_recipient_list(
         db, campaign=campaign, limit=None if reconcile else limit
     )
     if reviewed_destinations is not None:
-        candidates = [
+        candidates = tuple(
             candidate
             for candidate in candidates
             if candidate.address is not None
             and reviewed_destinations.get(candidate.subscriber.id) == candidate.address
-        ]
+        )
     if reconcile:
         eligible = {
             candidate.subscriber.id: candidate
