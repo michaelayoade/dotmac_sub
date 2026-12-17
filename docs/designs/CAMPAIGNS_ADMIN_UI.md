@@ -108,6 +108,6 @@ staff account. They translate domain errors to HTTP responses.
 
 Staff suppression removal must carry the reviewed suppression ID and version. A fresh unsubscribe invalidates that review even when the suppression row is retained. Started nurture campaigns can be canceled. Pausing is available before sending starts.
 
-Sub pins the verified Starter Campaigns wheel at `0.1.0a2`. The release workflow installed the exact Forgejo artifact and verified composition with Kernel `0.1.0a107` and Durable Timers `0.1.0a2`. Sub's native command and delivery paths remain active until the governed cutover.
+Sub pins the verified Starter Campaigns wheel at `0.1.0a2`. The release workflow installed the exact Forgejo artifact and verified composition with Kernel `0.1.0a107` and Durable Timers `0.1.0a2`. Alembic includes the released tenant-only Campaigns lineage through `ca_0003_recipient_stop` using Sub's existing tenant, role, idempotency and outbox prerequisites. Sub's native command and delivery paths remain active until the governed cutover.
 
 [Starter release verification](https://github.com/michaelayoade/dotmac_starter_mt/actions/runs/50081527595) and [publication record PR](https://github.com/michaelayoade/dotmac_starter_mt/pull/1261).

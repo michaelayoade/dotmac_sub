@@ -60,9 +60,9 @@
     {
       "id": "migration-config",
       "source_path": "alembic.ini",
-      "source_blob_sha256": "50ab0bc6fbdc4cb83199d34e1e1eafd8702c5927665bb2e4cb071514b96c9d42",
+      "source_blob_sha256": "94d30c436601212961d3ae35ab5cf35f87765e1b618dca07d05d70010d10dd34",
       "selector": "whole-file.v1",
-      "extract_sha256": "50ab0bc6fbdc4cb83199d34e1e1eafd8702c5927665bb2e4cb071514b96c9d42"
+      "extract_sha256": "94d30c436601212961d3ae35ab5cf35f87765e1b618dca07d05d70010d10dd34"
     },
     {
       "id": "migration-bindings",

@@ -117,6 +117,7 @@ def test_repository_heads_match_alembics_effective_dependency_heads() -> None:
         {
             "716_campaign_command_receipts",
             "bi_0011_settlement_earmarks",
+            "ca_0003_recipient_stop",
             "cl_0001_collections",
             "ib_0003_transport_refs",
             "nu_0001_numbering",

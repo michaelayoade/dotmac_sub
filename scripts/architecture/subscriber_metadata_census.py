@@ -117,6 +117,8 @@ REVIEWED_FOREIGN_RECEIVERS: Final[frozenset[str]] = frozenset(
         "Project",
         "task",
         "delivery",
+        # Campaign query expressions use the Campaign ORM model class.
+        "Campaign",
         # Sales
         "duplicate",
         "quote",

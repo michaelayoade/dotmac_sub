@@ -17,6 +17,7 @@ the build on drift.
 | schema | module | distribution | import name | owner |
 | --- | --- | --- | --- | --- |
 | `mod_billing` | billing | `dotmac-billing` | `dotmac_billing` | `dotmac_app` |
+| `mod_campaigns` | campaigns | `dotmac-campaigns` | `dotmac_campaigns` | `dotmac_app` |
 | `mod_coll` | collections | `dotmac-collections` | `dotmac_collections` | `dotmac_app` |
 | `mod_inbox` | inbox | `dotmac-inbox` | `dotmac_inbox` | `dotmac_app` |
 | `mod_numbering` | numbering | `dotmac-numbering` | `dotmac_numbering` | `dotmac_app` |
