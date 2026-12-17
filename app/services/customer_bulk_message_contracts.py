@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+BulkMessageChannel = Literal["email", "sms", "push", "whatsapp"]
+
 
 class CustomerMessageFilters(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -38,7 +40,7 @@ class TemplateVariableSource(BaseModel):
 
 class BulkMessageSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    channel: Literal["email", "sms", "push", "whatsapp"]
+    channel: BulkMessageChannel
     template_id: UUID
     selection: CustomerMessageSelection | None = None
     customer_ids: tuple[UUID, ...] = ()
@@ -122,3 +124,70 @@ class BulkSendStatus(BaseModel):
     canceled_count: int = 0
     error: str | None = None
     status_url: str
+
+
+class BulkHistoryState(StrEnum):
+    preparing = "preparing"
+    queued = "queued"
+    sending = "sending"
+    awaiting_confirmation = "awaiting_confirmation"
+    completed = "completed"
+    completed_with_failures = "completed_with_failures"
+    failed = "failed"
+    no_deliveries = "no_deliveries"
+    incomplete_evidence = "incomplete_evidence"
+
+
+BulkRecipientStatus = Literal[
+    "queued",
+    "sending",
+    "awaiting_confirmation",
+    "delivered",
+    "retrying",
+    "failed",
+    "canceled",
+]
+
+
+class BulkRecipientOutcome(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    notification_id: UUID
+    recipient: str
+    status: BulkRecipientStatus
+    delivered_at: datetime | None = None
+    sent_at: datetime | None = None
+    failure_reason: str | None = None
+
+
+class BulkHistoryRow(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    request_id: UUID
+    template_id: UUID | None
+    template_name: str
+    channel: BulkMessageChannel | None
+    requested_at: datetime
+    status: BulkHistoryState
+    recipients: int | None
+    delivered: int | None
+    failed: int | None
+    pending: int | None
+    suppressed: int | None
+    skipped: int | None
+    canceled: int | None
+    evidence_error: Literal["missing_notifications", "invalid_receipt"] | None = None
+    first_sent_at: datetime | None = None
+    last_delivered_at: datetime | None = None
+
+
+class BulkHistoryReceiptEvidence(BaseModel):
+    """Only scalar receipt facts needed by the read projection; no recipient bags."""
+
+    model_config = ConfigDict(frozen=True)
+    request_id: UUID
+    template_id: UUID
+    channel: BulkMessageChannel
+    accepted_at: datetime
+    state: BulkSendState
+    matched_count: int = Field(ge=0)
+    suppressed_count: int = Field(ge=0)
+    skipped_count: int = Field(ge=0)

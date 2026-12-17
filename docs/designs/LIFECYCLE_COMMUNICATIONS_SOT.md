@@ -201,3 +201,93 @@ helpers remain private collaborators in the customer adapter module. The receipt
 owner calls this participant directly. Its module has one declared owner, and
 the permanent dispatcher and materializer both declare receipt-based reliability
 contracts in `app/services/task_reliability.py`.
+
+
+## Bulk message history projection
+
+The Notification Queue breadcrumb links to Templates; Notification History links
+back through Templates and Queue, and opens Bulk history. This history
+is a separate read-only screen at `/admin/notifications/bulk-message-history`.
+Both history routes require notification read and customer send permissions and
+use the authenticated principal ID. They never broaden actor-scoped receipt access.
+
+`communications.customer_bulk_messages` owns typed history queries, rows and
+recipient detail. Receipt identifiers bind sends to notifications; no template/time
+heuristic reconstructs historic sends. Notification state owns current outcomes;
+active confirmed delivery observations supply timestamps. Provider-submitted
+messages remain awaiting confirmation; retryable failures remain pending. Missing
+linked notification evidence fails closed rather than suggesting completion.
+
+Each send is one row. Intended recipients use receipt matched_count. Outcome
+counts deduplicate audience/subscriber identity (falling back to normalized address)
+and prioritize delivered, active work, submitted, failed, canceled. Suppressed and
+skipped counts remain separate receipt facts. Counts are recipients, never attempts.
+Template names are current labels; persisted template UUID and request UUID
+are stable provenance. Unavailable templates retain their identifiers.
+
+History filters by template/reference search, channel, derived status and inclusive
+UTC request-date range before pagination. Stable order is requested time then UUID.
+Metadata filters and exact counts execute in PostgreSQL. With no derived-status
+filter, receipts are paged before expanding membership. SQL window functions
+select one authoritative outcome per recipient, and aggregates return scalar
+summaries. Delivery confirmation lookups run only for the selected receipt page.
+A derived-status filter necessarily aggregates the metadata-matching receipt set
+in PostgreSQL to obtain an exact filtered count; it does not load those recipients
+into Python or query their delivery observations before selecting the page.
+
+Details use SQL deduplication, filtering, count and LIMIT/OFFSET. A separate scalar
+aggregate describes the entire send. Only page recipients are returned; full
+receipt payloads, notification bodies and recipient-ID arrays are not returned
+by history queries. Per-statement freshness can differ during active delivery;
+refresh recomputes from current evidence. Rows remains below each table.
+
+Missing links and malformed receipt metadata become Incomplete evidence rows.
+Unreliable outcome totals and aggregate timestamps are unknown, never zero or
+successful. A damaged receipt does not hide other sends, including across page
+boundaries. Details show only available authoritative recipient observations and
+an explicit reconciliation warning. Structured logs carry only the reference and
+evidence error code. Bulk history navigation requires customer-send permission;
+the destination retains both permissions and authenticated-principal scope.
+
+Migration 715 registers the existing SystemJob model with the aggregate, creates
+the typed ledger only where absent, and adds concurrent receipt-scope and delivery-lookup indexes. Its
+predecessor and fresh-baseline rehearsals, load profiles and recovery procedure
+are documented in docs/runbooks/BULK_HISTORY_QUERY_RECOVERY.md. PostgreSQL tests
+measure 1,000 sends / 100,000 notifications / 300,000 delivery observations and
+a 10,000-recipient send, asserting the selected-page evidence plan and delivery
+index use. The tests use the real Alembic chain, never metadata-created schema.
+
+
+Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
+responses. Refresh deterministically rebuilds from receipts and delivery evidence;
+no projection writes or sends occur. Missing receipt links or count parity are drift
+signals. The bulk-message owner repairs receipt/materialization evidence through
+its existing drain; delivery repairs remain with the notification owner. Historic
+sends without receipts are unavailable and must never be resent to create history.
+
+
+### Local validation for bulk history (2026-12-16)
+
+Repository-wide Ruff lint and formatting, Bandit, targeted owner type checks,
+manifest generation/validation, nine isolated unit cases and twenty focused
+architecture guards passed. The isolated unit harness uses SQLite only as the
+non-authoritative fast lane. Synthetic template previews were checked at 1440px
+and 390px: the table scrolls horizontally on mobile without page overflow.
+
+Full unit/application and integration acceptance remain unverified locally:
+standard conftest cannot import the missing pinned private `dotmac-billing`
+package; installed Kernel is 0.1.0a27 rather than pinned 0.1.0a107. Poetry, make,
+and import-linter are absent, and no disposable TEST_DATABASE_URL is configured.
+A type check following the installed application's imports also reports existing
+TemplateResponse signature errors under its mismatched dependency environment.
+Run all prescribed CI checks in the pinned development environment before
+publication. No deployment or transport was exercised by these local checks.
+
+
+Recipient pagination follow-up: twelve isolated fast-unit cases and twenty
+focused architecture guards passed, including filtered page boundaries, empty
+results, cross-actor denial and summary totals independent of filters. Ruff,
+owner type checks and focused Bandit also passed. Full application/integration
+checks retain the dependency/database blockers above. Updated full-layout
+synthetic templates rendered, but the browser transport was unavailable for a
+fresh interactive check of the new detail controls.

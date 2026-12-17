@@ -654,6 +654,8 @@ class _Audience(BaseModel):
 
 class _SuppressionKey(BaseModel):
     channel: NotificationChannel
+    suppression_id: UUID
+    review_version: int = Field(ge=0)
     address: str = Field(min_length=1, max_length=320)
 
 
@@ -813,6 +815,9 @@ def save_suppression(
                 db=db,
                 channel=key.channel,
                 address=key.address,
+                review=communication_eligibility.MarketingSuppressionReview(
+                    suppression_id=key.suppression_id, version=key.review_version
+                ),
                 audit_actor=actor,
                 idempotency_key=idempotency_key,
             )

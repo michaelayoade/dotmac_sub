@@ -47,6 +47,7 @@ def _team_inbox_contract(
     event_types: tuple[str, ...] = (),
     emits_events: bool = False,
     projections: tuple[str, ...] = (),
+    projection_contracts: tuple[ProjectionContract, ...] | None = None,
     domain_error_codes: tuple[str, ...] = (),
     retryable_codes: tuple[str, ...] = (),
     mapping_owner: str = "Team Inbox transport and web adapters",
@@ -147,7 +148,9 @@ def _team_inbox_contract(
             if has_writer or emits_events
             else None
         ),
-        projections=tuple(
+        projections=projection_contracts
+        if projection_contracts is not None
+        else tuple(
             ProjectionContract(
                 name=name,
                 input_names=input_names,
@@ -216,9 +219,11 @@ DOMAIN = DomainSOT(
             owns=(
                 "durable customer bulk message admission and materialization",
                 "customer bulk message receipt and delivery status",
+                "actor-scoped customer bulk message history",
             ),
             depends_on=(
                 "communications.customer_bulk_message_evaluation",
+                "communications.notification_service",
                 "events.dispatcher",
             ),
             contract=_team_inbox_contract(
@@ -232,6 +237,10 @@ DOMAIN = DomainSOT(
                         "customer bulk message receipt and delivery status",
                         OwnerRole.RESOLVER,
                     ),
+                    (
+                        "actor-scoped customer bulk message history",
+                        OwnerRole.RESOLVER,
+                    ),
                 ),
                 inputs=(
                     AuthorityInput(
@@ -239,6 +248,12 @@ DOMAIN = DomainSOT(
                         owner="communications.customer_bulk_messages",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source="system_jobs rows scoped to job_type customer_bulk_message",
+                    ),
+                    AuthorityInput(
+                        name="bulk delivery outcomes",
+                        owner="communications.notification_service",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="receipt-linked notifications and active notification_deliveries; current state and confirmed timestamps",
                     ),
                     AuthorityInput(
                         name="confirmed message impact",
@@ -255,6 +270,22 @@ DOMAIN = DomainSOT(
                     idempotency="Actor-scoped UUID and canonical request fingerprint replay a receipt before impact revalidation; changed inputs fail closed.",
                     retries="Permanent 60-second outbox drain recovers broker failures and 15-minute stale leases; three bounded preparation attempts; notification retries retain their owner.",
                 ),
+                projection_contracts=(
+                    ProjectionContract(
+                        name="actor-scoped customer bulk message history",
+                        input_names=(
+                            "bulk send receipts",
+                            "bulk delivery outcomes",
+                            "confirmed message impact",
+                        ),
+                        writer="communications.customer_bulk_messages",
+                        freshness="Fresh database read on every request, with refreshed_at and no-store responses.",
+                        stale_behavior="Manual refresh recomputes; unavailable evidence never implies delivered or accepted.",
+                        drift_signal="Missing receipt-linked notifications or mismatch between unique outcomes and materialization counts.",
+                        rebuild_operation="history and history_detail use PostgreSQL metadata paging, window deduplication and aggregates; only page rows return to Python. Missing receipt evidence produces an explicit incomplete row with unknown totals. Refresh rebuilds without transport calls.",
+                        repair_owner="communications.customer_bulk_messages",
+                    ),
+                ),
                 event_types=("customer_bulk_message.changed",),
                 domain_error_codes=(
                     "communications.customer_bulk_messages.idempotency_conflict",
@@ -267,6 +298,9 @@ DOMAIN = DomainSOT(
                 ),
                 test_refs=(
                     "tests/test_customer_bulk_message_receipts.py",
+                    "tests/test_customer_bulk_message_history.py",
+                    "tests/integration/test_bulk_history_postgres.py",
+                    "tests/architecture/test_customer_bulk_message_history_boundary.py",
                     "tests/architecture/test_customer_bulk_message_receipt_boundary.py",
                 ),
             ),

@@ -316,6 +316,12 @@ def _apply_suppression(
             # that hard-bounced.
             db.flush()
             return existing, True
+        if (
+            existing.scope is SuppressionScope.marketing
+            and reason is SuppressionReason.unsubscribe
+        ):
+            existing.review_version += 1
+            db.flush()
         return existing, False
 
     row = CommunicationSuppression(
@@ -453,12 +459,18 @@ def unsuppress_committed(
     )
 
 
+class MarketingSuppressionReview(BaseModel, frozen=True):
+    suppression_id: UUID
+    version: int
+
+
 def _remove_marketing_suppression(
     db: Session,
     *,
     channel: NotificationChannel | str,
     address: str,
     audit_actor: AuditActor | None = None,
+    review: MarketingSuppressionReview | None = None,
 ) -> MarketingSuppressionRemoval:
     """Remove only a marketing-scoped suppression.
 
@@ -481,6 +493,14 @@ def _remove_marketing_suppression(
         return MarketingSuppressionRemoval.ABSENT
     if row.scope is not SuppressionScope.marketing:
         return MarketingSuppressionRemoval.PROTECTED
+    if review is not None and (
+        row.id != review.suppression_id or row.review_version != review.version
+    ):
+        raise DomainError(
+            code="campaign_suppression_review_stale",
+            message="This suppression changed. Refresh the list and review it again.",
+            retryable=False,
+        )
     if audit_actor is not None:
         _stage_suppression_audit(
             db, actor=audit_actor, action="remove_suppression", suppression_id=row.id
@@ -497,6 +517,7 @@ def remove_marketing_suppression_committed(
     address: str,
     audit_actor: AuditActor | None = None,
     idempotency_key: str | None = None,
+    review: MarketingSuppressionReview | None = None,
 ) -> MarketingSuppressionRemoval:
     def operation() -> MarketingSuppressionRemoval:
         resolved = _coerce_channel(channel)
@@ -505,12 +526,21 @@ def remove_marketing_suppression_committed(
             db,
             actor_id=audit_actor.actor_id if audit_actor else None,
             request_key=idempotency_key,
-            inputs=("unsuppress", resolved.value, normalized),
+            inputs=("unsuppress", resolved.value, normalized)
+            + (
+                (str(review.suppression_id), review.version)
+                if review is not None
+                else ()
+            ),
         )
         if replay is not None and replay.original is not None:
             return _RemovalReceipt.model_validate(replay.original).outcome
         outcome = _remove_marketing_suppression(
-            db, channel=resolved, address=normalized, audit_actor=audit_actor
+            db,
+            channel=resolved,
+            address=normalized,
+            audit_actor=audit_actor,
+            review=review,
         )
         if replay is not None:
             db.add(replay.receipt(result=_RemovalReceipt(outcome=outcome)))

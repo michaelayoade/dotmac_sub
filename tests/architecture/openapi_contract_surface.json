@@ -178,7 +178,9 @@
     "header:idempotency-key",
     "header:x-api-key",
     "query:address!",
-    "query:channel!"
+    "query:channel!",
+    "query:review_version!",
+    "query:suppression_id!"
    ],
    "request": null,
    "responses": {
@@ -20263,7 +20265,7 @@
   "CollectionAccountUpdate": "eb2028592039",
   "CommunicationIntentRead": "7fe15f4f123f",
   "CommunicationSuppressionCreate": "eb2ddd09e40e",
-  "CommunicationSuppressionRead": "db0971c9301f",
+  "CommunicationSuppressionRead": "56242bf1f1a1",
   "ComplaintResolutionScope": "81152caf4ba0",
   "CompletionCriteriaInput": "a5711cc1352e",
   "CompletionCriterionInput": "dea8a6857f68",

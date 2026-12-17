@@ -1554,8 +1554,8 @@
         "app/services/integrations/erp_admin.py:175",
         "app/tasks/bandwidth.py:65",
         "app/web/admin/sales_campaigns.py:600",
-        "app/web/admin/sales_campaigns.py:983",
-        "templates/admin/sales/campaigns.html:182"
+        "app/web/admin/sales_campaigns.py:988",
+        "templates/admin/sales/campaigns.html:184"
       ]
     },
     {
@@ -8605,7 +8605,8 @@
         "app/services/crm_reporting.py:915",
         "app/services/crm_reporting.py:940",
         "app/services/crm_reporting.py:958",
-        "app/services/customer_bulk_message_contracts.py:41",
+        "app/services/customer_bulk_message_contracts.py:10",
+        "app/services/customer_bulk_messages.py:553",
         "app/services/customer_canonical_profile_patch.py:25",
         "app/services/customer_experience_handoffs.py:207",
         "app/services/customer_identity_normalization.py:10",
@@ -8715,7 +8716,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:5897",
+        "app/services/sot_registry/domains/notifications_communications.py:5931",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8853,7 +8854,8 @@
         "app/web/admin/network_monitoring.py:315",
         "app/web/admin/network_monitoring.py:329",
         "app/web/admin/network_monitoring.py:330",
-        "app/web/admin/notifications.py:1073",
+        "app/web/admin/notifications.py:1080",
+        "app/web/admin/notifications.py:1625",
         "app/web/admin/reports.py:3599",
         "app/web/admin/reports.py:3602",
         "app/web/admin/resellers.py:508",
@@ -8915,8 +8917,9 @@
         "templates/admin/notifications/_template_preview.html:8",
         "templates/admin/notifications/alert_policies.html:115",
         "templates/admin/notifications/alert_policies.html:116",
-        "templates/admin/notifications/history.html:66",
-        "templates/admin/notifications/queue.html:59",
+        "templates/admin/notifications/bulk_history.html:16",
+        "templates/admin/notifications/history.html:58",
+        "templates/admin/notifications/queue.html:61",
         "templates/admin/notifications/template_form.html:219",
         "templates/admin/notifications/templates_list.html:104",
         "templates/admin/referrals/detail.html:61",
@@ -9363,7 +9366,7 @@
         "app/models/ai_intake.py:88",
         "app/models/billing.py:2762",
         "app/models/billing.py:2763",
-        "app/models/notification.py:392",
+        "app/models/notification.py:399",
         "app/models/oauth_token.py:42",
         "app/models/oauth_token.py:48",
         "app/models/operational_escalation.py:203",
@@ -27178,7 +27181,7 @@
       "method": "GET",
       "path": "/admin/notifications",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:297",
+      "source": "app/web/admin/notifications.py:304",
       "handler": "notifications_menu",
       "permissions": [],
       "calls": [
@@ -27190,7 +27193,7 @@
       "method": "GET",
       "path": "/admin/notifications/alert-policies",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:839",
+      "source": "app/web/admin/notifications.py:846",
       "handler": "alert_policies_list",
       "permissions": [
         "notification:read"
@@ -27204,7 +27207,7 @@
       "method": "POST",
       "path": "/admin/notifications/alert-policies",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:905",
+      "source": "app/web/admin/notifications.py:912",
       "handler": "alert_policy_create",
       "permissions": [
         "notification:write"
@@ -27219,7 +27222,7 @@
       "method": "GET",
       "path": "/admin/notifications/alert-policies/new",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:879",
+      "source": "app/web/admin/notifications.py:886",
       "handler": "alert_policy_new",
       "permissions": [
         "notification:write"
@@ -27233,7 +27236,7 @@
       "method": "GET",
       "path": "/admin/notifications/alert-policies/{policy_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:960",
+      "source": "app/web/admin/notifications.py:967",
       "handler": "alert_policy_detail",
       "permissions": [
         "notification:read"
@@ -27247,7 +27250,7 @@
       "method": "POST",
       "path": "/admin/notifications/alert-policies/{policy_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:998",
+      "source": "app/web/admin/notifications.py:1005",
       "handler": "alert_policy_update",
       "permissions": [
         "notification:write"
@@ -27262,7 +27265,7 @@
       "method": "POST",
       "path": "/admin/notifications/alert-policies/{policy_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1057",
+      "source": "app/web/admin/notifications.py:1064",
       "handler": "alert_policy_delete",
       "permissions": [
         "notification:write"
@@ -27276,7 +27279,7 @@
       "method": "POST",
       "path": "/admin/notifications/alert-policies/{policy_id}/steps",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1068",
+      "source": "app/web/admin/notifications.py:1075",
       "handler": "alert_policy_step_create",
       "permissions": [
         "notification:write"
@@ -27290,7 +27293,7 @@
       "method": "POST",
       "path": "/admin/notifications/alert-policies/{policy_id}/steps/{step_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1099",
+      "source": "app/web/admin/notifications.py:1106",
       "handler": "alert_policy_step_delete",
       "permissions": [
         "notification:write"
@@ -27302,9 +27305,35 @@
     },
     {
       "method": "GET",
+      "path": "/admin/notifications/bulk-message-history",
+      "tab": "notifications",
+      "source": "app/web/admin/notifications.py:1622",
+      "handler": "notification_bulk_history",
+      "permissions": [
+        "communications:customer:send",
+        "notification:read"
+      ],
+      "calls": [],
+      "disposition": "Preserved specialised action"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/notifications/bulk-message-history/{request_id}",
+      "tab": "notifications",
+      "source": "app/web/admin/notifications.py:1679",
+      "handler": "notification_bulk_history_detail",
+      "permissions": [
+        "communications:customer:send",
+        "notification:read"
+      ],
+      "calls": [],
+      "disposition": "Preserved specialised action"
+    },
+    {
+      "method": "GET",
       "path": "/admin/notifications/channels",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:366",
+      "source": "app/web/admin/notifications.py:373",
       "handler": "notification_channel_policy_page",
       "permissions": [
         "notification:read"
@@ -27318,7 +27347,7 @@
       "method": "POST",
       "path": "/admin/notifications/channels",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:391",
+      "source": "app/web/admin/notifications.py:398",
       "handler": "notification_channel_policy_save",
       "permissions": [
         "notification:write"
@@ -27332,7 +27361,7 @@
       "method": "GET",
       "path": "/admin/notifications/history",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:799",
+      "source": "app/web/admin/notifications.py:806",
       "handler": "notification_history",
       "permissions": [
         "notification:read"
@@ -27347,7 +27376,7 @@
       "method": "GET",
       "path": "/admin/notifications/inbox/{notification_id}/open",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:303",
+      "source": "app/web/admin/notifications.py:310",
       "handler": "notification_inbox_open",
       "permissions": [],
       "calls": [],
@@ -27357,7 +27386,7 @@
       "method": "GET",
       "path": "/admin/notifications/oncall-rotations",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1382",
+      "source": "app/web/admin/notifications.py:1389",
       "handler": "oncall_rotations_list",
       "permissions": [
         "notification:read"
@@ -27371,7 +27400,7 @@
       "method": "POST",
       "path": "/admin/notifications/oncall-rotations",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1412",
+      "source": "app/web/admin/notifications.py:1419",
       "handler": "oncall_rotation_create",
       "permissions": [
         "notification:write"
@@ -27386,7 +27415,7 @@
       "method": "GET",
       "path": "/admin/notifications/oncall-rotations/{rotation_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1458",
+      "source": "app/web/admin/notifications.py:1465",
       "handler": "oncall_rotation_detail",
       "permissions": [
         "notification:read"
@@ -27400,7 +27429,7 @@
       "method": "POST",
       "path": "/admin/notifications/oncall-rotations/{rotation_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1493",
+      "source": "app/web/admin/notifications.py:1500",
       "handler": "oncall_rotation_update",
       "permissions": [
         "notification:write"
@@ -27415,7 +27444,7 @@
       "method": "POST",
       "path": "/admin/notifications/oncall-rotations/{rotation_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1543",
+      "source": "app/web/admin/notifications.py:1550",
       "handler": "oncall_rotation_delete",
       "permissions": [
         "notification:write"
@@ -27429,7 +27458,7 @@
       "method": "POST",
       "path": "/admin/notifications/oncall-rotations/{rotation_id}/members",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1556",
+      "source": "app/web/admin/notifications.py:1563",
       "handler": "oncall_rotation_member_create",
       "permissions": [
         "notification:write"
@@ -27443,7 +27472,7 @@
       "method": "POST",
       "path": "/admin/notifications/oncall-rotations/{rotation_id}/members/{member_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1583",
+      "source": "app/web/admin/notifications.py:1590",
       "handler": "oncall_rotation_member_delete",
       "permissions": [
         "notification:write"
@@ -27457,7 +27486,7 @@
       "method": "POST",
       "path": "/admin/notifications/payment-email-adoption",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:90",
+      "source": "app/web/admin/notifications.py:97",
       "handler": "payment_email_adoption_run",
       "permissions": [
         "notification:write"
@@ -27469,7 +27498,7 @@
       "method": "GET",
       "path": "/admin/notifications/payment-email-adoption/parity",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:80",
+      "source": "app/web/admin/notifications.py:87",
       "handler": "payment_email_adoption_parity",
       "permissions": [
         "notification:read"
@@ -27481,7 +27510,7 @@
       "method": "POST",
       "path": "/admin/notifications/payment-email-cutover",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:193",
+      "source": "app/web/admin/notifications.py:200",
       "handler": "payment_email_cutover_run",
       "permissions": [
         "notification:write"
@@ -27493,7 +27522,7 @@
       "method": "POST",
       "path": "/admin/notifications/payment-email-cutover/pause",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:230",
+      "source": "app/web/admin/notifications.py:237",
       "handler": "payment_email_composition_pause",
       "permissions": [
         "notification:write"
@@ -27505,7 +27534,7 @@
       "method": "GET",
       "path": "/admin/notifications/payment-email-templates/{code}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:134",
+      "source": "app/web/admin/notifications.py:141",
       "handler": "payment_email_template_detail",
       "permissions": [
         "notification:read"
@@ -27517,7 +27546,7 @@
       "method": "POST",
       "path": "/admin/notifications/payment-email-templates/{code}/publish",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:152",
+      "source": "app/web/admin/notifications.py:159",
       "handler": "payment_email_template_publish",
       "permissions": [
         "notification:write"
@@ -27529,7 +27558,7 @@
       "method": "GET",
       "path": "/admin/notifications/queue",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:763",
+      "source": "app/web/admin/notifications.py:770",
       "handler": "notification_queue",
       "permissions": [
         "notification:read"
@@ -27544,7 +27573,7 @@
       "method": "GET",
       "path": "/admin/notifications/setup",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:341",
+      "source": "app/web/admin/notifications.py:348",
       "handler": "notification_bulk_setup",
       "permissions": [
         "notification:read"
@@ -27558,7 +27587,7 @@
       "method": "GET",
       "path": "/admin/notifications/sla-policies",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1141",
+      "source": "app/web/admin/notifications.py:1148",
       "handler": "sla_policies_list",
       "permissions": [
         "notification:read"
@@ -27572,7 +27601,7 @@
       "method": "POST",
       "path": "/admin/notifications/sla-policies",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1189",
+      "source": "app/web/admin/notifications.py:1196",
       "handler": "sla_policy_create",
       "permissions": [
         "notification:write"
@@ -27587,7 +27616,7 @@
       "method": "GET",
       "path": "/admin/notifications/sla-policies/new",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1168",
+      "source": "app/web/admin/notifications.py:1175",
       "handler": "sla_policy_new",
       "permissions": [
         "notification:write"
@@ -27601,7 +27630,7 @@
       "method": "GET",
       "path": "/admin/notifications/sla-policies/{policy_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1253",
+      "source": "app/web/admin/notifications.py:1260",
       "handler": "sla_policy_detail",
       "permissions": [
         "notification:read"
@@ -27615,7 +27644,7 @@
       "method": "POST",
       "path": "/admin/notifications/sla-policies/{policy_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1283",
+      "source": "app/web/admin/notifications.py:1290",
       "handler": "sla_policy_update",
       "permissions": [
         "notification:write"
@@ -27630,7 +27659,7 @@
       "method": "POST",
       "path": "/admin/notifications/sla-policies/{policy_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:1353",
+      "source": "app/web/admin/notifications.py:1360",
       "handler": "sla_policy_delete",
       "permissions": [
         "notification:write"
@@ -27644,7 +27673,7 @@
       "method": "GET",
       "path": "/admin/notifications/templates",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:411",
+      "source": "app/web/admin/notifications.py:418",
       "handler": "notification_templates_list",
       "permissions": [
         "notification:read"
@@ -27659,7 +27688,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:491",
+      "source": "app/web/admin/notifications.py:498",
       "handler": "notification_template_create",
       "permissions": [
         "notification:write"
@@ -27674,7 +27703,7 @@
       "method": "GET",
       "path": "/admin/notifications/templates/new",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:468",
+      "source": "app/web/admin/notifications.py:475",
       "handler": "notification_template_new",
       "permissions": [
         "notification:write"
@@ -27688,7 +27717,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/preview",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:677",
+      "source": "app/web/admin/notifications.py:684",
       "handler": "notification_template_unsaved_preview",
       "permissions": [
         "notification:write"
@@ -27702,7 +27731,7 @@
       "method": "DELETE",
       "path": "/admin/notifications/templates/{template_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:736",
+      "source": "app/web/admin/notifications.py:743",
       "handler": "notification_template_delete",
       "permissions": [
         "notification:write"
@@ -27716,7 +27745,7 @@
       "method": "GET",
       "path": "/admin/notifications/templates/{template_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:543",
+      "source": "app/web/admin/notifications.py:550",
       "handler": "notification_template_detail",
       "permissions": [
         "notification:read"
@@ -27730,7 +27759,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/{template_id}",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:577",
+      "source": "app/web/admin/notifications.py:584",
       "handler": "notification_template_update",
       "permissions": [
         "notification:write"
@@ -27745,7 +27774,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/{template_id}/delete",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:736",
+      "source": "app/web/admin/notifications.py:743",
       "handler": "notification_template_delete",
       "permissions": [
         "notification:write"
@@ -27759,7 +27788,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/{template_id}/preview",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:705",
+      "source": "app/web/admin/notifications.py:712",
       "handler": "notification_template_preview",
       "permissions": [
         "notification:write"
@@ -27773,7 +27802,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/{template_id}/test",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:635",
+      "source": "app/web/admin/notifications.py:642",
       "handler": "notification_template_test",
       "permissions": [
         "notification:write"
@@ -27787,7 +27816,7 @@
       "method": "POST",
       "path": "/admin/notifications/templates/{template_id}/toggle",
       "tab": "notifications",
-      "source": "app/web/admin/notifications.py:448",
+      "source": "app/web/admin/notifications.py:455",
       "handler": "notification_template_toggle",
       "permissions": [
         "notification:write"
@@ -35549,7 +35578,7 @@
     "app/web/admin/customer_regions.py": "eaa7c3d769b5cbcd55baf7ac4b80b6901530692eeb91317c9c7f0a2ec75f9370",
     "app/web/admin/inbox.py": "6ca2ddb99deedfae09ae47d50a3eaf7028b91207186bdd7a7c65dcadcbdc5213",
     "app/web/admin/integrations.py": "25d48216689cc3b1d953d00dcf3659c9998f47505a77eb8eeeda7a099974e4b1",
-    "app/web/admin/notifications.py": "4cef64da29d92b150e6600a95a5fe4939589ee61a3aa6c69ed5874119ddf91bd",
+    "app/web/admin/notifications.py": "ca3763f0ffae0d4814b31fc4b9aead823f7a86c1a792db53954110625f882be8",
     "app/web/admin/payment_configuration_actions.py": "4f29a8e62f6d5bd5060476793af4a54e1132450e429064877ff1c4bcd74e916d",
     "app/web/admin/resellers.py": "1a44f8802abf8396db3afefb9a0a19d396136408db4466c380c1a7e49c4bc9a3",
     "app/web/admin/service_teams.py": "59a1edbc51999206a97e974af33da8a65915601feef84d3b627519591e25fb05",

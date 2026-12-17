@@ -301,6 +301,41 @@ def test_campaign_suppression_commands_audit_the_canonical_actor(
     assert all(row.actor_label == actor.label for row in audit)
 
 
+def test_new_unsubscribe_invalidates_staff_suppression_review(
+    db_session: Session,
+) -> None:
+    address = "renewed@example.com"
+    original = eligibility.suppress_committed(
+        db=db_session, channel=EMAIL, address=address, reason=SuppressionReason.manual
+    )
+    review = eligibility.MarketingSuppressionReview(
+        suppression_id=original.id, version=original.review_version
+    )
+
+    renewed = eligibility.suppress_committed(
+        db=db_session, channel=EMAIL, address=address
+    )
+    assert renewed.id == review.suppression_id
+    assert renewed.review_version == review.version + 1
+
+    with pytest.raises(eligibility.DomainError) as stale:
+        eligibility.remove_marketing_suppression_committed(
+            db=db_session, channel=EMAIL, address=address, review=review
+        )
+    assert stale.value.code == "campaign_suppression_review_stale"
+    assert (
+        eligibility.remove_marketing_suppression_committed(
+            db=db_session,
+            channel=EMAIL,
+            address=address,
+            review=eligibility.MarketingSuppressionReview(
+                suppression_id=renewed.id, version=renewed.review_version
+            ),
+        )
+        is eligibility.MarketingSuppressionRemoval.REMOVED
+    )
+
+
 def test_staff_suppression_actor_refuses_a_subscriber(db_session: Session) -> None:
     with pytest.raises(HTTPException) as refused:
         require_staff_audit_actor(

@@ -1521,9 +1521,9 @@ def _require_pause_or_cancel(
     campaign: Campaign | CampaignDetailRead, *, proposed_status: str
 ) -> None:
     allowed_sources = {CampaignStatus.scheduled.value}
-    if campaign.campaign_type == CampaignType.nurture.value:
-        allowed_sources.add(CampaignStatus.completed.value)
     if proposed_status == CampaignStatus.canceled.value:
+        if campaign.campaign_type == CampaignType.nurture.value:
+            allowed_sources.add(CampaignStatus.completed.value)
         allowed_sources.update(
             {
                 CampaignStatus.draft.value,
@@ -1531,7 +1531,10 @@ def _require_pause_or_cancel(
                 CampaignStatus.failed.value,
             }
         )
-    if campaign.status not in allowed_sources:
+    if campaign.status not in allowed_sources or (
+        proposed_status == CampaignStatus.paused.value
+        and campaign.sending_started_at is not None
+    ):
         raise DomainError(
             code="campaign_transition_unavailable",
             message="This action is unavailable from the campaign's current status.",

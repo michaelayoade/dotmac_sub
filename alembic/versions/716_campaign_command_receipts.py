@@ -6,13 +6,17 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "715_campaign_command_receipts"
-down_revision = "714_ncc_filing_profiles"
+revision = "716_campaign_command_receipts"
+down_revision = "715_bulk_history_query_indexes"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "communication_suppressions",
+        sa.Column("review_version", sa.Integer(), nullable=False, server_default="0"),
+    )
     op.create_table(
         "campaign_command_receipts",
         sa.Column("actor_id", sa.String(120), primary_key=True),
@@ -24,3 +28,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("campaign_command_receipts")
+    op.drop_column("communication_suppressions", "review_version")

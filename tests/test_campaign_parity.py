@@ -1280,3 +1280,26 @@ def test_staff_send_refuses_paused_or_scheduled_campaigns(
             confirmation_token="b" * 64,
             require_review=True,
         )
+
+
+def test_staff_can_cancel_but_cannot_pause_a_started_nurture(
+    db_session: Session,
+) -> None:
+    campaign = _campaign(db_session, campaign_type="nurture")
+    campaign.status = CampaignStatus.completed.value
+    db_session.flush()
+
+    with pytest.raises(DomainError, match="unavailable"):
+        comms_campaigns.update_campaign(
+            db=db_session,
+            campaign_id=campaign.id,
+            payload=CampaignUpdate(status=CampaignStatus.paused.value),
+            require_review=True,
+        )
+    canceled = comms_campaigns.update_campaign(
+        db=db_session,
+        campaign_id=campaign.id,
+        payload=CampaignUpdate(status=CampaignStatus.canceled.value),
+        require_review=True,
+    )
+    assert canceled.status == CampaignStatus.canceled.value

@@ -1,0 +1,19 @@
+<nav aria-label="Breadcrumb" class="mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+    <a href="/admin/system" class="hover:underline">System</a>
+    <span aria-hidden="true">/</span>
+    <a href="/admin/notifications/templates" class="hover:underline">Notification Templates</a>
+    {% if breadcrumb_page != 'queue' %}
+    <span aria-hidden="true">/</span>
+    <a href="/admin/notifications/queue" class="hover:underline">Notification Queue</a>
+    {% endif %}
+    {% if breadcrumb_page in ['bulk', 'bulk_detail'] %}
+    <span aria-hidden="true">/</span>
+    <a href="/admin/notifications/history" class="hover:underline">Notification History</a>
+    {% endif %}
+    {% if breadcrumb_page == 'bulk_detail' %}
+    <span aria-hidden="true">/</span>
+    <a href="/admin/notifications/bulk-message-history" class="hover:underline">Bulk history</a>
+    {% endif %}
+    <span aria-hidden="true">/</span>
+    <span aria-current="page">{{ breadcrumb_title }}</span>
+</nav>

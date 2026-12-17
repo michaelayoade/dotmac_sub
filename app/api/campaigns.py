@@ -500,6 +500,8 @@ def create_campaign_suppression(
 )
 def delete_campaign_suppression(
     channel: NotificationChannel,
+    suppression_id: UUID,
+    review_version: int = Query(ge=0),
     address: str = Query(min_length=1, max_length=320),
     idempotency_key: str | None = Header(default=None, min_length=1, max_length=120),
     actor: AuditActor = Depends(require_staff_audit_actor),
@@ -510,6 +512,9 @@ def delete_campaign_suppression(
                 db=db,
                 channel=channel,
                 address=address,
+                review=communication_eligibility.MarketingSuppressionReview(
+                    suppression_id=suppression_id, version=review_version
+                ),
                 audit_actor=actor,
                 idempotency_key=idempotency_key,
             )

@@ -104,3 +104,5 @@ The typed staff send and schedule commands own their transaction. A failure
 while recording the receipt rolls back the campaign, audit evidence and any
 queued intents. API adapters open a fresh command session after resolving the
 staff account. They translate domain errors to HTTP responses.
+
+Staff suppression removal must carry the reviewed suppression ID and version. A fresh unsubscribe invalidates that review even when the suppression row is retained. Started nurture campaigns can be canceled. Pausing is available before sending starts.
