@@ -274,7 +274,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Publish a reviewed draft to activate it for future forms, or pause a published script immediately when its behavior needs to stop. Retire only when the script should never run again.",
         "In Server scripts, bind JavaScript to one registered target and server event; request typed owner actions instead of direct database writes.",
         "Review runtime readiness before publication: server scripts require the isolated digest-pinned runtime and typed owner-command adapter.",
-        "Review recent execution evidence in run history to find failed runs, then open a run to inspect the affected record, steps, and error details.",
+        "In run history, search by event or affected record, filter by status, sort the visible columns, and move through the bounded pages. Open a run to inspect its affected record, steps, and error details.",
         "If you have retry permission, continue a failed run; successful steps are skipped, and the retry result is recorded.",
         notes=(
             "Workflow and rule refer to the same central event-to-action mechanism; the technical /rules routes remain for compatibility.",
