@@ -505,6 +505,11 @@ The legacy `subscriber` principal remains fail-closed and requires both an
 active Subscriber and an active matching ResellerUser membership. Redis carries
 the exact typed binding but never supplies authentication authority.
 
+Staff campaign confirmation is bound to an actor and reviewed scope. A manual
+batch grants no permission to drain the remaining audience. Campaigns and
+Eligibility serialize final transport admission with cancellation and
+suppression, using the current subscriber opt-in and destination.
+
 <!-- BEGIN GENERATED SOT MANIFEST -->
 ## Contracted Ownership Manifest
 

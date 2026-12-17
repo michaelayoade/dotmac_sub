@@ -767,12 +767,11 @@ def update_campaign(
     review_actor: AuditActor | None = None,
 ) -> Campaign:
     campaign = _campaign_for_update_or_404(db, campaign_id)
-    if (
-        campaign.status == CampaignStatus.sending.value
-        and payload.status != CampaignStatus.canceled.value
-    ):
-        raise CampaignStateConflict("Sending campaigns cannot be edited")
     changes = payload.model_dump(exclude_unset=True)
+    if campaign.status == CampaignStatus.sending.value and (
+        payload.status != CampaignStatus.canceled.value or changes.keys() != {"status"}
+    ):
+        raise CampaignStateConflict("Sending campaigns can only be canceled")
     if require_review:
         if payload.status == CampaignStatus.scheduled.value:
             if confirmation_token is None:

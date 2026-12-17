@@ -2674,13 +2674,13 @@ DOMAIN = DomainSOT(
                         name="delivery eligibility",
                         owner="communications.eligibility",
                         kind=AuthorityKind.CONTROL_INPUT,
-                        source="Normalized destination and current marketing suppression scope.",
+                        source="Current subscriber opt-in, normalized destination and marketing suppression scope.",
                     ),
                     AuthorityInput(
                         name="staff review",
                         owner="communications.campaigns",
                         kind=AuthorityKind.CONTROL_INPUT,
-                        source="Owner-issued impact preview with authenticated staff identity.",
+                        source="Owner-signed impact preview bound to staff identity, action, scope and expiry.",
                     ),
                 ),
                 transaction=TransactionContract(
@@ -2693,7 +2693,7 @@ DOMAIN = DomainSOT(
                     ),
                     locking=(
                         "Actor and request key serialize receipt lookup on PostgreSQL; "
-                        "the locked campaign row serializes admission and audience changes."
+                        "the campaign row serializes staff scope, cancellation and final transport admission."
                     ),
                     idempotency=(
                         "An exact staff retry with a supplied key returns the stored outcome. "

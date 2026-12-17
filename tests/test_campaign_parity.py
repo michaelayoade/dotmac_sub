@@ -1199,6 +1199,16 @@ def test_staff_schedule_replays_the_original_result(db_session: Session) -> None
         == 1
     )
 
+    _subscriber(db_session, email="joined-after-schedule@example.com")
+    report = comms_campaigns.process_due_campaigns(db=db_session, now=scheduled_at)
+    assert report["queued"] == 1
+    assert [
+        recipient.address
+        for recipient in comms_campaigns.list_campaign_recipients(
+            db_session, campaign_id
+        )
+    ] == ["schedule-replay@example.com"]
+
 
 def test_due_campaign_reconciles_changed_membership_and_destination(
     db_session: Session,

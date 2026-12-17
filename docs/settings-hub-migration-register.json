@@ -7673,7 +7673,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/comms_campaigns.py:1532",
+        "app/services/comms_campaigns.py:1531",
         "app/services/comms_campaigns.py:189"
       ]
     },
@@ -8591,7 +8591,7 @@
         "app/services/billing_payment_receipts.py:92",
         "app/services/channel_health_contracts.py:29",
         "app/services/channel_health_contracts.py:52",
-        "app/services/comms_campaigns.py:1217",
+        "app/services/comms_campaigns.py:1216",
         "app/services/control_relationships.py:106",
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",

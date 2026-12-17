@@ -1123,6 +1123,26 @@ url = "https://registry.dotmac.io/api/packages/dotmac/pypi/simple"
 reference = "forgejo"
 
 [[package]]
+name = "dotmac-campaigns"
+version = "0.1.0a2"
+description = "Provider-neutral outbound campaign lifecycle, immutable audiences and ordered recipient progression"
+optional = false
+python-versions = ">=3.11,<3.14"
+groups = ["main"]
+files = [
+    {file = "dotmac_campaigns-0.1.0a2-py3-none-any.whl", hash = "sha256:85f67a5eb9939d7f0dc0c9c21365699aa2b7a2366ff6af4f0cf7af50378772c3"},
+]
+
+[package.dependencies]
+dotmac-kernel = ">=0.1.0a73"
+sqlalchemy = ">=2.0,<3.0"
+
+[package.source]
+type = "legacy"
+url = "https://registry.dotmac.io/api/packages/dotmac/pypi/simple"
+reference = "forgejo"
+
+[[package]]
 name = "dotmac-collections"
 version = "0.1.0a1"
 description = "DotMac dual-plane collections policy and case owner"
@@ -6283,4 +6303,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.13"
-content-hash = "dc1c02197f9b7b1354c17ba190425b7457b0ec507027f3f72a280aa509420260"
+content-hash = "7ff43371816376a8dfe1e3e4375f1e1746d41d895fdd7be9e1dfb8829ec59f23"
