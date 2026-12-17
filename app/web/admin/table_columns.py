@@ -15,10 +15,14 @@ from app.models.subscription_engine import SettingValueType
 from app.schemas.settings import DomainSettingUpdate
 from app.services import domain_settings, table_views
 from app.services.audit_helpers import resolve_actor_label_from_db
-from app.services.auth_dependencies import require_permission
+from app.services.auth_dependencies import (
+    require_permission,
+    require_permission_admission,
+)
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.owner_commands import CommandContext
+from app.services.permission_admission import PermissionAdmission
 
 router = APIRouter(prefix="/system/table-columns", tags=["web-admin-table-columns"])
 templates = Jinja2Templates(directory="templates")
@@ -96,7 +100,9 @@ def save_table_columns_settings(
     column_order: str = Form(...),
     policy_fingerprint: str = Form(...),
     db: Session = Depends(get_db),
-    auth: dict[str, object] = Depends(require_permission("system:settings:write")),
+    admission: PermissionAdmission = Depends(
+        require_permission_admission("system:settings:write")
+    ),
 ) -> Response:
     table = _table_for_module(module_key)
     try:
@@ -106,7 +112,7 @@ def save_table_columns_settings(
             enabled_columns=enabled_columns,
             default_columns=default_columns,
         )
-        principal_id = str(auth["principal_id"])
+        principal_id = str(admission.principal_id)
         if not resolve_actor_label_from_db(db, principal_id, AuditActorType.user):
             raise ValueError("Staff identity could not be verified.")
         command_id = uuid4()
@@ -136,7 +142,7 @@ def save_table_columns_settings(
                 ),
             ),
         )
-    except (DomainError, ValueError, KeyError) as exc:
+    except (DomainError, ValueError) as exc:
         db_session_adapter.discard_failed_transaction(db)
         error = exc.message if isinstance(exc, DomainError) else str(exc)
         return templates.TemplateResponse(
