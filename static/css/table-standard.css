@@ -1,0 +1,20 @@
+/* Keep the five-column default inside the table's available width. */
+.dmui-table:not(.dmui-table--wide) {
+    min-width: 0;
+    width: 100%;
+    table-layout: fixed;
+}
+
+.dmui-table:not(.dmui-table--wide) :is(th, td) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* On picker-managed tables, the user's choice controls responsive cells too. */
+.dmui-table :is(th, td):not([hidden]) {
+    display: table-cell !important;
+}
+
+.dmui-table :is(th, td)[hidden] {
+    display: none !important;
+}

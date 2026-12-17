@@ -49,6 +49,7 @@
     <!-- Compiled CSS (includes Tailwind + fonts + custom styles) -->
     <link rel="stylesheet" href="/static/css/main.css?v=20261210a" />
     <link rel="stylesheet" href="/static/css/design-system.css?v=20260914a" />
+    <link rel="stylesheet" href="/static/css/table-standard.css?v=20261214a" />
 
     <!-- Runtime admin-configurable brand theme (overrides above) -->
     <link rel="stylesheet" href="/branding/theme.css" />
@@ -104,8 +105,10 @@
 
     {% block head %}{% endblock %}
 </head>
+{% set table_auth = request.state.auth if request is defined and request.state.auth is defined else {} %}
 <body class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100 antialiased"
-      hx-ext="loading-states">
+      hx-ext="loading-states"
+      data-dmui-table-scope="{{ table_auth.get('principal_type', 'anonymous') }}:{{ table_auth.get('principal_id', 'anonymous') }}">
 
     {% block body %}
     <main>
@@ -465,5 +468,24 @@
             } catch (e) {}
         });
     </script>
+    <script>
+        function migrateLegacyGridColumns() {
+            document.querySelectorAll('table[data-dmui-legacy-grid]').forEach(function (table) {
+                const id = table.getAttribute('data-dmui-table');
+                const scope = document.body.getAttribute('data-dmui-table-scope') || 'browser';
+                const nextKey = 'dmui.table.v1:' + scope + ':' + id;
+                try {
+                    if (localStorage.getItem(nextKey) !== null) return;
+                    const old = JSON.parse(localStorage.getItem('dg_' + id));
+                    if (Array.isArray(old) && old.length && old.every(key => typeof key === 'string')) {
+                        localStorage.setItem(nextKey, JSON.stringify(old));
+                    }
+                } catch (_error) { /* Preference storage is optional. */ }
+            });
+        }
+        document.addEventListener('DOMContentLoaded', migrateLegacyGridColumns);
+        document.addEventListener('htmx:afterSwap', migrateLegacyGridColumns);
+    </script>
+    <script src="{{ dotmac_ui_table_columns_url }}"></script>
 </body>
 </html>

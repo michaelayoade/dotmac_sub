@@ -16,7 +16,7 @@
            {"key": "email", "label": "Email", "hidden": true},
            {"key": "status", "label": "Status"},
            {"key": "created_at", "label": "Created", "sortable": true},
-           {"key": "actions", "label": "", "align": "right", "always_visible": true},
+           {"key": "actions", "label": "Actions", "align": "right"},
        ],
        color="amber",
        htmx_url="/admin/customers",
@@ -35,7 +35,7 @@
    {% endcall %}
 
    IMPORTANT: Cell order in the call block MUST match column order in the columns list.
-   Hidden columns still occupy DOM positions — x-show keeps alignment correct.
+   The shared picker reads headers and hides cells by their DOM position.
 
    Parameters:
    - table_id: Unique ID for the table (used for HTMX targets and localStorage)
@@ -45,7 +45,7 @@
        label (str):          Header text
        sortable (bool):      Enable sort button (default: false)
        hidden (bool):        Hidden by default in column picker (default: false)
-       always_visible (bool): Cannot be toggled off (default: false)
+       Every column, including Actions, can be toggled in the shared picker.
        align (str):          "left" | "center" | "right" (default: "left")
        class (str):          Extra CSS classes for the <th>
    - color: Module accent color (default: "slate")
@@ -69,6 +69,7 @@
 #}
 
 {% from "components/ui/macros.html" import status_badge %}
+{% from "dotmac_ui/components/table_column_picker.html" import table_column_picker %}
 
 
 {# ============================================
@@ -108,28 +109,18 @@
     compact=false,
     submit_search=false
 ) %}
-{# Compute default visible columns #}
-{% set ns = namespace(visible=[]) %}
-{% for col in columns %}
-    {% if not col.get("hidden", false) %}
-        {% set ns.visible = ns.visible + [col.key] %}
-    {% endif %}
-{% endfor %}
 {% set hx_tgt = htmx_target or (table_id ~ "-wrapper") %}
 {% set items_list = items or [] %}
 {% set col_count = columns|length + (1 if selectable else 0) %}
 
 <div id="{{ hx_tgt }}"
      x-data='{
-         visibleCols: JSON.parse(localStorage.getItem("dg_{{ table_id }}")) || {{ ns.visible | tojson }},
-         showPicker: false,
          selectedIds: [],
          get allSelected() {
              const boxes = this.$root.querySelectorAll("[data-row-select]");
              return boxes.length > 0 && this.selectedIds.length === boxes.length;
          }
      }'
-     x-init="$watch('visibleCols', v => localStorage.setItem('dg_{{ table_id }}', JSON.stringify(v)))"
      class="animate-fade-in-up space-y-4">
 
     {# ──── Toolbar ──── #}
@@ -213,38 +204,8 @@
             {# Extra actions slot #}
             {% if extra_actions %}{{ extra_actions | safe }}{% endif %}
 
-            {# Column Picker #}
-            {% if column_picker %}
-            <div class="relative">
-                <button @click="showPicker = !showPicker"
-                        type="button"
-                        class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-600 shadow-sm transition-all hover:bg-slate-50 hover:border-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                        title="Toggle columns">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7"/>
-                    </svg>
-                    Columns
-                </button>
-                <div x-show="showPicker"
-                     @click.away="showPicker = false"
-                     x-transition
-                     x-cloak
-                     class="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-800">
-                    <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Toggle Columns</p>
-                    {% for col in columns %}
-                    {% if not col.get("always_visible", false) and col.get("label", "") %}
-                    <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700/50">
-                        <input type="checkbox"
-                               :checked="visibleCols.includes('{{ col.key }}')"
-                               @change="visibleCols.includes('{{ col.key }}') ? visibleCols = visibleCols.filter(c => c !== '{{ col.key }}') : visibleCols = [...visibleCols, '{{ col.key }}']"
-                               class="h-4 w-4 rounded border-slate-300 text-{{ color }}-600 focus:ring-{{ color }}-500 dark:border-slate-600" />
-                        {{ col.label }}
-                    </label>
-                    {% endif %}
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
+            {# Shared column picker #}
+            {% if column_picker %}{{ table_column_picker(table_id) }}{% endif %}
 
             {# Create Button #}
             {% if create_url %}
@@ -272,7 +233,7 @@
     {# ──── Table ──── #}
     <div class="overflow-hidden rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+            <table data-dmui-table="{{ table_id }}" data-dmui-legacy-grid class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
 
                 {# ── Header ── #}
                 <thead>
@@ -287,7 +248,7 @@
                         {% endif %}
 
                         {% for col in columns %}
-                        <th x-show="visibleCols.includes('{{ col.key }}')"
+                        <th data-dmui-column="{{ col.key }}" {% if not col.get('hidden', false) %}data-dmui-default{% endif %}
                             scope="col"
                             class="{{ 'px-3 py-3' if compact else 'px-5 py-3.5' }} text-{{ col.get('align', 'left') }} text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 {{ col.get('class', '') }}">
                             {% if col.get("sortable", false) and htmx_url %}
@@ -398,12 +359,17 @@
                     </button>
                     {% endif %}
 
-                    {# Page numbers #}
-                    {% for p in range(1, total_pages + 1) %}
+                    {# Render only the nearby pages, even for very large totals. #}
+                    {% set visible_pages = [1, page - 1, page, page + 1, total_pages] | unique | sort %}
+                    {% set pager_state = namespace(previous=0) %}
+                    {% for p in visible_pages if p >= 1 and p <= total_pages %}
+                        {% if pager_state.previous and p > pager_state.previous + 1 %}
+                        <span class="px-1 text-slate-400" aria-hidden="true">...</span>
+                        {% endif %}
                         {% if p == page %}
                         <span class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-{{ color }}-500 to-{{ color }}-600 px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-{{ color }}-500/25"
                               aria-current="page">{{ p }}</span>
-                        {% elif p == 1 or p == total_pages or (p >= page - 1 and p <= page + 1) %}
+                        {% else %}
                         <button hx-get="{{ htmx_url }}?page={{ p }}"
                                 hx-target="#{{ hx_tgt }}"
                                 hx-swap="outerHTML"
@@ -412,9 +378,8 @@
                                 class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 shadow-sm transition-all hover:bg-slate-50 hover:border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600">
                             {{ p }}
                         </button>
-                        {% elif p == page - 2 or p == page + 2 %}
-                        <span class="px-1 text-slate-400">...</span>
                         {% endif %}
+                        {% set pager_state.previous = p %}
                     {% endfor %}
 
                     {# Next #}
@@ -447,7 +412,7 @@
 
 {# ── Plain text cell ── #}
 {% macro cell(col, value="", class="", compact=false) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }} {{ class }}">
     <span class="text-sm text-slate-900 dark:text-white">{{ value if value is not none and value != "" else "—" }}</span>
 </td>
@@ -456,7 +421,7 @@
 
 {# ── Linked text with optional secondary line ── #}
 {% macro cell_link(col, label, href, secondary="", color="slate", compact=false) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }}">
     <div class="min-w-0">
         <a href="{{ href }}" class="group/link inline-flex items-center gap-1.5">
@@ -477,7 +442,7 @@
 
 {# ── Status badge (uses the global status_badge macro) ── #}
 {% macro cell_status(col, label, variant="default", compact=false) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }}">
     {{ status_badge(label, variant) }}
 </td>
@@ -494,7 +459,7 @@
     "purple":  "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300",
     "default": "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
 } %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }}">
     <span class="inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-medium {{ styles.get(variant, styles['default']) }}">
         {{ label }}
@@ -505,7 +470,7 @@
 
 {# ── Formatted date/datetime ── #}
 {% macro cell_date(col, value, format="short") %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap px-5 py-4">
     {% if value %}
     <span class="text-sm text-slate-600 dark:text-slate-300">
@@ -528,7 +493,7 @@
 
 {# ── Currency amount with symbol ── #}
 {% macro cell_currency(col, amount, symbol="₦") %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap px-5 py-4">
     <span class="text-sm font-medium tabular-nums font-mono text-slate-900 dark:text-white">
         {{ symbol }}{{ "%.2f" | format(amount or 0) }}
@@ -539,7 +504,7 @@
 
 {# ── Monospace text (IPs, MACs, serial numbers, UUIDs) ── #}
 {% macro cell_mono(col, value) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap px-5 py-4">
     {% if value %}
     <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-300">{{ value }}</code>
@@ -552,7 +517,7 @@
 
 {# ── Boolean indicator (check / x) ── #}
 {% macro cell_boolean(col, value) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap px-5 py-4">
     {% if value %}
     <svg class="h-5 w-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-label="Yes"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -565,7 +530,7 @@
 
 {# ── Bandwidth display (ISP-specific: download / upload) ── #}
 {% macro cell_bandwidth(col, download, upload=none, compact=false) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }}">
     {% if download %}
     <div class="flex items-center gap-1.5 text-sm">
@@ -596,7 +561,7 @@
      color (str):      Accent color (default: "slate")
 #}
 {% macro cell_actions(col, actions) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap px-5 py-4 text-right">
     <div class="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         {% for a in actions %}
@@ -638,7 +603,7 @@
    {% endcall %}
 #}
 {% macro cell_custom(col, align="left", class="", compact=false) %}
-<td x-show="visibleCols.includes('{{ col }}')"
+<td data-dmui-column="{{ col }}"
     class="whitespace-nowrap {{ 'px-3 py-3' if compact else 'px-5 py-4' }} text-{{ align }} {{ class }}">
     {{ caller() }}
 </td>
