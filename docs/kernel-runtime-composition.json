@@ -11,16 +11,16 @@
     {
       "id": "dependency-manifest",
       "source_path": "pyproject.toml",
-      "source_blob_sha256": "d628444749f15d2c7b679c58fc1f3bde3d457445cb2e19a76166896708dc53a6",
+      "source_blob_sha256": "95d26674e3ec0142dacce151fe44d85cbd494a459b57474a7344933254a278cc",
       "selector": "whole-file.v1",
-      "extract_sha256": "d628444749f15d2c7b679c58fc1f3bde3d457445cb2e19a76166896708dc53a6"
+      "extract_sha256": "95d26674e3ec0142dacce151fe44d85cbd494a459b57474a7344933254a278cc"
     },
     {
       "id": "dependency-lock",
       "source_path": "poetry.lock",
-      "source_blob_sha256": "4e887dc05d95a9a9eec95bc93541fcc3e1a396d0001bf52cb7ba5e9069b99e27",
+      "source_blob_sha256": "b4849413e62d02e8f1839422212d3cec06134764b0f7e699286656f9d94ba19d",
       "selector": "whole-file.v1",
-      "extract_sha256": "4e887dc05d95a9a9eec95bc93541fcc3e1a396d0001bf52cb7ba5e9069b99e27"
+      "extract_sha256": "b4849413e62d02e8f1839422212d3cec06134764b0f7e699286656f9d94ba19d"
     },
     {
       "id": "production-install",
