@@ -1,0 +1,92 @@
+{% extends "layouts/admin.html" %}
+{% from "components/ui/macros.html" import page_header %}
+{% block title %}Annual Financial Report - NCC{% endblock %}
+{% block content %}
+<style>
+  @media print {
+    aside, nav, header, .report-controls { display: none !important; }
+    main { margin: 0 !important; padding: 0 !important; }
+    details > * { display: block !important; }
+    details { break-inside: auto; }
+    tr { break-inside: avoid; }
+  }
+</style>
+<div class="space-y-6">
+  {% call page_header(title="Annual Financial Report", subtitle="NCC Section F · " ~ report.year, color="amber") %}{% endcall %}
+  <nav aria-label="NCC report views" class="flex flex-wrap gap-2">
+    <a class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-offset-slate-900" href="{{ report.overview_url }}">Overview</a>
+    <a aria-current="page" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900" href="{{ report.report_url }}">Financial Report</a>
+  </nav>
+  <form method="get" action="/admin/reports/ncc-pack" class="report-controls flex flex-wrap items-end gap-3">
+    <input type="hidden" name="tab" value="financials">
+    {% for name, value in [("date_from", report.date_from), ("date_to", report.date_to), ("as_of", report.as_of)] %}
+    {% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}
+    {% endfor %}
+    <div>
+      <label for="financial-year" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Reporting year</label>
+      <input id="financial-year" name="year" type="number" min="1900" max="9999" required value="{{ report.year }}" class="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800">
+    </div>
+    <button class="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900" type="submit">View report</button>
+    {% if can(request, "reports:ncc:export") %}
+    <a class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-offset-slate-900" href="{{ report.json_url }}">View JSON</a>
+    {% if report.source %}<button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-offset-slate-900" type="button" onclick="document.querySelectorAll('details').forEach(section => section.open = true); window.print()">Print / Save PDF</button>{% endif %}
+    {% endif %}
+  </form>
+  <p class="text-sm text-slate-600 dark:text-slate-300">Source: ERP · Retrieved {{ report.retrieved_at.strftime('%Y-%m-%d %H:%M UTC') }}. Refreshing retrieves the latest figures.</p>
+  {% if not report.source %}
+  <div role="status" class="rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+    <h2 class="font-semibold">Financial report unavailable</h2>
+    <p class="mt-2">{{ report.message }}</p>
+    <p class="mt-2">No figures are shown. You can retry using View report.</p>
+  </div>
+  {% else %}
+  {% set source = report.source %}
+  <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+    <p class="font-medium">Financial data available · Filing review required</p>
+    <p class="mt-1 text-sm">Period: {{ source.start }} to {{ source.end }} · Financial position as at {{ source.balance_as_of }}</p>
+    <p class="mt-1 text-sm">Currency: {{ source.currency or "Not supplied by ERP; amounts retain ERP's formatting." }}</p>
+    <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Review account categories against NCC requirements before filing. Data availability does not certify filing readiness.</p>
+    {% if source.is_balanced is sameas false %}
+    <p role="status" class="mt-3 font-semibold text-rose-700 dark:text-rose-300">ERP reports that the financial position does not balance. Review it in ERP.</p>
+    {% elif source.is_balanced is none %}
+    <p class="mt-3 text-amber-700 dark:text-amber-300">ERP has not supplied a balance check.</p>
+    {% else %}
+    <p class="mt-3 text-emerald-700 dark:text-emerald-300">Financial position balances, as reported by ERP.</p>
+    {% endif %}
+  </div>
+  <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    {% for item in source.summary %}
+    <div class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+      <dt class="text-sm text-slate-600 dark:text-slate-300">{{ item.name }}</dt>
+      <dd class="mt-2 break-words text-xl font-semibold tabular-nums">{{ item.amount if item.amount is not none else "Not supplied" }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% for section in source.sections %}
+  <details open class="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+    <summary class="cursor-pointer px-4 py-3 font-semibold">{{ section.title }}</summary>
+    {% if section.lines %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <caption class="sr-only">{{ section.title }} for {{ report.year }}</caption>
+        <thead class="border-y border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900">
+          <tr><th scope="col" class="px-4 py-2 text-left">Line item</th><th scope="col" class="px-4 py-2 text-left">Account / category</th><th scope="col" class="px-4 py-2 text-right">Amount</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
+          {% for line in section.lines %}
+          <tr><th scope="row" class="px-4 py-3 text-left font-normal">{{ line.name }}</th><td class="px-4 py-3">{{ line.account_code or "—" }}{% if line.category %} · {{ line.category }}{% endif %}</td><td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">{{ line.amount if line.amount is not none else "Not supplied" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="px-4 pb-4 text-sm text-slate-600 dark:text-slate-300">ERP supplied no lines for this section.</p>{% endif %}
+  </details>
+  {% endfor %}
+  <div class="report-controls flex flex-wrap gap-3 text-sm">
+    <a class="text-amber-700 underline dark:text-amber-300" href="https://erp.dotmac.io/finance/reports/income-statement?start_date={{ source.start }}&amp;end_date={{ source.end }}">Open Profit or Loss in ERP</a>
+    <a class="text-amber-700 underline dark:text-amber-300" href="https://erp.dotmac.io/finance/reports/balance-sheet?as_of_date={{ source.balance_as_of }}">Open Financial Position in ERP</a>
+  </div>
+  {% if source.note %}<details class="text-sm"><summary class="cursor-pointer font-medium">Source report notes</summary><p class="mt-2">{{ source.note }}</p></details>{% endif %}
+  {% endif %}
+</div>
+{% endblock %}
