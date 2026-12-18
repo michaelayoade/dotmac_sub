@@ -6937,6 +6937,17 @@ SETTINGS_SPECS.append(
         owner_command_only=True,
     )
 )
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain("support"),
+        key="ticket_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.SUPPORT_TICKETS).as_setting(),
+        label="Support ticket list columns",
+        owner_command_only=True,
+    )
+)
 
 # Tombstone historical aliases whose decisions moved to canonical optional
 # feature controls. Core customer-financial lifecycle settings are deleted from
@@ -7031,6 +7042,10 @@ TYPED_JSON_SETTING_VALIDATORS: dict[
         SettingDomain.subscriber,
         table_views.CUSTOMER_POLICY_KEY,
     ): table_views.customer_policy_error,
+    (
+        table_views.SUPPORT_POLICY_DOMAIN,
+        table_views.SUPPORT_POLICY_KEY,
+    ): table_views.support_policy_error,
     (SettingDomain("reporting"), "ncc_resolution_sla_rules"): ncc_sla_setting_error,
     (
         SettingDomain.radius,

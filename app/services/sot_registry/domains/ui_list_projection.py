@@ -63,11 +63,12 @@ DOMAIN = DomainSOT(
             depends_on=(
                 "control.settings_spec",
                 "ui.customer_list_projection",
+                "ui.support_ticket_list_projection",
             ),
             notes=(
-                "Customer list fields are explicitly registered from its bounded row "
-                "projection. The subscriber-domain setting chooses available fields "
-                "and ordered defaults from that catalog. Browser choices intersect "
+                "Customer and Support ticket fields are explicitly registered from "
+                "their bounded row projections. Each module's typed setting chooses "
+                "available fields and ordered defaults. Browser choices intersect "
                 "the effective admin policy and never authorize data access."
             ),
             contract=ServiceContract(
@@ -75,13 +76,17 @@ DOMAIN = DomainSOT(
                     ConcernContract(
                         name="approved main-list column catalog",
                         role=OwnerRole.RESOLVER,
-                        input_names=("supported customer list projection",),
+                        input_names=(
+                            "supported customer list projection",
+                            "supported support ticket list projection",
+                        ),
                     ),
                     ConcernContract(
                         name="effective main-list column policy",
                         role=OwnerRole.RESOLVER,
                         input_names=(
                             "supported customer list projection",
+                            "supported support ticket list projection",
                             "audited admin column setting",
                         ),
                     ),
@@ -97,10 +102,19 @@ DOMAIN = DomainSOT(
                         ),
                     ),
                     AuthorityInput(
+                        name="supported support ticket list projection",
+                        owner="ui.support_ticket_list_projection",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="bounded Ticket rows and explicit template cell renderers",
+                    ),
+                    AuthorityInput(
                         name="audited admin column setting",
                         owner="control.settings_spec",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
-                        source="subscriber.customer_table_columns typed JSON setting",
+                        source=(
+                            "subscriber.customer_table_columns and "
+                            "support.ticket_table_columns typed JSON settings"
+                        ),
                     ),
                 ),
                 transaction=TransactionContract(
@@ -116,20 +130,24 @@ DOMAIN = DomainSOT(
                 ),
                 errors=ErrorContract(
                     domain_codes=(),
-                    mapping_owner="admin customer list and settings web adapters",
+                    mapping_owner="admin list and settings web adapters",
                     fail_closed_on=("unknown table key", "invalid persisted policy"),
                 ),
                 migration=MigrationContract(
                     state=AuthorityMigrationState.NATIVE,
                     new_owner="ui.table_view_policy",
                 ),
-                steward="customer operations UI",
+                steward="customer and support operations UI",
                 design_refs=(
                     "docs/designs/CUSTOMER_TABLE_COLUMNS.md",
+                    "docs/designs/SUPPORT_TABLE_COLUMNS.md",
                     "docs/SOT_RELATIONSHIP_MAP.md",
                     "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
                 ),
-                test_refs=("tests/test_table_views.py",),
+                test_refs=(
+                    "tests/test_table_views.py",
+                    "tests/test_support_ticket_list_ui_contract.py",
+                ),
             ),
         ),
         SOTService(

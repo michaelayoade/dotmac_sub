@@ -378,7 +378,6 @@ def test_service_team_filter_composes_with_assigned_to_me_scope(db_session):
         order_dir="desc",
         page=1,
         per_page=25,
-        visible_columns_cookie=None,
         filters=None,
     )
     hidden_context = web_support_tickets_service.build_tickets_list_context(
@@ -397,7 +396,6 @@ def test_service_team_filter_composes_with_assigned_to_me_scope(db_session):
         order_dir="desc",
         page=1,
         per_page=25,
-        visible_columns_cookie=None,
         filters=None,
     )
 
@@ -491,7 +489,6 @@ def test_admin_list_context_applies_filters_and_exposes_schema(db_session):
         order_dir="desc",
         page=1,
         per_page=25,
-        visible_columns_cookie=None,
         filters=filters,
     )
 
@@ -539,7 +536,6 @@ def test_admin_list_context_filters_service_team_with_search_and_pagination(
         order_dir="desc",
         page=2,
         per_page=10,
-        visible_columns_cookie=None,
         filters=None,
     )
 

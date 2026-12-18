@@ -10,49 +10,38 @@ from playwright.sync_api import Page, expect
 def test_column_picker_closes_from_trigger_and_outside_click(
     admin_page: Page, settings
 ) -> None:
-    """The column picker must not trap the operator in its open state."""
+    """The shared picker closes and restores its saved view after a result swap."""
 
     admin_page.goto(f"{settings.base_url}/admin/support/tickets")
 
-    trigger = admin_page.get_by_role("button", name="Columns")
-    panel = admin_page.locator("#ticket-column-options")
+    picker = admin_page.locator('[data-table-picker="admin-support-tickets"]')
+    details = picker.locator("details")
+    trigger = picker.locator("summary")
+    panel = picker.get_by_role("group", name="Support ticket columns")
 
     trigger.click()
     expect(panel).to_be_visible()
-    expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(details).to_have_attribute("open", "")
 
     trigger.click()
-    expect(panel).to_be_hidden()
-    expect(trigger).to_have_attribute("aria-expanded", "false")
-
-    trigger.click()
-    expect(panel).to_be_visible()
-
-    form = admin_page.locator("#ticket-filter-form")
-    form.evaluate("element => element.dataset.e2eBeforeApply = 'true'")
-    admin_page.get_by_role("button", name="Apply ticket filters").click()
-    expect(form).to_have_attribute(
-        "data-e2e-before-apply",
-        "true",
-    )
     expect(panel).to_be_hidden()
 
     trigger.click()
     expect(panel).to_be_visible()
-
     admin_page.get_by_role("heading", name="Support Tickets").click()
     expect(panel).to_be_hidden()
-    expect(trigger).to_have_attribute("aria-expanded", "false")
 
-    trigger.evaluate(
-        "element => { element.dataset.filterRefreshIdentity = 'preserved'; }"
+    trigger.click()
+    picker.locator('[data-column-option="region"] input').check()
+    expect(admin_page.locator('th[data-column-key="region"]')).to_be_visible()
+    assert any(
+        cookie["name"] == "ticket_columns" for cookie in admin_page.context.cookies()
     )
+
     admin_page.locator("#ticket-status-filter").select_option("not_closed")
     expect(admin_page).to_have_url(re.compile(r".*status=not_closed.*"))
-
-    expect(panel).to_be_hidden()
-    expect(trigger).to_have_attribute("aria-expanded", "false")
-    expect(trigger).to_have_attribute("data-filter-refresh-identity", "preserved")
+    expect(picker.locator('[data-column-option="region"] input')).to_be_checked()
+    expect(admin_page.locator('th[data-column-key="region"]')).to_be_visible()
 
 
 def test_filter_feedback_reports_loading_and_keeps_results_on_failure(

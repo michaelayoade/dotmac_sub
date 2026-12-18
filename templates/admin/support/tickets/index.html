@@ -383,39 +383,26 @@ function ticketFilterFeedback() {
 
 function ticketListControls() {
     return {
-        open: false,
         afterSwapHandler: null,
         storageKey: '',
         storageVersion: 1,
 
         init() {
-            this.closeOnOutsideClick = (event) => {
-                if (!event.target.closest('#ticket-column-toggle, #ticket-column-options')) {
-                    this.open = false;
-                }
-            };
-            document.addEventListener('click', this.closeOnOutsideClick, true);
             const userId = this.$el.getAttribute('data-current-user-id') || 'anonymous';
             this.storageKey = `tickets.filter.state.${userId}`;
-            document.querySelectorAll('.ticket-col-toggle').forEach((el) => {
-                el.addEventListener('change', () => this.applyColumns());
-            });
             this.afterSwapHandler = (event) => {
                 if (event.detail?.target?.id !== 'tickets-table') return;
                 this.$nextTick(() => {
-                    this.applyColumns();
                     this.persistCurrentState();
                 });
             };
             document.body.addEventListener('htmx:afterSwap', this.afterSwapHandler);
-            this.applyColumns();
             if (!this.restorePersistedState()) {
                 this.persistCurrentState();
             }
         },
 
         destroy() {
-            document.removeEventListener('click', this.closeOnOutsideClick, true);
             if (this.afterSwapHandler) {
                 document.body.removeEventListener('htmx:afterSwap', this.afterSwapHandler);
             }
@@ -480,15 +467,6 @@ function ticketListControls() {
                 // Ignore unavailable browser storage and still reset the list URL.
             }
             window.location.assign('/admin/support/tickets');
-        },
-
-        applyColumns() {
-            const checked = Array.from(document.querySelectorAll('.ticket-col-toggle:checked')).map((el) => el.dataset.columnKey);
-            document.querySelectorAll('[data-column]').forEach((el) => {
-                const visible = checked.includes(el.dataset.column);
-                el.classList.toggle('hidden', !visible);
-            });
-            document.cookie = `ticket_columns=${checked.join(',')}; path=/; max-age=31536000`;
         }
     };
 }
@@ -656,4 +634,9 @@ function supportTicketBulkActions(initialContract) {
     };
 }
 </script>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-views.js" defer></script>
 {% endblock %}

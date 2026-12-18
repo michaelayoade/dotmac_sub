@@ -16,6 +16,9 @@ from app.models.domain_settings import SettingDomain
 CUSTOMER_TABLE_KEY = "admin-customers"
 CUSTOMER_POLICY_KEY = "customer_table_columns"
 CUSTOMER_POLICY_DOMAIN = SettingDomain.subscriber
+SUPPORT_TICKET_TABLE_KEY = "admin-support-tickets"
+SUPPORT_POLICY_KEY = "ticket_table_columns"
+SUPPORT_POLICY_DOMAIN = SettingDomain("support")
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +97,57 @@ CUSTOMERS = TableDefinition(
     required_columns=frozenset({"customer"}),
 )
 
-TABLES: Mapping[str, TableDefinition] = {CUSTOMERS.key: CUSTOMERS}
+SUPPORT_TICKETS = TableDefinition(
+    key=SUPPORT_TICKET_TABLE_KEY,
+    module_key="support",
+    module_label="Support Tickets",
+    setting_domain=SUPPORT_POLICY_DOMAIN,
+    setting_key=SUPPORT_POLICY_KEY,
+    columns=(
+        TableColumn("number", "Ticket ID", "Includes the ticket title."),
+        TableColumn("ticket_type", "Ticket Type"),
+        TableColumn("priority", "Priority"),
+        TableColumn("status", "Status"),
+        TableColumn("customer", "Customer Name"),
+        TableColumn("customer_id", "Customer ID"),
+        TableColumn("subscriber", "Subscriber"),
+        TableColumn("region", "Region"),
+        TableColumn("technician", "Assigned Technician"),
+        TableColumn("project_manager", "Project Manager"),
+        TableColumn("site_coordinator", "Site Coordinator"),
+        TableColumn("channel", "Channel"),
+        TableColumn("due_at", "Due Date", "Includes the SLA breach indicator."),
+        TableColumn("created_at", "Opening Date"),
+        TableColumn("title", "Title"),
+        TableColumn("assigned_to", "Assigned To"),
+        TableColumn("service_team", "Service Team"),
+        TableColumn("updated_at", "Last Updated"),
+        TableColumn("resolved_at", "Resolved At"),
+        TableColumn("closed_at", "Closed At"),
+        TableColumn("external_system", "External System"),
+        TableColumn("external_reference", "External Reference"),
+        TableColumn("ncc_category", "NCC Category"),
+        TableColumn("ncc_subcategory", "NCC Subcategory"),
+        TableColumn("tags", "Tags"),
+        TableColumn("ticket_id", "Ticket UUID"),
+    ),
+    default_columns=(
+        "number",
+        "ticket_type",
+        "priority",
+        "status",
+        "customer",
+        "technician",
+        "due_at",
+        "created_at",
+    ),
+    required_columns=frozenset({"number"}),
+)
+
+TABLES: Mapping[str, TableDefinition] = {
+    CUSTOMERS.key: CUSTOMERS,
+    SUPPORT_TICKETS.key: SUPPORT_TICKETS,
+}
 TABLE_MODULES: Mapping[str, TableDefinition] = {
     table.module_key: table for table in TABLES.values()
 }
@@ -156,6 +209,10 @@ def policy_error(table: TableDefinition, value: object) -> str | None:
 
 def customer_policy_error(value: object) -> str | None:
     return policy_error(CUSTOMERS, value)
+
+
+def support_policy_error(value: object) -> str | None:
+    return policy_error(SUPPORT_TICKETS, value)
 
 
 def policy_from_value(table: TableDefinition, value: object) -> TablePolicy:

@@ -1,6 +1,6 @@
 # Customer main-list columns
 
-The `/admin/customers` list is the first consumer of a main-list column policy.
+The `/admin/customers` list is a consumer of a main-list column policy.
 `ui.table_view_policy` owns the explicit catalog in `app/services/table_views.py`.
 The catalog contains fields that `ui.customer_list_projection` already returns
 for a bounded page and that the customer list template explicitly knows how to
@@ -42,8 +42,8 @@ the current picker needs a cell for every allowed field in a page, enabling
 more fields does not reduce list query work. Measure the bounded page as more
 expensive derived fields are proposed.
 
-The catalog registry accepts another module key later, such as Projects or
-Tickets. Each module must provide its own approved field definitions, typed
+The catalog registry also serves Support Tickets and can accept another module
+key later, such as Projects. Each module provides its own approved field definitions, typed
 policy setting, permission gate, bounded row projection, and cell renderers.
 It then appears as another section on the same Table Columns page. The shared
 picker and settings editor consume that contract.

@@ -17,6 +17,7 @@ from app.services.settings_hub_catalog import setting_section
 from app.services.status_presentation import (
     account_status_presentation,
     customer_connectivity_status_presentation,
+    ticket_status_presentation,
 )
 from app.services.web_customer_lists import build_customer_list_query
 from app.services.web_system_settings_hub import (
@@ -35,6 +36,16 @@ def test_every_customer_column_has_an_explicit_cell_renderer() -> None:
     )
     rendered = set(re.findall(r"column\.key == '([^']+)'", template))
     assert {column.key for column in table_views.CUSTOMERS.columns} <= rendered
+
+
+def test_every_support_column_has_an_explicit_cell_and_csv_renderer() -> None:
+    template = (ROOT / "templates/admin/support/tickets/_table.html").read_text(
+        encoding="utf-8"
+    )
+    service = (ROOT / "app/services/web_support_tickets.py").read_text(encoding="utf-8")
+    rendered = set(re.findall(r"column\.key == '([^']+)'", template))
+    assert {column.key for column in table_views.SUPPORT_TICKETS.columns} <= rendered
+    assert "def _ticket_csv_value(" in service
 
 
 def test_shared_settings_routes_are_registered() -> None:
@@ -110,6 +121,54 @@ def test_admin_policy_only_accepts_supported_fields_and_ordered_defaults() -> No
         )
 
 
+def test_support_policy_preserves_eight_defaults_and_uses_shared_editor() -> None:
+    table = table_views.SUPPORT_TICKETS
+    keys = [column.key for column in table.columns]
+    assert table_views.module_definition("support") is table
+    assert len(keys) == 26
+    assert len(set(keys)) == len(keys)
+    assert table.default_columns == (
+        "number",
+        "ticket_type",
+        "priority",
+        "status",
+        "customer",
+        "technician",
+        "due_at",
+        "created_at",
+    )
+    assert (
+        setting_section(domain="support", key="ticket_table_columns").url
+        == "/admin/system/table-columns"
+    )
+    policy = table_views.policy_from_form(
+        table,
+        column_order=",".join(keys[::-1]),
+        enabled_columns=("number", "title", "status", "external_reference"),
+        default_columns=("number", "status"),
+    )
+    assert policy.allowed_columns == (
+        "external_reference",
+        "status",
+        "title",
+        "number",
+    )
+    with pytest.raises(ValueError, match="Required columns"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("number", "status"),
+            default_columns=("status",),
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("number", "description"),
+            default_columns=("number",),
+        )
+
+
 def test_customer_table_renders_only_admin_approved_fields() -> None:
     policy = table_views.TablePolicy(
         allowed_columns=("customer", "billing_status", "account", "region"),
@@ -168,3 +227,65 @@ def test_customer_table_renders_only_admin_approved_fields() -> None:
     assert 'data-table-mobile-echo="nas_location"' not in html
     assert "private-phone" not in html
     assert "private@example.test" not in html
+
+
+def test_support_table_omits_admin_disabled_cells() -> None:
+    policy = table_views.TablePolicy(
+        allowed_columns=("number", "status", "title"),
+        default_columns=("number", "status"),
+    )
+    templates = Jinja2Templates(directory=str(ROOT / "templates"))
+    templates.env.filters["app_datetime"] = lambda value, _format, fallback: (
+        str(value) if value else fallback
+    )
+    ticket = SimpleNamespace(
+        id="ticket-example",
+        number="TKT-123",
+        title="Example issue",
+        display_status="open",
+        external_reference="PRIVATE-REFERENCE",
+    )
+    query = SimpleNamespace(
+        sort_by="created_at",
+        sort_dir="desc",
+        per_page=25,
+        definition=SimpleNamespace(per_page_options=(10, 25, 50, 100)),
+        url=lambda path, **_values: path,
+    )
+    html = templates.env.get_template("admin/support/tickets/_table.html").render(
+        tickets=[ticket],
+        list_query=query,
+        page_meta=SimpleNamespace(
+            start_item=1,
+            end_item=1,
+            total_items=1,
+            page=1,
+            total_pages=1,
+            has_previous=False,
+            has_next=False,
+            navigation=(1,),
+        ),
+        support_ticket_bulk_action_contract={"selection_enabled": True},
+        table_key=table_views.SUPPORT_TICKET_TABLE_KEY,
+        table_scope="system_user:test",
+        table_policy=policy,
+        table_required_columns=["number"],
+        table_columns=table_views.ordered_columns(table_views.SUPPORT_TICKETS, policy),
+        picker_columns=[
+            {"key": column.key, "label": column.label}
+            for column in table_views.ordered_columns(
+                table_views.SUPPORT_TICKETS, policy
+            )
+        ],
+        status_presentations={"open": ticket_status_presentation("open")},
+        subscriber_lookup={},
+        staff_lookup={},
+        service_team_lookup={},
+        sla_states={},
+    )
+    assert html.count('data-column-key="') == 2 * len(policy.allowed_columns)
+    assert 'data-table-picker="admin-support-tickets"' in html
+    assert 'data-table-export-cookie="ticket_columns"' in html
+    assert 'data-column-key="external_reference"' not in html
+    assert "PRIVATE-REFERENCE" not in html
+    assert 'aria-label="Select all tickets on this page"' in html

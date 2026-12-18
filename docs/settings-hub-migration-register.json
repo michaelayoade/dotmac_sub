@@ -8730,7 +8730,7 @@
         "app/services/support.py:5389",
         "app/services/table_config.py:761",
         "app/services/table_config.py:913",
-        "app/services/table_views.py:71",
+        "app/services/table_views.py:74",
         "app/services/team_inbox_contact_context.py:271",
         "app/services/team_inbox_contact_context.py:282",
         "app/services/team_inbox_contact_links.py:1074",
@@ -8823,8 +8823,8 @@
         "app/services/web_subscriber_details.py:522",
         "app/services/web_subscriber_details.py:538",
         "app/services/web_subscriber_lists.py:47",
-        "app/services/web_support_tickets.py:2206",
-        "app/services/web_support_tickets.py:2216",
+        "app/services/web_support_tickets.py:2220",
+        "app/services/web_support_tickets.py:2230",
         "app/services/web_system_common.py:54",
         "app/services/web_system_common.py:58",
         "app/services/web_system_import_wizard.py:159",
@@ -8869,7 +8869,7 @@
         "app/web/customer/contracts.py:49",
         "templates/admin/billing/_account_statement.html:28",
         "templates/admin/customers/_custom_fields.html:59",
-        "templates/admin/customers/_table_columns.html:99",
+        "templates/admin/customers/_table_columns.html:84",
         "templates/admin/customers/_wizard_step_basic.html:88",
         "templates/admin/customers/_wizard_step_basic.html:92",
         "templates/admin/customers/_wizard_step_contacts.html:70",
@@ -20104,6 +20104,31 @@
       "source_references": [
         "app/services/subscriber.py:539",
         "app/services/subscriber.py:655"
+      ]
+    },
+    {
+      "domain": "support",
+      "key": "ticket_table_columns",
+      "kind": "registered",
+      "tab": "system",
+      "section": "table-columns",
+      "destination": "/admin/system/table-columns",
+      "source": "app/services/settings_spec.py:6941",
+      "metadata": {
+        "domain": "support",
+        "key": "ticket_table_columns",
+        "env_var": "None",
+        "value_type": "json",
+        "default": "table_views.default_policy(table_views.SUPPORT_TICKETS).as_setting()",
+        "label": "Support ticket list columns",
+        "owner_command_only": "True",
+        "setting_domain_owner": "Declared by specialised owner",
+        "write_owner": "control.settings_form_updates",
+        "previous_editor": "/admin/system/settings?domain=support"
+      },
+      "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
+      "source_references": [
+        "app/services/table_views.py:20"
       ]
     },
     {
@@ -35633,9 +35658,9 @@
     "app/services/domain_settings.py": "70b8dd51fdd242f22a690d98c947d5b730dbf2578b83629237b29478ca6c4846",
     "app/services/email.py": "18409e20bd4b2a6b16abce7e4106ced0f43eb02af4c2d3d71b05edba30feb2bb",
     "app/services/module_manager.py": "196470f7bcb7e0379299cfb2949feca7902e08caed30e1f41cf6f86cb059f693",
-    "app/services/settings_hub_catalog.py": "5cafb44c7b25ecc8815402767ae846729c78fbb5691b2917f6fadf1abc4d23b5",
+    "app/services/settings_hub_catalog.py": "6d84f7bbc58fd9f3f258fb6a3f27aa4d91d6d393a13b75eda1a1deda268098b4",
     "app/services/settings_seed.py": "9a5b807479b66727e86efbd099363883d5ab00de492261c5694d2deef10d5be9",
-    "app/services/settings_spec.py": "9ace9a2828ddf4c42ac2ce345cc3137944e4377a8ef3fa2de2b51863eca77704",
+    "app/services/settings_spec.py": "81e79c77f197c0439b77c5531a3237ad83ff6d4c7dc9b0b7de6dd1d8569af99d",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
     "app/services/support_ticket_settings.py": "f8e4d97f5952f80610c25c0cc98e83d62dafea86c0f6bfe4c452e00504afc980",
@@ -35876,6 +35901,13 @@
       "old": "/admin/system/settings?domain=subscriber",
       "new": "/admin/system/settings-hub/edit/referrals",
       "tab": "catalog",
+      "status": "Old route removed; update caller to the section-specific form"
+    },
+    {
+      "method": "GET/POST",
+      "old": "/admin/system/settings?domain=support",
+      "new": "/admin/system/table-columns",
+      "tab": "system",
       "status": "Old route removed; update caller to the section-specific form"
     },
     {

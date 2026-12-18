@@ -1059,6 +1059,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "After reviewing field outcomes, open Customer confirmation on the ticket and request resolution against the current accepted evidence. Record the customer response through the support workflow; a dispute requires follow-up, and visit feedback remains separate from ticket confirmation.",
         notes=(
             "Tickets track communication and follow-up; they do not own billing or service state changes.",
+            "On the ticket list, use Columns to choose and order approved fields. Reset restores the current Support defaults. The view is saved for your staff account in this browser; a settings administrator controls which fields are offered. Export follows the selected columns.",
             "Automatic ticket actions are configured as Automation Center rules. The separate legacy ticket automation page was retired and no longer changes tickets.",
             "Execution completion is followed by the configured supervisor review, then a separate customer confirmation request. Confirmation and grace closure recheck the current evidence; changed scope or acceptance requires a fresh request. Customer feedback does not replace these decisions or restore service.",
             "Ticket assignment uses the same ticket-update authority as the rest of the edit workflow. Customer tickets use Create Work Order; infrastructure tickets use Create Infrastructure Work Order when their saved origin or configured manual type permits it. One ticket may need zero, one, or many visits; ticket assignment does not assign the attending technician.",
@@ -1641,14 +1642,14 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "System administrators",
         "Choose which approved list fields staff can show and which appear by default.",
         ("/admin/system/table-columns",),
-        "Open Settings Hub > Table Columns and choose the module. Customers is available now; each future module has its own column policy on this page.",
+        "Open Settings Hub > Table Columns and choose the module. Customers and Support Tickets each have their own column policy on this page.",
         "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select up to eight defaults in the order you want them to appear.",
-        "Keep Customer among the defaults, then save and reopen the module to verify the allowed fields and default order.",
-        "Open the customer list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
+        "Keep the required Customer or Ticket ID field among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
+        "Open the corresponding list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
         notes=(
             "Reading the page requires system settings read permission; saving requires system settings write permission. A stale save is refused so you can reload and review another administrator's change.",
-            "The Customer and NAS / Location columns include grouped facts. Disabling a separate field does not remove the same fact from a grouped column.",
-            "The setting changes list presentation only. It does not change customer filters, exports, or access permissions.",
+            "Customer, NAS / Location, Ticket ID, and Due Date include grouped facts or indicators. Disabling a separate field does not remove the same fact from a grouped column.",
+            "The setting changes list presentation only. It does not change filters or access permissions. Support ticket exports continue to follow selected, admin-approved columns.",
         ),
     ),
     _guide(

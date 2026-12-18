@@ -61,6 +61,7 @@ from app.services import (
     sla_assignment,
     support_ticket_filters,
     support_ticket_region_projection,
+    table_views,
     ticket_mentions,
     ticket_validation,
 )
@@ -400,31 +401,10 @@ ALLOWED_ATTACHMENT_TYPES = {
     "application/pdf",
 }
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-DEFAULT_VISIBLE_COLUMNS = [
-    "number",
-    "ticket_type",
-    "priority",
-    "status",
-    "customer",
-    "technician",
-    "due_at",
-    "created_at",
-]
+DEFAULT_VISIBLE_COLUMNS = list(table_views.SUPPORT_TICKETS.default_columns)
 TICKET_COLUMNS = [
-    {"key": "number", "label": "Ticket ID"},
-    {"key": "ticket_type", "label": "Ticket Type"},
-    {"key": "priority", "label": "Priority"},
-    {"key": "status", "label": "Status"},
-    {"key": "customer", "label": "Customer Name"},
-    {"key": "customer_id", "label": "Customer ID"},
-    {"key": "subscriber", "label": "Subscriber"},
-    {"key": "region", "label": "Region"},
-    {"key": "technician", "label": "Assigned Technician"},
-    {"key": "project_manager", "label": "Project Manager"},
-    {"key": "site_coordinator", "label": "Site Coordinator"},
-    {"key": "channel", "label": "Channel"},
-    {"key": "due_at", "label": "Due Date"},
-    {"key": "created_at", "label": "Opening Date"},
+    {"key": column.key, "label": column.label}
+    for column in table_views.SUPPORT_TICKETS.columns
 ]
 
 SUPPORT_TICKET_LIST_DEFINITION = ListDefinition(
@@ -581,14 +561,16 @@ def service_team_options(db: Session) -> list[dict[str, str]]:
     return support_ticket_settings_service.list_service_teams(db)
 
 
-def visible_ticket_columns(raw_cookie: str | None) -> list[str]:
-    raw_columns = (raw_cookie or ",".join(DEFAULT_VISIBLE_COLUMNS)).split(",")
-    visible_columns = [
-        column
-        for column in raw_columns
-        if any(column == item["key"] for item in TICKET_COLUMNS)
-    ]
-    return visible_columns or list(DEFAULT_VISIBLE_COLUMNS)
+def visible_ticket_columns(
+    raw_cookie: str | None, *, policy: table_views.TablePolicy | None = None
+) -> list[str]:
+    """Keep export columns in the same admin-approved order as the staff view."""
+
+    effective = policy or table_views.default_policy(table_views.SUPPORT_TICKETS)
+    allowed = set(effective.allowed_columns)
+    raw_columns = (raw_cookie or ",".join(effective.default_columns)).split(",")
+    visible_columns = list(dict.fromkeys(key for key in raw_columns if key in allowed))
+    return visible_columns or list(effective.default_columns)
 
 
 def _non_empty_ids(values: list[object | None]) -> list[str]:
@@ -1808,7 +1790,6 @@ def build_tickets_list_context(
     order_dir: SortDirection | str = "desc",
     page: int = 1,
     per_page: int | str | None = 25,
-    visible_columns_cookie: str | None = None,
     filters: str | None = None,
 ) -> dict:
     if list_query is None:
@@ -1837,6 +1818,7 @@ def build_tickets_list_context(
         value for value in status_options if value != TicketStatus.canceled.value
     ]
     priority_options = support_ticket_settings_service.list_priority_options(db)
+    team_options = service_team_options(db)
     unavailable_status_filter = _unavailable_status_presentation(
         filter_status_options, selected_status
     )
@@ -1936,7 +1918,7 @@ def build_tickets_list_context(
             priority_options=priority_options,
             ticket_type_options=support_service.ticket_types(db),
             staff_options=staff,
-            service_team_options=service_team_options(db),
+            service_team_options=team_options,
         ),
         "order_by": effective_query.sort_by,
         "order_dir": effective_query.sort_dir,
@@ -1951,15 +1933,16 @@ def build_tickets_list_context(
             actor_id=actor_id,
             assigned_to_audience=assigned_to_audience,
         ),
-        "visible_columns": visible_ticket_columns(visible_columns_cookie),
-        "ticket_columns": TICKET_COLUMNS,
         "all_statuses": status_options,
         "filter_statuses": filter_status_options,
         "unavailable_status_filter": unavailable_status_filter,
         "all_priorities": priority_options,
         "ticket_type_options": support_service.ticket_types(db),
         "region_options": support_service.regions(db),
-        "service_team_options": service_team_options(db),
+        "service_team_options": team_options,
+        "service_team_lookup": {
+            item["id"]: item["label"] for item in team_options if item.get("id")
+        },
         "staff_options": staff,
         "staff_lookup": _label_lookup(staff),
         "subscriber_options": subscribers,
@@ -2017,6 +2000,7 @@ def _ticket_csv_value(
     *,
     staff_lookup: dict[str, str],
     subscriber_lookup: dict[str, str],
+    service_team_lookup: dict[str, str],
 ) -> str:
     def _person(lookup: dict[str, str], value: object | None) -> str:
         text = str(value) if value else ""
@@ -2024,6 +2008,8 @@ def _ticket_csv_value(
 
     if key == "number":
         return ticket.number or str(ticket.id)
+    if key == "title":
+        return ticket.title
     if key == "ticket_type":
         return ticket.ticket_type or ""
     if key == "priority":
@@ -2040,10 +2026,14 @@ def _ticket_csv_value(
         return ticket.region or ""
     if key == "technician":
         return _person(staff_lookup, ticket.technician_person_id)
+    if key == "assigned_to":
+        return _person(staff_lookup, ticket.assigned_to_person_id)
     if key == "project_manager":
         return _person(staff_lookup, ticket.ticket_manager_person_id)
     if key == "site_coordinator":
         return _person(staff_lookup, ticket.site_coordinator_person_id)
+    if key == "service_team":
+        return _person(service_team_lookup, ticket.service_team_id)
     if key == "channel":
         return ticket.channel.value if ticket.channel else ""
     if key == "due_at":
@@ -2054,6 +2044,24 @@ def _ticket_csv_value(
             if ticket.created_at
             else ""
         )
+    if key in {"updated_at", "resolved_at", "closed_at"}:
+        value = {
+            "updated_at": ticket.updated_at,
+            "resolved_at": ticket.resolved_at,
+            "closed_at": ticket.closed_at,
+        }[key]
+        return value.strftime("%Y-%m-%d %H:%M UTC") if value else ""
+    if key in {
+        "external_system",
+        "external_reference",
+        "ncc_category",
+        "ncc_subcategory",
+    }:
+        return str(getattr(ticket, key) or "")
+    if key == "tags":
+        return ", ".join(tag for tag in (ticket.tags or []) if isinstance(tag, str))
+    if key == "ticket_id":
+        return str(ticket.id)
     return ""
 
 
@@ -2075,6 +2083,7 @@ def render_tickets_csv(
     order_by: str = "created_at",
     order_dir: SortDirection | str = "desc",
     visible_columns_cookie: str | None = None,
+    table_policy: table_views.TablePolicy | None = None,
 ) -> str:
     """Render the ticket list as CSV honoring list filters and visible columns."""
     if list_query is None:
@@ -2092,7 +2101,7 @@ def render_tickets_csv(
             sort_by=order_by,
             sort_dir=order_dir,
         )
-    columns = visible_ticket_columns(visible_columns_cookie)
+    columns = visible_ticket_columns(visible_columns_cookie, policy=table_policy)
     rows = list_tickets_for_scope(db, list_query=list_query, actor_id=actor_id)
     assignment_ids: list[object | None] = []
     subscriber_ids: list[object | None] = []
@@ -2100,6 +2109,7 @@ def render_tickets_csv(
         assignment_ids.extend(
             [
                 ticket.technician_person_id,
+                ticket.assigned_to_person_id,
                 ticket.ticket_manager_person_id,
                 ticket.site_coordinator_person_id,
             ]
@@ -2119,6 +2129,9 @@ def render_tickets_csv(
     subscriber_lookup = _label_lookup(
         support_service.list_people(db, include_ids=_non_empty_ids(subscriber_ids))
     )
+    team_lookup = (
+        _label_lookup(service_team_options(db)) if "service_team" in columns else {}
+    )
     labels = {item["key"]: item["label"] for item in TICKET_COLUMNS}
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -2131,6 +2144,7 @@ def render_tickets_csv(
                     key,
                     staff_lookup=staff_lookup,
                     subscriber_lookup=subscriber_lookup,
+                    service_team_lookup=team_lookup,
                 )
                 for key in columns
             ]

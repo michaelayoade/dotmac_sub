@@ -23,6 +23,7 @@
     var labels = Object.create(null);
     catalog.forEach(function (column) { labels[column.key] = column.label; });
     var scope = picker.getAttribute('data-table-scope');
+    var exportCookie = picker.getAttribute('data-table-export-cookie');
     var storageKey = scope ? 'dotmac.table.columns.v1:' + scope + ':' + key : null;
     var saved = null;
     try { if (storageKey) saved = parse(localStorage.getItem(storageKey)); }
@@ -69,6 +70,10 @@
       var empty = table.querySelector('[data-table-empty]');
       if (empty) empty.colSpan = selection.length +
         (table.getAttribute('data-selection-enabled') === 'true' ? 1 : 0);
+      if (exportCookie === 'ticket_columns') {
+        document.cookie = 'ticket_columns=' + selection.join(',') +
+          '; path=/; max-age=31536000; SameSite=Lax';
+      }
     }
 
     function save() {
@@ -186,4 +191,16 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initAll);
   else initAll();
   document.addEventListener('htmx:afterSwap', initAll);
+  document.addEventListener('click', function (event) {
+    document.querySelectorAll('[data-table-picker] details[open]').forEach(function (details) {
+      if (!details.contains(event.target)) details.open = false;
+    });
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    document.querySelectorAll('[data-table-picker] details[open]').forEach(function (details) {
+      details.open = false;
+      details.querySelector('summary').focus();
+    });
+  });
 })();
