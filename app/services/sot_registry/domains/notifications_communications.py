@@ -219,11 +219,12 @@ DOMAIN = DomainSOT(
             owns=(
                 "durable customer bulk message admission and materialization",
                 "customer bulk message receipt and delivery status",
-                "actor-scoped customer bulk message history",
+                "admin-wide customer bulk message history",
             ),
             depends_on=(
                 "communications.customer_bulk_message_evaluation",
                 "communications.notification_service",
+                "auth.staff_provisioning",
                 "events.dispatcher",
             ),
             contract=_team_inbox_contract(
@@ -238,7 +239,7 @@ DOMAIN = DomainSOT(
                         OwnerRole.RESOLVER,
                     ),
                     (
-                        "actor-scoped customer bulk message history",
+                        "admin-wide customer bulk message history",
                         OwnerRole.RESOLVER,
                     ),
                 ),
@@ -248,6 +249,12 @@ DOMAIN = DomainSOT(
                         owner="communications.customer_bulk_messages",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source="system_jobs rows scoped to job_type customer_bulk_message",
+                    ),
+                    AuthorityInput(
+                        name="canonical sender account",
+                        owner="auth.staff_provisioning",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="system_users display_name and canonical first and last name joined by recorded owner_actor_id",
                     ),
                     AuthorityInput(
                         name="bulk delivery outcomes",
@@ -272,9 +279,10 @@ DOMAIN = DomainSOT(
                 ),
                 projection_contracts=(
                     ProjectionContract(
-                        name="actor-scoped customer bulk message history",
+                        name="admin-wide customer bulk message history",
                         input_names=(
                             "bulk send receipts",
+                            "canonical sender account",
                             "bulk delivery outcomes",
                             "confirmed message impact",
                         ),
@@ -1599,6 +1607,120 @@ DOMAIN = DomainSOT(
                 "renderer vocabulary and event-specific required fields. The "
                 "payment_received contract requires receipt_number and receipt_url "
                 "in the body before any channel can become active."
+            ),
+        ),
+        SOTService(
+            name="communications.customer_history_projection",
+            module="app.services.customer_communications_read",
+            owns=("customer-scoped notification and imported communication history",),
+            depends_on=(
+                "customer.accounts",
+                "communications.notification_service",
+                "communications.customer_bulk_messages",
+                "communications.team_inbox_projection",
+            ),
+            notes=(
+                "The typed read-only query combines native notifications and "
+                "imported communication records for one customer. Direct email "
+                "records are included only when the normalized canonical address "
+                "belongs to exactly one customer. Staff labels require unambiguous "
+                "bulk-receipt or Inbox evidence and canonical staff identity."
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="customer-scoped notification and imported communication history",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "typed customer history query",
+                            "canonical customer address",
+                            "native notification records",
+                            "imported communication records",
+                            "staff attribution evidence",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="typed customer history query",
+                        owner="communications.customer_history_projection",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="immutable customer UUID and bounded page request",
+                    ),
+                    AuthorityInput(
+                        name="canonical customer address",
+                        owner="customer.accounts",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="normalized Subscriber email and exact ownership count",
+                    ),
+                    AuthorityInput(
+                        name="native notification records",
+                        owner="communications.notification_service",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="active Notification recipient, state and timestamps",
+                    ),
+                    AuthorityInput(
+                        name="imported communication records",
+                        owner="external:legacy_import",
+                        kind=AuthorityKind.EXTERNAL_OBSERVATION,
+                        source="customer-linked imported CommunicationLog history",
+                    ),
+                    AuthorityInput(
+                        name="staff attribution evidence",
+                        owner="communications.customer_bulk_messages",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="bulk receipt and outbound Inbox actor IDs resolved through canonical staff accounts",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="The admin adapter owns the session; this query performs no writes or transaction completion.",
+                    locking="No mutation locks are acquired.",
+                    idempotency="The same committed evidence and typed page request produce the same ordered page.",
+                    retries="Transient read failures may be retried.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(),
+                    mapping_owner="app.web.admin.customers",
+                    fail_closed_on=(
+                        "ambiguous direct-email ownership",
+                        "conflicting staff attribution evidence",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.COMPLETE,
+                    new_owner="communications.customer_history_projection",
+                    old_owner="app.services.web_customer_details",
+                    verification="Adapter database reads removed and architecture guard enforces delegation.",
+                    cutover_gate="Focused customer communications and architecture tests pass.",
+                    fallback_retirement="No adapter-local history or staff-attribution query remains.",
+                ),
+                steward="customer communications",
+                design_refs=(
+                    "docs/designs/LIFECYCLE_COMMUNICATIONS_SOT.md",
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                ),
+                test_refs=(
+                    "tests/test_customer_communications_projection.py",
+                    "tests/architecture/test_customer_communications_staff_attribution_boundary.py",
+                ),
+                projections=(
+                    ProjectionContract(
+                        name="customer communications history page",
+                        input_names=(
+                            "canonical customer address",
+                            "native notification records",
+                            "imported communication records",
+                            "staff attribution evidence",
+                        ),
+                        writer="communications.customer_history_projection",
+                        freshness="Recomputed from committed records for each request.",
+                        stale_behavior="No cached result is used.",
+                        drift_signal="Missing linked notification or conflicting staff actor evidence.",
+                        rebuild_operation="Reload the customer communications page.",
+                        repair_owner="communications.notification_service",
+                    ),
+                ),
             ),
         ),
         SOTService(

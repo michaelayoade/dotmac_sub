@@ -22,6 +22,10 @@ Projection order is account override, active service (including collections stat
 - Notification templates persist a typed purpose for manual customer-page sends. That purpose selects the category evaluated by account-status policy; automated event categories remain owned by their event specifications.
 - `notification_deliveries` and `notifications.status` own provider outcomes.
 - `inbox_messages` and `campaign_recipients` are projections linked by `notification_id`; they do not invoke providers.
+- Staff attribution on the customer Communications card uses exact bulk receipt
+  notification membership or the authenticated principal recorded on an
+  outbound Inbox message. `staff_provisioning` resolves the canonical display
+  name; automated sends and records without staff evidence remain unlabeled.
 - `app.tasks.notifications` is the customer transport consumer. Operational escalation retains its separate durable delivery queue.
 - Campaigns own audience, sequence, content, and a canonical sender-key request.
   Email delivery owns sender-key resolution and SMTP configuration; campaigns
@@ -209,7 +213,11 @@ The Notification Queue breadcrumb links to Templates; Notification History links
 back through Templates and Queue, and opens Bulk history. This history
 is a separate read-only screen at `/admin/notifications/bulk-message-history`.
 Both history routes require notification read and customer send permissions and
-use the authenticated principal ID. They never broaden actor-scoped receipt access.
+an authenticated staff principal. Authorized staff can see all bulk-send
+receipts, regardless of which staff member initiated them. Personal receipt
+status checks remain actor-scoped. Each history row and detail names the sender
+from the canonical staff account and retains the recorded sender UUID; if that
+account is unavailable, only the recorded UUID is shown.
 
 `communications.customer_bulk_messages` owns typed history queries, rows and
 recipient detail. Receipt identifiers bind sends to notifications; no template/time
@@ -247,7 +255,7 @@ successful. A damaged receipt does not hide other sends, including across page
 boundaries. Details show only available authoritative recipient observations and
 an explicit reconciliation warning. Structured logs carry only the reference and
 evidence error code. Bulk history navigation requires customer-send permission;
-the destination retains both permissions and authenticated-principal scope.
+the destination retains both permissions and requires a staff principal.
 
 Migration 715 registers the existing SystemJob model with the aggregate, creates
 the typed ledger only where absent, and adds concurrent receipt-scope and delivery-lookup indexes. Its
@@ -258,8 +266,8 @@ a 10,000-recipient send, asserting the selected-page evidence plan and delivery
 index use. The tests use the real Alembic chain, never metadata-created schema.
 
 
-Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
-responses. Refresh deterministically rebuilds from receipts and delivery evidence;
+Freshness is query-time with no-store HTTP responses. Reloading the page
+deterministically rebuilds from receipts and delivery evidence;
 no projection writes or sends occur. Missing receipt links or count parity are drift
 signals. The bulk-message owner repairs receipt/materialization evidence through
 its existing drain; delivery repairs remain with the notification owner. Historic
@@ -291,3 +299,16 @@ owner type checks and focused Bandit also passed. Full application/integration
 checks retain the dependency/database blockers above. Updated full-layout
 synthetic templates rendered, but the browser transport was unavailable for a
 fresh interactive check of the new detail controls.
+
+
+## Customer communications history read boundary
+
+`communications.customer_history_projection` owns the typed customer-scoped
+notification and imported communication history query. The admin customer page
+delegates the read and renders its bounded result. Direct outbound email with no
+subscriber link is shown only when its normalized recipient address uniquely
+belongs to this customer. Staff names require an unambiguous bulk receipt or
+outbound Inbox actor and resolve from the canonical staff account. The page is
+rebuilt on every read from committed evidence; no history cache or adapter-local
+database query is used. Missing links and conflicting attribution are drift
+signals for the notification and bulk receipt owners to investigate.

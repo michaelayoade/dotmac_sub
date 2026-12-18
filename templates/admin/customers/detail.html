@@ -1741,37 +1741,6 @@
 
     <!-- Tab Content: Support -->
     <div x-show="activeTab === 'support'" x-cloak class="space-y-6">
-        {# Communications projection over communications.team_inbox, scoped to
-           this customer. Read-only: the inbox workspace remains the place to
-           act on a conversation. #}
-        {% if can_view_conversations %}
-        <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
-            <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-700">
-                <h3 class="font-semibold text-slate-900 dark:text-white">Communications</h3>
-                <a href="/admin/inbox?search={{ customer.account_number or customer.id }}" class="text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400">Open inbox</a>
-            </div>
-            {% if customer_conversations %}
-            <div class="divide-y divide-slate-100 dark:divide-slate-700">
-                {% for conversation in customer_conversations %}
-                <a href="/admin/inbox?c={{ conversation.id }}" class="block px-5 py-4 transition hover:bg-slate-50 dark:hover:bg-slate-700/30">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <p class="truncate text-sm font-medium text-slate-900 dark:text-white">{{ conversation.subject or conversation.contact_address or "Conversation" }}</p>
-                            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                {{ conversation.channel_type | replace('_',' ') | title }}
-                                {%- if conversation.last_message_at %} · {{ conversation.last_message_at.strftime('%d %b %Y') }}{% endif %}
-                            </p>
-                        </div>
-                        <span class="shrink-0 rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-600 dark:bg-slate-700 dark:text-slate-300">{{ conversation.status | replace('_',' ') }}</span>
-                    </div>
-                </a>
-                {% endfor %}
-            </div>
-            {% else %}
-            <div class="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">No conversations linked to this customer.</div>
-            {% endif %}
-        </div>
-        {% endif %}
 
         <div class="grid gap-6 xl:grid-cols-2">
             <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
@@ -1801,18 +1770,36 @@
             <div class="rounded-2xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/60 dark:bg-slate-800">
                 <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-700">
                     <h3 class="font-semibold text-slate-900 dark:text-white">Communications</h3>
-                    <span class="text-xs text-slate-500 dark:text-slate-400">Email, SMS, WhatsApp, In-App</span>
+                    {% if can_view_conversations %}<a href="/admin/inbox?search={{ customer.account_number or customer.id }}" class="text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400">Open inbox</a>{% endif %}
                 </div>
-                {% if communication_logs %}
+                <nav aria-label="Communication type" class="flex gap-2 border-b border-slate-100 px-5 py-3 text-xs font-medium dark:border-slate-700">
+                    {% if can_view_conversations %}<a href="?communications_view=inbox#support" class="rounded-lg px-3 py-2 {{ 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' if communications_page.view.value == 'inbox' else 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700' }}" {% if communications_page.view.value == 'inbox' %}aria-current="page"{% endif %}>Inbox conversations</a>{% endif %}
+                    <a href="?communications_view=notifications#support" class="rounded-lg px-3 py-2 {{ 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' if communications_page.view.value == 'notifications' else 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700' }}" {% if communications_page.view.value == 'notifications' %}aria-current="page"{% endif %}>Notifications</a>
+                </nav>
+                {% if communications_page.view.value == 'inbox' and communications_page.conversations %}
                 <div class="divide-y divide-slate-100 dark:divide-slate-700">
-                    {% for log in communication_logs %}
+                    {% for conversation in communications_page.conversations %}
+                    <a href="/admin/inbox?c={{ conversation.id }}" class="block px-5 py-4 transition hover:bg-slate-50 dark:hover:bg-slate-700/30">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">{{ conversation.subject or conversation.contact_address or 'Conversation' }}</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ conversation.channel_type | replace('_', ' ') | title }}{% if conversation.last_message_at %} · {{ conversation.last_message_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}{% endif %}{% if conversation.latest_outbound_staff_name %} · Last sent by {{ conversation.latest_outbound_staff_name }}{% endif %}</p>
+                            </div>
+                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-600 dark:bg-slate-700 dark:text-slate-300">{{ conversation.status | replace('_', ' ') }}</span>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% elif communications_page.view.value == 'notifications' and communications_page.notifications %}
+                <div class="divide-y divide-slate-100 dark:divide-slate-700">
+                    {% for log in communications_page.notifications %}
                     <div class="px-5 py-4">
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
-                                <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">{{ log.subject or log.recipient or log.channel.value | replace('_', ' ') | title }}</p>
-                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ log.channel.value | replace('_', ' ') | title }} · {{ log.direction.value | title }} · {{ log.status.value | title }}</p>
+                                <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">{{ log.subject or log.recipient or log.channel | replace('_', ' ') | title }}</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ log.channel | replace('_', ' ') | title }} · {{ log.direction | title }} · {{ log.status | title }}{% if log.staff_name %} · {{ 'Sent by' if log.status in ('sent', 'delivered') else 'Initiated by' }} {{ log.staff_name }}{% endif %}</p>
                             </div>
-                            <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ (log.sent_at or log.created_at) | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}</span>
+                            <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ log.occurred_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}</span>
                         </div>
                         {% if log.body %}
                         <p class="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{{ log.body }}</p>
@@ -1821,7 +1808,16 @@
                     {% endfor %}
                 </div>
                 {% else %}
-                <div class="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">No communication history linked to this customer.</div>
+                <div class="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">{{ 'No conversations linked to this customer.' if communications_page.view.value == 'inbox' else 'No notifications linked to this customer.' }}</div>
+                {% endif %}
+                {% if communications_page.total %}
+                <div class="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    <span>Page {{ communications_page.page }} of {{ communications_page.page_count }} · {{ communications_page.total }} total</span>
+                    <div class="flex gap-2">
+                        {% if communications_page.page > 1 %}<a class="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700" href="?communications_view={{ communications_page.view.value }}&amp;communications_page={{ communications_page.page - 1 }}#support">Previous</a>{% endif %}
+                        {% if communications_page.page < communications_page.page_count %}<a class="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700" href="?communications_view={{ communications_page.view.value }}&amp;communications_page={{ communications_page.page + 1 }}#support">Next</a>{% endif %}
+                    </div>
+                </div>
                 {% endif %}
             </div>
         </div>

@@ -1,60 +1,65 @@
 {% extends "layouts/admin.html" %}
-{% block title %}Bulk Send Details - Admin{% endblock %}
+{% from "components/ui/macros.html" import page_header, status_badge %}
+{% block title %}Bulk send details - Admin{% endblock %}
 {% block content %}
-<div class="space-y-6">
-    {% with breadcrumb_page='bulk_detail', breadcrumb_title='Bulk Send Details' %}{% include 'admin/notifications/_breadcrumbs.html' %}{% endwith %}
-    <h1 class="text-2xl font-bold">{{ detail.summary.template_name }}</h1>
-    {% if detail.summary.evidence_error %}
-    <p role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">Incomplete evidence: this receipt is damaged or linked notifications are missing. Delivery totals are unknown. Only available recipient evidence is shown. Contact an administrator to reconcile this send; do not resend it to repair history.</p>
-    {% endif %}
-    <p class="font-mono text-sm">{{ detail.summary.request_id }}</p>
-    <p>Status: {{ detail.summary.status.value | replace('_',' ') | title }} &middot; Recipients: {{ detail.summary.recipients if detail.summary.recipients is not none else 'Unknown' }} &middot; Delivered: {{ detail.summary.delivered if detail.summary.delivered is not none else 'Unknown' }} &middot; Failed: {{ detail.summary.failed if detail.summary.failed is not none else 'Unknown' }} &middot; Pending: {{ detail.summary.pending if detail.summary.pending is not none else 'Unknown' }}</p>
-    <p>Suppressed: {{ detail.summary.suppressed if detail.summary.suppressed is not none else 'Unknown' }} &middot; Skipped: {{ detail.summary.skipped if detail.summary.skipped is not none else 'Unknown' }} &middot; Canceled: {{ detail.summary.canceled if detail.summary.canceled is not none else 'Unknown' }}</p>
-    <p class="text-sm">Requested: {{ detail.summary.requested_at | app_datetime('%b %d, %Y %H:%M') }} &middot; First sent: {{ detail.summary.first_sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</p>
-    {% if detail.preparation_error %}<p role="alert" class="text-rose-700 dark:text-rose-300">Preparation failed: {{ detail.preparation_error }}</p>{% endif %}
-    <p class="text-sm text-slate-600 dark:text-slate-300">One row per recipient. Suppressed and skipped totals come from the preparation receipt; no delivery was attempted for them.</p>
-    <form method="get" class="flex flex-wrap items-end gap-3">
-        <label for="recipient-search" class="text-sm">Recipient
-            <input id="recipient-search" name="search" value="{{ detail.list_query.search or '' }}" placeholder="Search recipient" class="block rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-        </label>
-        <label for="recipient-status" class="text-sm">Delivery status
-            <select id="recipient-status" name="status" class="block rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                <option value="">All statuses</option>
-                {% for status in recipient_statuses %}
-                <option value="{{ status }}" {{ 'selected' if detail.list_query.filter_value('status') == status else '' }}>{{ status | replace('_',' ') | title }}</option>
-                {% endfor %}
-            </select>
-        </label>
+{% set summary = detail.summary %}
+{% set state = summary.status.value %}
+{% set detail_url = '/admin/notifications/bulk-message-history/' ~ summary.request_id %}
+<div class="space-y-5">
+    {% call page_header("Bulk send details", subtitle="Inspect the send and each available recipient outcome.", color="primary", breadcrumbs=[
+        {"label": "Notifications", "href": "/admin/notifications/templates"},
+        {"label": "Notification queue", "href": "/admin/notifications/queue"},
+        {"label": "Delivery history", "href": "/admin/notifications/history"},
+        {"label": "Bulk message history", "href": "/admin/notifications/bulk-message-history"},
+        {"label": "Send details"}
+    ]) %}
+    <a href="/admin/notifications/bulk-message-history" class="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">Back to history</a>
+    {% endcall %}
+
+    {% if summary.evidence_error %}<div role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"><p class="font-semibold">Incomplete evidence</p><p class="mt-1">The receipt is damaged or linked notifications are missing. Totals are unknown; only available recipient evidence is shown. Ask an administrator to reconcile this send. Do not resend it to repair history.</p></div>{% endif %}
+    {% if detail.preparation_error %}<div role="alert" class="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-100"><span class="font-semibold">Preparation failed:</span> {{ detail.preparation_error }}</div>{% endif %}
+
+    <section aria-label="Send summary" class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-700">
+            <div><h2 class="text-lg font-semibold text-slate-900 dark:text-white">{{ summary.template_name }}</h2><p class="mt-1 break-all font-mono text-xs text-slate-600 dark:text-slate-300">{{ summary.request_id }}</p><p class="mt-2 text-sm text-slate-700 dark:text-slate-200">Sent by <strong class="text-slate-900 dark:text-white">{{ summary.sender_name or 'Staff account unavailable' }}</strong>{% if summary.sender_id %} <span class="break-all font-mono text-xs text-slate-600 dark:text-slate-300">({{ summary.sender_id }})</span>{% endif %}</p></div>
+            {{ status_badge(state | replace('_', ' ') | title, variant='error' if state in ['failed', 'completed_with_failures'] else 'warning' if state == 'incomplete_evidence' else 'success' if state == 'completed' else 'pending' if state in ['preparing', 'queued', 'sending', 'awaiting_confirmation'] else 'neutral') }}
+        </div>
+        <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Recipients</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.recipients if summary.recipients is not none else 'Unknown' }}</dd></div>
+            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Delivered</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.delivered if summary.delivered is not none else 'Unknown' }}</dd></div>
+            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Failed</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.failed if summary.failed is not none else 'Unknown' }}</dd></div>
+            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pending</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.pending if summary.pending is not none else 'Unknown' }}</dd></div>
+        </dl>
+        <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+            <span>Channel: <strong class="text-slate-900 dark:text-white">{{ summary.channel | title if summary.channel else 'Unknown' }}</strong></span>
+            <span>Initiated: {{ summary.requested_at | app_datetime('%b %d, %Y %H:%M') }}</span>
+            <span>First sent: {{ summary.first_sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</span>
+            <span>Last delivered: {{ summary.last_delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</span>
+        </div>
+        <p class="mt-2 text-xs text-slate-600 dark:text-slate-300">Suppressed: {{ summary.suppressed if summary.suppressed is not none else 'Unknown' }} · Skipped: {{ summary.skipped if summary.skipped is not none else 'Unknown' }} · Canceled: {{ summary.canceled if summary.canceled is not none else 'Unknown' }}. These are receipt facts; suppressed and skipped recipients were not sent.</p>
+    </section>
+
+    <form method="get" action="{{ detail_url }}" role="search" aria-label="Filter recipients" class="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="min-w-52 flex-1"><label for="recipient-search" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Recipient</label><input id="recipient-search" name="search" type="search" value="{{ detail.list_query.search or '' }}" placeholder="Search recipient" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"></div>
+        <div class="min-w-44"><label for="recipient-status" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Delivery status</label><select id="recipient-status" name="status" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"><option value="">All statuses</option>{% for recipient_state in recipient_statuses %}<option value="{{ recipient_state }}" {% if detail.list_query.filter_value('status') == recipient_state %}selected{% endif %}>{{ recipient_state | replace('_', ' ') | title }}</option>{% endfor %}</select></div>
         <input type="hidden" name="per_page" value="{{ detail.list_query.per_page }}">
-        <button class="rounded-lg bg-primary-600 px-4 py-2 text-white">Apply</button>
-        <a class="px-2 py-2 underline" href="/admin/notifications/bulk-message-history/{{ detail.summary.request_id }}">Clear</a>
+        <button type="submit" class="min-h-10 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">Apply filters</button><a href="{{ detail_url }}" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">Clear filters</a>
     </form>
-    <div class="overflow-x-auto rounded-lg border border-slate-300 dark:border-slate-600"><table class="min-w-full divide-y divide-slate-300 text-sm dark:divide-slate-600">
-        <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Recipient','Status','Sent at','Delivered at','Failure reason'] %}<th scope="col" class="px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
-        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">{% for row in detail.recipients %}<tr><td class="px-4 py-3">{{ row.recipient }}</td><td class="px-4 py-3">{{ row.status | replace('_',' ') | title }}</td><td class="px-4 py-3">{{ row.sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</td><td class="px-4 py-3">{{ row.delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</td><td class="px-4 py-3">{{ row.failure_reason or 'None' }}</td></tr>{% else %}<tr><td colspan="5" class="px-4 py-8 text-center">No recipients match these filters.</td></tr>{% endfor %}</tbody>
-    </table></div>
-    {% set detail_url = '/admin/notifications/bulk-message-history/' ~ detail.summary.request_id %}
-    <nav aria-label="Recipient pagination" class="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <div class="flex flex-wrap items-center gap-4">
-            <span>{{ detail.page_meta.start_item }} to {{ detail.page_meta.end_item }} of {{ detail.page_meta.total_items }} matching available recipients</span>
-            <form method="get" class="flex items-center gap-2">
-                {% for key, value in detail.list_query.params() if key not in ['page', 'per_page'] %}
-                <input type="hidden" name="{{ key }}" value="{{ value }}">
-                {% endfor %}
-                <label for="recipient-per-page">Rows</label>
-                <select id="recipient-per-page" name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                    {% for size in detail.list_query.definition.per_page_options %}
-                    <option value="{{ size }}" {{ 'selected' if detail.list_query.per_page == size else '' }}>{{ size }}</option>
-                    {% endfor %}
-                </select>
-                <noscript><button class="rounded-lg border border-slate-300 px-3 py-2">Apply rows</button></noscript>
-            </form>
+
+    <section aria-label="Recipient outcomes" class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:bg-slate-900/50 dark:text-slate-300"><tr><th scope="col" class="px-4 py-3 text-left">Recipient</th><th scope="col" class="px-4 py-3 text-left">Status</th><th scope="col" class="px-4 py-3 text-left">Sent at</th><th scope="col" class="px-4 py-3 text-left">Delivered at</th><th scope="col" class="px-4 py-3 text-left">Failure reason</th></tr></thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-700">{% for row in detail.recipients %}<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                <td class="break-all px-4 py-3 font-medium text-slate-900 dark:text-white">{{ row.recipient }}</td>
+                <td class="whitespace-nowrap px-4 py-3">{{ status_badge(row.status | replace('_', ' ') | title, variant='success' if row.status == 'delivered' else 'error' if row.status in ['failed', 'canceled'] else 'pending', size='sm') }}</td>
+                <td class="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-200">{{ row.sent_at | app_datetime('%b %d, %Y %H:%M', 'Not sent') }}</td><td class="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-200">{{ row.delivered_at | app_datetime('%b %d, %Y %H:%M', 'Not confirmed') }}</td><td class="max-w-xs px-4 py-3 text-slate-700 dark:text-slate-200">{{ row.failure_reason or '—' }}</td>
+            </tr>{% else %}<tr><td colspan="5" class="px-4 py-12 text-center"><p class="font-medium text-slate-900 dark:text-white">No recipients match these filters</p><p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Clear the filters to see available recipient outcomes.</p></td></tr>{% endfor %}</tbody>
+        </table></div>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
+            <span class="text-slate-600 dark:text-slate-300">Showing {{ detail.page_meta.start_item }}–{{ detail.page_meta.end_item }} of {{ detail.page_meta.total_items }} matching recipients</span>
+            <div class="flex flex-wrap items-center gap-3"><form method="get" action="{{ detail_url }}" class="flex items-center gap-2">{% for key, value in detail.list_query.params() if key not in ['page', 'per_page'] %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}<label for="recipient-per-page" class="text-slate-600 dark:text-slate-300">Rows</label><select id="recipient-per-page" name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white">{% for size in detail.list_query.definition.per_page_options %}<option value="{{ size }}" {% if detail.list_query.per_page == size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select><noscript><button class="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-600">Apply rows</button></noscript></form>
+            <nav aria-label="Recipient pages" class="flex items-center gap-2">{% if detail.page_meta.has_previous %}<a class="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page - 1) }}">Previous</a>{% endif %}<span class="tabular-nums text-slate-600 dark:text-slate-300">Page {{ detail.page_meta.page }} of {{ detail.page_meta.total_pages }}</span>{% if detail.page_meta.has_next %}<a class="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page + 1) }}">Next</a>{% endif %}</nav></div>
         </div>
-        <div class="flex gap-4">
-            {% if detail.page_meta.has_previous %}<a class="underline" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page - 1) }}">Previous</a>{% endif %}
-            <span>Page {{ detail.page_meta.page }} of {{ detail.page_meta.total_pages }}</span>
-            {% if detail.page_meta.has_next %}<a class="underline" href="{{ detail.list_query.url(detail_url, page=detail.page_meta.page + 1) }}">Next</a>{% endif %}
-        </div>
-    </nav>
+    </section>
 </div>
 {% endblock %}
