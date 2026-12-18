@@ -1,5 +1,6 @@
 """Admin billing bank-transfer payment-proof routes."""
 
+from typing import TypedDict
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -10,15 +11,47 @@ from sqlalchemy.orm import Session
 
 from app.api.payment_proof_errors import payment_proof_http_status
 from app.db import get_db
+from app.http_query import OptionalDateQuery
 from app.services import web_billing_payment_proofs as web_payment_proofs_service
 from app.services.action_forms import ActionFormSubmission
 from app.services.auth_dependencies import has_permission, require_permission
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
+from app.services.list_query import ListDefinition, ListFieldDefinition
 from app.services.owner_commands import CommandContext
 
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/billing", tags=["web-admin-billing"])
+
+
+PAYMENT_PROOF_LIST = ListDefinition(
+    key="payment_proofs",
+    fields=(
+        ListFieldDefinition("created_at", "Submitted", sortable=True),
+        ListFieldDefinition("status", "Status", filterable=True),
+        ListFieldDefinition("subscriber", "Subscriber", filterable=True),
+        ListFieldDefinition("submitted_from", "Submitted from", filterable=True),
+        ListFieldDefinition("submitted_to", "Submitted to", filterable=True),
+    ),
+    default_sort="created_at",
+    per_page_options=tuple(range(10, 101)),
+)
+
+
+class ProofStatusOption(TypedDict):
+    value: str
+    label: str
+
+
+_PROOF_STATUS_OPTIONS: tuple[ProofStatusOption, ...] = (
+    {"value": "", "label": "All statuses"},
+    *(
+        ProofStatusOption(
+            value=status.value, label=status.value.replace("_", " ").title()
+        )
+        for status in web_payment_proofs_service.PROOF_STATUSES
+    ),
+)
 
 
 def _command_context(
@@ -51,15 +84,44 @@ def _command_context(
 def payment_proofs_list(
     request: Request,
     status: str | None = None,
+    subscriber: str | None = None,
+    submitted_from: OptionalDateQuery = None,
+    submitted_to: OptionalDateQuery = None,
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=10, le=100),
     db: Session = Depends(get_db),
 ):
-    state = web_payment_proofs_service.list_data(
-        db,
-        status=status,
-        page=page,
-        per_page=per_page,
+    selected_status = next(
+        (
+            item
+            for item in web_payment_proofs_service.PROOF_STATUSES
+            if item.value == status
+        ),
+        None,
+    )
+    status_value = selected_status.value if selected_status else ""
+    try:
+        filters = web_payment_proofs_service.PaymentProofListQuery(
+            status=selected_status,
+            subscriber_search=(subscriber or "").strip() or None,
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
+            page=page,
+            per_page=per_page,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    state = web_payment_proofs_service.list_data(db, query=filters)
+    list_query = PAYMENT_PROOF_LIST.build_query(
+        search=None,
+        filters={
+            "status": status_value or None,
+            "subscriber": filters.subscriber_search,
+            "submitted_from": submitted_from,
+            "submitted_to": submitted_to,
+        },
+        page=state.meta.page,
+        per_page=state.meta.per_page,
     )
     from app.web.admin import get_current_user, get_sidebar_stats
 
@@ -67,7 +129,17 @@ def payment_proofs_list(
         "admin/billing/payment_proofs.html",
         {
             "request": request,
-            **state,
+            "proofs": state.proofs,
+            "status_options": _PROOF_STATUS_OPTIONS,
+            "status_filter": status_value,
+            "subscriber_search": filters.subscriber_search or "",
+            "submitted_from": submitted_from,
+            "submitted_to": submitted_to,
+            "submitted_count": state.submitted_count,
+            "verified_count": state.verified_count,
+            "total": state.total,
+            "list_query": list_query,
+            "page_meta": state.meta,
             "active_page": "payment_proofs",
             "active_menu": "billing",
             "current_user": get_current_user(request),

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sqlalchemy import func, or_
+from sqlalchemy.orm import selectinload
+
 from app.models.payment_proof import PaymentProof, PaymentProofStatus
+from app.models.subscriber import Subscriber
 from app.models.system_user import SystemUser
 from app.services import payment_proofs as payment_proofs_service
 from app.services.action_forms import (
@@ -28,9 +32,11 @@ from app.services.action_readiness import (
     ReadinessState,
 )
 from app.services.domain_errors import DomainError
+from app.services.list_query import PageMeta
 from app.services.owner_commands import CommandContext
 from app.services.payment_proofs import PaymentProofReviewEligibility
 from app.services.web_action_readiness import ReadinessPanel, readiness_panel
+from app.timezone import APP_TIMEZONE
 
 #: The registered SOT owner of every payment-proof review decision. The
 #: readiness verdict below only changes the TRANSPORT SHAPE of that owner's
@@ -46,6 +52,42 @@ _IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 VERIFY_ACTION_KEY = "payment_proof.verify"
 REJECT_ACTION_KEY = "payment_proof.reject"
 CORRECT_DUPLICATE_ACTION_KEY = "payment_proof.correct_duplicate"
+PROOF_STATUSES = tuple(PaymentProofStatus)
+
+
+@dataclass(frozen=True)
+class PaymentProofListQuery:
+    status: PaymentProofStatus | None = None
+    subscriber_search: str | None = None
+    submitted_from: date | None = None
+    submitted_to: date | None = None
+    page: int = 1
+    per_page: int = 25
+
+    def __post_init__(self) -> None:
+        if self.page < 1 or not 10 <= self.per_page <= 100:
+            raise ValueError("Invalid payment proof page size or number")
+        if (
+            self.submitted_from == date.min
+            or self.submitted_from is not None
+            and self.submitted_to is not None
+            and self.submitted_from > self.submitted_to
+        ):
+            raise ValueError(
+                "Submitted dates must be ordered and start after 0001-01-01"
+            )
+
+
+@dataclass(frozen=True)
+class PaymentProofListData:
+    proofs: tuple[PaymentProof, ...]
+    meta: PageMeta
+    submitted_count: int
+    verified_count: int
+
+    @property
+    def total(self) -> int:
+        return self.meta.total_items
 
 
 @dataclass(frozen=True)
@@ -413,41 +455,62 @@ def review_error_submission(
 def list_data(
     db: Session,
     *,
-    status: str | None,
-    page: int,
-    per_page: int,
-) -> dict[str, object]:
-    """Build template context for the payment proofs list page (newest first)."""
-    query = db.query(PaymentProof)
-    if status:
-        try:
-            query = query.filter(PaymentProof.status == PaymentProofStatus(status))
-        except ValueError:
-            status = None
-    total = query.count()
+    query: PaymentProofListQuery,
+) -> PaymentProofListData:
+    proofs_query = db.query(PaymentProof)
+    if query.status is not None:
+        proofs_query = proofs_query.filter(PaymentProof.status == query.status)
+    if term := (query.subscriber_search or "").strip():
+        identity_fields = (
+            Subscriber.first_name,
+            Subscriber.last_name,
+            Subscriber.first_name + " " + Subscriber.last_name,
+            Subscriber.email,
+            Subscriber.account_number,
+            Subscriber.subscriber_number,
+        )
+        proofs_query = proofs_query.filter(
+            PaymentProof.account.has(
+                or_(
+                    *(
+                        field.icontains(term, autoescape=True)
+                        for field in identity_fields
+                    )
+                )
+            )
+        )
+    if query.submitted_from is not None:
+        lower = datetime.combine(
+            query.submitted_from, time.min, tzinfo=APP_TIMEZONE
+        ).astimezone(UTC)
+        proofs_query = proofs_query.filter(PaymentProof.created_at >= lower)
+    if query.submitted_to is not None:
+        upper = datetime.combine(
+            query.submitted_to, time.max, tzinfo=APP_TIMEZONE
+        ).astimezone(UTC)
+        proofs_query = proofs_query.filter(PaymentProof.created_at <= upper)
+    counts = {
+        status: count
+        for status, count in proofs_query.with_entities(
+            PaymentProof.status, func.count(PaymentProof.id)
+        ).group_by(PaymentProof.status)
+    }
+    meta = PageMeta.from_page(
+        page=query.page, per_page=query.per_page, total_items=sum(counts.values())
+    )
     proofs = (
-        query.order_by(PaymentProof.created_at.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        proofs_query.options(selectinload(PaymentProof.account))
+        .order_by(PaymentProof.created_at.desc(), PaymentProof.id.desc())
+        .offset((meta.page - 1) * meta.per_page)
+        .limit(meta.per_page)
         .all()
     )
-    submitted_count = (
-        db.query(PaymentProof)
-        .filter(PaymentProof.status == PaymentProofStatus.submitted)
-        .count()
+    return PaymentProofListData(
+        proofs=tuple(proofs),
+        meta=meta,
+        submitted_count=counts.get(PaymentProofStatus.submitted, 0),
+        verified_count=counts.get(PaymentProofStatus.verified, 0),
     )
-    total_pages = (total + per_page - 1) // per_page if total else 1
-
-    return {
-        "proofs": proofs,
-        "statuses": [s.value for s in PaymentProofStatus],
-        "status_filter": status,
-        "submitted_count": submitted_count,
-        "page": page,
-        "per_page": per_page,
-        "total": total,
-        "total_pages": total_pages,
-    }
 
 
 def detail_data(

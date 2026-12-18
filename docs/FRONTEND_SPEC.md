@@ -2257,6 +2257,25 @@ execution. Unauthorized verify/reject forms are absent. An unavailable verify
 action may remain visible with the owner-provided duplicate reason when reject
 is still valid.
 
+The admin bank-transfer proof list (`/admin/billing/payment-proofs`) is a
+finance work queue for locating a subscriber's submitted receipts before review.
+`ui.payment_proof_review_projection` accepts a typed list query and returns a
+typed page result from canonical `PaymentProof` and `Subscriber` records. The
+list provides status, subscriber name/email/account or subscriber number, and
+inclusive submitted-date filters. Dates use Africa/Lagos calendar days and the
+proof's `created_at`, matching the displayed Submitted column; the transfer
+date is separate and may be absent. Results sort by newest submission, then
+proof ID, with a filtered total and pagination that retains all filters.
+The default shows all proofs; an empty match offers a clear-filters action.
+The route retains the existing `billing:proof:read` permission gate, and review
+actions still use the payment-proof command owner. On narrow screens, filters
+wrap above the horizontally scrollable table.
+
+Michael approved this bounded UI projection's 79-line increase to the
+Sub billing surface on 2026-12-09 (98,285 to 98,364 lines). The billing
+thin-client baseline records that reviewed exception; this page adds no money
+writer or second payment-proof decision owner.
+
 Payment-arrangement review and dunning-case staff actions use the same
 server-owned form contract. Dunning bulk actions always preview an explicit set
 of case identifiers, disclose every eligible and skipped case, bind that exact
