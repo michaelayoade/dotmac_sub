@@ -607,12 +607,15 @@ def detail(
             parameter = ActionHiddenValue("scheduled_at", scheduled_at.isoformat())
         panel = readiness_panel(preview.readiness)
         if preview.confirmation_token:
+            skip_batch = review == "send" and preview.eligible == 0
             editor = _form(
                 preview.readiness.action_key,
                 "Confirm send" if review == "send" else "Confirm schedule",
                 "Review the recipient impact above before confirming.",
                 f"{path}/{review}",
-                "Queue send" if review == "send" else "Schedule campaign",
+                ("Skip excluded batch" if skip_batch else "Queue send")
+                if review == "send"
+                else "Schedule campaign",
                 hidden=(
                     parameter,
                     ActionHiddenValue("confirmation_token", preview.confirmation_token),
@@ -947,6 +950,12 @@ def campaign_action(
                     idempotency_key=send.confirmation_token,
                 ),
             )
+            excluded = send_result.skipped + send_result.suppressed
+            if send_result.queued == 0 and excluded:
+                return (
+                    target,
+                    f"{excluded} excluded recipients processed. No messages queued.",
+                )
             return target, f"{send_result.queued} messages queued."
         if action == "schedule":
             schedule = _payload(_Schedule, form)

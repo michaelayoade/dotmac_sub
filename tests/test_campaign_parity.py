@@ -26,6 +26,7 @@ from app.models.notification import (
     CommunicationSuppression,
     Notification,
     NotificationChannel,
+    NotificationStatus,
     SuppressionReason,
     SuppressionScope,
 )
@@ -41,6 +42,7 @@ from app.schemas.campaigns import (
 from app.services import comms_campaigns
 from app.services import communication_eligibility as eligibility
 from app.services.audit_adapter import AuditActor
+from app.services.communication_intents import record_delivery_outcome
 from app.services.domain_errors import DomainError
 from app.services.domain_settings import comms_settings
 from app.services.subscriber import _default_reseller_id
@@ -1377,4 +1379,107 @@ def test_staff_confirmation_is_actor_bound_and_expires(
         send(actor)
     assert (
         not db_session.query(Notification).filter_by(event_type="campaign.send").count()
+    )
+
+
+def test_staff_can_skip_an_entirely_excluded_leading_batch(db_session: Session) -> None:
+    for index in range(3):
+        _subscriber(db_session, email=f"review-{index}@example.com")
+    campaign = _campaign(db_session)
+    campaign_id = campaign.id
+    comms_campaigns.build_recipient_list(db_session, campaign_id)
+    rows = db_session.scalars(
+        select(CampaignRecipient)
+        .where(CampaignRecipient.campaign_id == campaign_id)
+        .order_by(CampaignRecipient.created_at, CampaignRecipient.id)
+    ).all()
+    for recipient in rows[:2]:
+        recipient.subscriber.marketing_opt_in = False
+    db_session.commit()
+    actor = AuditActor.user(str(uuid4()), label="Operator")
+
+    def confirm_next() -> comms_campaigns.CampaignSendResult:
+        preview = comms_campaigns.preview_campaign_send(
+            db=db_session, campaign_id=campaign_id, batch_size=2, actor=actor
+        )
+        assert preview.confirmation_token is not None
+        finish_read_transaction(db_session)
+        return comms_campaigns.send_campaign_batch_committed(
+            db=db_session,
+            command=comms_campaigns.SendCampaignCommand(
+                campaign_id=campaign_id,
+                batch_size=2,
+                audit_actor=actor,
+                confirmation_token=preview.confirmation_token,
+            ),
+        )
+
+    skipped = confirm_next()
+    assert skipped.queued == 0
+    assert skipped.skipped + skipped.suppressed == 2
+    assert comms_campaigns.process_due_campaigns(db=db_session)["queued"] == 0
+    finish_read_transaction(db_session)
+    assert confirm_next().queued == 1
+
+
+def test_manually_launched_nurture_drains_beyond_one_worker_batch(
+    db_session: Session,
+) -> None:
+    for index in range(101):
+        _subscriber(db_session, email=f"nurture-batch-{index}@example.com")
+    campaign = _campaign(db_session, campaign_type="nurture")
+    campaign_id = campaign.id
+    step = comms_campaigns.create_campaign_step(
+        db_session,
+        campaign_id,
+        CampaignStepCreate(
+            name="Reminder",
+            subject="Still interested?",
+            body_text="Reply to us.",
+            delay_days=1,
+        ),
+    )
+    step_id = step.id
+    comms_campaigns.build_recipient_list(db_session, campaign_id)
+    db_session.commit()
+    actor = AuditActor.user(str(uuid4()), label="Operator")
+    preview = comms_campaigns.preview_campaign_send(
+        db=db_session, campaign_id=campaign_id, batch_size=101, actor=actor
+    )
+    assert preview.confirmation_token is not None
+    finish_read_transaction(db_session)
+    result = comms_campaigns.send_campaign_batch_committed(
+        db=db_session,
+        command=comms_campaigns.SendCampaignCommand(
+            campaign_id=campaign_id,
+            batch_size=101,
+            audit_actor=actor,
+            confirmation_token=preview.confirmation_token,
+        ),
+    )
+    assert result.queued == 101
+    initial = db_session.scalars(
+        select(Notification)
+        .join(CampaignRecipient, CampaignRecipient.notification_id == Notification.id)
+        .where(CampaignRecipient.campaign_id == campaign_id)
+    ).all()
+    for notification in initial:
+        notification.status = NotificationStatus.delivered
+        record_delivery_outcome(db_session, notification)
+    assert campaign.status == CampaignStatus.completed.value
+
+    due = datetime.now(UTC) + timedelta(days=2)
+    assert (
+        comms_campaigns.process_due_campaign_steps(db=db_session, now=due)["queued"]
+        == 100
+    )
+    assert comms_campaigns.process_due_campaigns(db=db_session, now=due)["queued"] == 1
+    assert comms_campaigns.process_due_campaigns(db=db_session, now=due)["queued"] == 0
+    recipients = db_session.scalars(
+        select(CampaignRecipient).where(CampaignRecipient.step_id == step_id)
+    ).all()
+    assert len({recipient.notification_id for recipient in recipients}) == 101
+    assert all(
+        recipient.status == CampaignRecipientStatus.queued.value
+        for recipient in recipients
     )

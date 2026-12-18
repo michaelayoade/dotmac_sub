@@ -1247,7 +1247,11 @@ def _untouched_recipient(recipient: CampaignRecipient) -> bool:
 
 
 def _pending_campaign_recipients(
-    db: Session, *, campaign_id: UUID, batch_size: int | None = None
+    db: Session,
+    *,
+    campaign_id: UUID,
+    batch_size: int | None = None,
+    nurture: bool | None = None,
 ) -> list[CampaignRecipient]:
     query = (
         db.query(CampaignRecipient)
@@ -1258,6 +1262,12 @@ def _pending_campaign_recipients(
         .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
         .order_by(CampaignRecipient.created_at.asc(), CampaignRecipient.id.asc())
     )
+    if nurture is not None:
+        query = query.filter(
+            CampaignRecipient.step_id.is_not(None)
+            if nurture
+            else CampaignRecipient.step_id.is_(None)
+        )
     if batch_size is not None:
         query = query.limit(batch_size)
     return query.all()
@@ -1268,6 +1278,7 @@ def _additional_pending(db: Session, campaign_id: UUID, selected: int) -> int:
         db.query(CampaignRecipient.id)
         .filter(CampaignRecipient.campaign_id == campaign_id)
         .filter(CampaignRecipient.status == CampaignRecipientStatus.pending.value)
+        .filter(CampaignRecipient.step_id.is_(None))
         .count()
     )
     return max(0, pending - selected)
@@ -1311,7 +1322,7 @@ def _impact_preview(
             sender = _sender_delivery_metadata(db, campaign)
     except (CampaignValidationError, CampaignStateConflict) as exc:
         blocker = blocker or exc.message
-    if not eligible and blocker is None:
+    if not eligible and blocker is None and (action != "send" or not selected):
         blocker = "No eligible recipients were found. Build or review the audience."
 
     owner = "communications.campaigns"
@@ -1454,7 +1465,7 @@ def preview_campaign_send(
 ) -> CampaignImpactPreview:
     campaign = _campaign_or_404(db, campaign_id)
     recipients = _pending_campaign_recipients(
-        db, campaign_id=campaign.id, batch_size=batch_size
+        db, campaign_id=campaign.id, batch_size=batch_size, nurture=False
     )
     return _issue_confirmation(
         db,
@@ -1763,6 +1774,7 @@ def send_campaign_batch(
     confirmation_token: str | None = None,
     require_review: bool = False,
     review_actor: AuditActor | None = None,
+    nurture: bool | None = None,
 ) -> CampaignSendResult:
     campaign = _campaign_for_update_or_404(db, campaign_id)
     _validate_campaign_values(campaign)
@@ -1777,13 +1789,18 @@ def send_campaign_batch(
     if _audience_rebuild_required(campaign):
         raise _preview_conflict()
     recipients = _pending_campaign_recipients(
-        db, campaign_id=campaign.id, batch_size=batch_size
+        db,
+        campaign_id=campaign.id,
+        batch_size=batch_size,
+        nurture=False if require_review or confirmation_token is not None else nurture,
     )
     campaign_steps = list_campaign_steps(db, campaign.id)
-    sender = _sender_delivery_metadata(db, campaign) if recipients else ({}, None)
+    sender: tuple[dict[str, object], str | None] | None = None
     approved: set[UUID] | None = None
     if confirmation_token is not None:
         members = _pending_impact(db, campaign=campaign, recipients=recipients)
+        if any(member.eligible for member in members):
+            sender = _sender_delivery_metadata(db, campaign)
         _verify_confirmation(
             db,
             _send_preview(
@@ -1801,6 +1818,8 @@ def send_campaign_batch(
             actor=review_actor,
         )
         approved = {member.reference for member in members if member.eligible}
+    elif recipients:
+        sender = _sender_delivery_metadata(db, campaign)
     if review_actor is not None:
         campaign.metadata_ = {**(campaign.metadata_ or {}), _STAFF_BATCH_ONLY: True}
     if campaign.sending_started_at is None:
@@ -1820,7 +1839,7 @@ def send_campaign_batch(
         addresses=[address for _, address, _ in destinations],
     )
     steps = {step.id: step for step in campaign_steps}
-    delivery_metadata, from_address = sender
+    delivery_metadata, from_address = sender or ({}, None)
 
     queued = sent = failed = skipped = suppressed = 0
     for recipient, address, email in destinations:
@@ -2012,7 +2031,17 @@ def process_due_campaigns(
                 ),
                 and_(
                     Campaign.status == CampaignStatus.sending.value,
-                    Campaign.metadata_[_STAFF_BATCH_ONLY].as_boolean().is_not(True),
+                    or_(
+                        Campaign.metadata_[_STAFF_BATCH_ONLY].as_boolean().is_not(True),
+                        select(CampaignRecipient.id)
+                        .where(
+                            CampaignRecipient.campaign_id == Campaign.id,
+                            CampaignRecipient.step_id.is_not(None),
+                            CampaignRecipient.status
+                            == CampaignRecipientStatus.pending.value,
+                        )
+                        .exists(),
+                    ),
                 ),
             )
         )
@@ -2048,7 +2077,13 @@ def process_due_campaigns(
                         reconcile_current=True,
                         reviewed_destinations=reviewed_destinations,
                     )
-                result = send_campaign_batch(db, campaign.id, now=current_time)
+                only_steps = bool((campaign.metadata_ or {}).get(_STAFF_BATCH_ONLY))
+                result = send_campaign_batch(
+                    db,
+                    campaign.id,
+                    now=current_time,
+                    nurture=True if only_steps else None,
+                )
                 queued += result.queued
                 sent += result.sent
                 failed += result.failed
@@ -2232,7 +2267,9 @@ def process_due_campaign_steps(
             advanced += 1
             campaign.status = CampaignStatus.sending.value
             campaign.completed_at = None
-            send_result = send_campaign_batch(db, campaign.id, now=current_time)
+            send_result = send_campaign_batch(
+                db, campaign.id, now=current_time, nurture=True
+            )
             queued += send_result.queued
             sent += send_result.sent
             # One step per beat keeps a long backlog from firing a whole

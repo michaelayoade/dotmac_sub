@@ -65,6 +65,9 @@ tables and readiness panel compose the workflow. The sender and suppression
 management tabs use the same sidebar and table patterns. Recipient status and
 timestamps describe recorded queue and delivery evidence. The first send
 preview states how many recipients remain pending for a later staff review.
+Staff can confirm an entirely excluded batch as a skip without queueing any
+messages. Manual review applies to the initial audience. Once a nurture step
+is due, the worker queues and drains that step in bounded batches.
 Scheduling freezes the reviewed audience and destination. The worker rechecks
 eligibility when due and again at final transport admission. Manual send and schedule confirmation are enforced
 again by Campaigns while holding the campaign lock.

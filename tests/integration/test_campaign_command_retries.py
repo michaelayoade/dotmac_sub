@@ -37,8 +37,18 @@ from tests import test_communication_eligibility as eligibility
         eligibility.test_campaign_suppression_commands_audit_the_canonical_actor,
         parity.test_due_campaign_reconciles_changed_membership_and_destination,
         parity.test_staff_send_preview_is_invalidated_by_a_destination_change,
+        parity.test_staff_can_skip_an_entirely_excluded_leading_batch,
+        parity.test_manually_launched_nurture_drains_beyond_one_worker_batch,
     ],
-    ids=["send", "schedule", "remove", "due-reconciliation", "destination-preview"],
+    ids=[
+        "send",
+        "schedule",
+        "remove",
+        "due-reconciliation",
+        "destination-preview",
+        "excluded-batch",
+        "nurture-batch-drain",
+    ],
 )
 def test_campaign_command_replays_on_migrated_postgres(
     db_session: Session, scenario: Callable[[Session], None]
