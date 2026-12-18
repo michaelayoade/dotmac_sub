@@ -16,7 +16,8 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import String, Text, and_, func, literal, or_, select, union_all
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.billing import (
@@ -52,6 +53,7 @@ from app.models.network import (
     OntAssignment,
     SubscriberAdditionalRoute,
 )
+from app.models.notification import Notification, NotificationChannel
 from app.models.payment_proof import (
     PaymentProof,
     PaymentProofCorrection,
@@ -1784,6 +1786,11 @@ class CustomerCommunicationView(StrEnum):
     notifications = "notifications"
 
 
+class CustomerNotificationSource(StrEnum):
+    notification = "notification"
+    historical = "historical"
+
+
 @dataclass(frozen=True)
 class CustomerCommunicationsQuery:
     view: CustomerCommunicationView = CustomerCommunicationView.inbox
@@ -1802,11 +1809,109 @@ class CustomerCommunicationsPage:
     page_size: int
     total: int
     conversations: tuple[team_inbox_read.InboxConversationListRow, ...]
-    notifications: tuple[CommunicationLog, ...]
+    notifications: tuple[CustomerNotificationHistoryRow, ...]
 
     @property
     def page_count(self) -> int:
         return max(1, (self.total + self.page_size - 1) // self.page_size)
+
+
+@dataclass(frozen=True)
+class CustomerNotificationHistoryRow:
+    id: UUID
+    source: CustomerNotificationSource
+    channel: str
+    direction: str
+    status: str
+    recipient: str | None
+    subject: str | None
+    body: str | None
+    occurred_at: datetime
+
+
+def _unique_customer_email(db: Session, customer_id: UUID) -> str | None:
+    """Permit address fallback only when the canonical address is unambiguous."""
+    customer = db.get(Subscriber, customer_id)
+    email = (customer.email if customer is not None else "").strip().lower()
+    if not email:
+        return None
+    owners = (
+        db.query(Subscriber.id)
+        .filter(func.lower(func.trim(Subscriber.email)) == email)
+        .limit(2)
+        .all()
+    )
+    return email if len(owners) == 1 and owners[0][0] == customer_id else None
+
+
+def _customer_notification_history(
+    db: Session, *, customer_id: UUID, page: int, page_size: int
+) -> tuple[int, int, tuple[CustomerNotificationHistoryRow, ...]]:
+    notification_scope = Notification.subscriber_id == customer_id
+    email = _unique_customer_email(db, customer_id)
+    if email is not None:
+        notification_scope = or_(
+            notification_scope,
+            and_(
+                Notification.subscriber_id.is_(None),
+                Notification.audience_type.is_(None),
+                Notification.channel == NotificationChannel.email,
+                func.lower(func.trim(Notification.recipient)) == email,
+            ),
+        )
+    current = select(
+        Notification.id.label("id"),
+        literal("notification").label("source"),
+        sql_cast(Notification.channel, String(40)).label("channel"),
+        literal("outbound").label("direction"),
+        sql_cast(Notification.status, String(40)).label("status"),
+        Notification.recipient.label("recipient"),
+        Notification.subject.label("subject"),
+        sql_cast(literal(None), Text).label("body"),
+        func.coalesce(Notification.sent_at, Notification.created_at).label(
+            "occurred_at"
+        ),
+    ).where(Notification.is_active.is_(True), notification_scope)
+    historical = select(
+        CommunicationLog.id.label("id"),
+        literal("historical").label("source"),
+        sql_cast(CommunicationLog.channel, String(40)).label("channel"),
+        sql_cast(CommunicationLog.direction, String(40)).label("direction"),
+        sql_cast(CommunicationLog.status, String(40)).label("status"),
+        CommunicationLog.recipient.label("recipient"),
+        CommunicationLog.subject.label("subject"),
+        CommunicationLog.body.label("body"),
+        func.coalesce(CommunicationLog.sent_at, CommunicationLog.created_at).label(
+            "occurred_at"
+        ),
+    ).where(CommunicationLog.subscriber_id == customer_id)
+    history = union_all(current, historical).subquery()
+    total = db.scalar(select(func.count()).select_from(history)) or 0
+    visible_page = min(page, max(1, (total + page_size - 1) // page_size))
+    rows = db.execute(
+        select(history)
+        .order_by(history.c.occurred_at.desc(), history.c.id.desc())
+        .limit(page_size)
+        .offset((visible_page - 1) * page_size)
+    ).all()
+    return (
+        total,
+        visible_page,
+        tuple(
+            CustomerNotificationHistoryRow(
+                id=row.id,
+                source=CustomerNotificationSource(row.source),
+                channel=row.channel,
+                direction=row.direction,
+                status=row.status,
+                recipient=row.recipient,
+                subject=row.subject,
+                body=row.body,
+                occurred_at=row.occurred_at,
+            )
+            for row in rows
+        ),
+    )
 
 
 def list_customer_communications(
@@ -1849,19 +1954,11 @@ def list_customer_communications(
             conversations=tuple(result.items),
             notifications=(),
         )
-    logs = db.query(CommunicationLog).filter(
-        CommunicationLog.subscriber_id == customer_id
-    )
-    total = logs.count()
-    page = min(query.page, max(1, (total + query.page_size - 1) // query.page_size))
-    notifications = (
-        logs.order_by(
-            func.coalesce(CommunicationLog.sent_at, CommunicationLog.created_at).desc(),
-            CommunicationLog.id.desc(),
-        )
-        .limit(query.page_size)
-        .offset((page - 1) * query.page_size)
-        .all()
+    total, page, notifications = _customer_notification_history(
+        db,
+        customer_id=customer_id,
+        page=query.page,
+        page_size=query.page_size,
     )
     return CustomerCommunicationsPage(
         view=view,
@@ -1869,7 +1966,7 @@ def list_customer_communications(
         page_size=query.page_size,
         total=total,
         conversations=(),
-        notifications=tuple(notifications),
+        notifications=notifications,
     )
 
 

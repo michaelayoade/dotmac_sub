@@ -741,8 +741,12 @@ The customer detail Support tab has one Communications card next to Support
 Tickets. Staff with `support:ticket:read` can select Inbox conversations or
 Notifications; other customer readers see Notifications only. Inbox rows come
 from `communications.team_inbox`, include open and resolved conversations, and
-link to the Inbox workspace. Notification rows come from the customer-scoped
-`CommunicationLog` history. `web_customer_details.list_customer_communications`
+link to the Inbox workspace. Notification rows combine current `Notification`
+delivery records with imported `CommunicationLog` history, ordered together by
+send or creation time. Rows with an explicit subscriber ID use that ID; unlinked
+direct email rows use the current canonical email address only when it belongs
+to exactly one subscriber. Current notification bodies are not displayed.
+`web_customer_details.list_customer_communications`
 owns this read projection. Both views show 10 rows per page, a total, and
 Previous/Next links. `communications_view` and `communications_page` are typed
 query parameters; changing views resets to page 1. The default is Inbox when

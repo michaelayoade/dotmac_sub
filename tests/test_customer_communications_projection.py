@@ -14,6 +14,11 @@ from pathlib import Path
 import pytest
 
 from app.models.communication_log import CommunicationChannel, CommunicationLog
+from app.models.notification import (
+    Notification,
+    NotificationChannel,
+    NotificationStatus,
+)
 from app.models.subscriber import Subscriber
 from app.models.team_inbox import InboxConversation, InboxConversationStatus
 from app.services import team_inbox_read, web_customer_details
@@ -185,7 +190,96 @@ def test_customer_notifications_are_scoped_and_paginated(
     assert page.total == 3
     assert page.page_count == 2
     assert len(page.notifications) == 1
-    assert page.notifications[0].subscriber_id == subscriber_a
+    assert page.notifications[0].source == "historical"
+
+
+def test_recent_notification_emails_join_historical_communications(
+    db_session, subscriber_a, subscriber_b
+):
+    customer = db_session.get(Subscriber, subscriber_a)
+    db_session.add_all(
+        [
+            Notification(
+                subscriber_id=subscriber_a,
+                channel=NotificationChannel.email,
+                recipient=customer.email,
+                subject="Linked email",
+                status=NotificationStatus.delivered,
+            ),
+            Notification(
+                channel=NotificationChannel.email,
+                recipient=customer.email,
+                subject="Direct email",
+                status=NotificationStatus.delivered,
+            ),
+            Notification(
+                subscriber_id=subscriber_b,
+                channel=NotificationChannel.email,
+                recipient=customer.email,
+                subject="Other customer",
+                status=NotificationStatus.delivered,
+            ),
+            CommunicationLog(
+                subscriber_id=subscriber_a,
+                channel=CommunicationChannel.email,
+                recipient=customer.email,
+                subject="Imported email",
+            ),
+        ]
+    )
+    db_session.commit()
+    first = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=web_customer_details.CustomerCommunicationsQuery(
+            view=web_customer_details.CustomerCommunicationView.notifications,
+            page_size=2,
+        ),
+    )
+    second = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=web_customer_details.CustomerCommunicationsQuery(
+            view=web_customer_details.CustomerCommunicationView.notifications,
+            page=2,
+            page_size=2,
+        ),
+    )
+    assert first.total == second.total == 3
+    assert first.page_count == second.page_count == 2
+    assert {row.subject for row in (*first.notifications, *second.notifications)} == {
+        "Linked email",
+        "Direct email",
+        "Imported email",
+    }
+
+
+def test_direct_email_with_shared_address_is_not_attributed_to_one_customer(
+    db_session, subscriber_a, subscriber_b
+):
+    customer = db_session.get(Subscriber, subscriber_a)
+    other = db_session.get(Subscriber, subscriber_b)
+    other.email = customer.email
+    db_session.add(
+        Notification(
+            channel=NotificationChannel.email,
+            recipient=customer.email,
+            subject="Ambiguous direct email",
+            status=NotificationStatus.delivered,
+        )
+    )
+    db_session.commit()
+    page = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=web_customer_details.CustomerCommunicationsQuery(
+            view=web_customer_details.CustomerCommunicationView.notifications
+        ),
+    )
+    assert page.total == 0
 
 
 def test_ticket_detail_shows_customer_conversation_history():
