@@ -1104,6 +1104,22 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ),
     ),
     _guide(
+        "ncc-regulatory-pack",
+        "Reports",
+        "Review NCC annual financials",
+        "Finance and compliance staff",
+        "Review the ERP figures for Section F of the annual NCC return.",
+        (),
+        "Open Reports, choose NCC Regulatory Pack, then select Financial Report. Choose a reporting year and select View report. The default is the last completed calendar year.",
+        "Confirm the period and the financial position date. Expand the tables for profit or loss, assets, liabilities, equity, and expenses.",
+        "Review missing amounts or balance warnings against the source report in ERP. Confirm the account categories against NCC requirements before filing.",
+        "Use Print / Save PDF for a copy of the financial report, or View JSON for the pack data for the selected year.",
+        route_templates=("/admin/reports/ncc-pack",),
+        notes=(
+            "The Overview shows availability for all returns. The financial report can load when another return is unavailable.",
+        ),
+    ),
+    _guide(
         "support-csat-report",
         "Support",
         "Review support CSAT",
@@ -2411,6 +2427,16 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             permission="reports:ncc:export",
         ),
     ),
+    "ncc-regulatory-pack": (
+        _action("select-financial-year", "Select a reporting year", 0),
+        _action("review-ncc-financials", "Review the annual financial figures", 1, 2),
+        _action(
+            "export-ncc-financials",
+            "Print the financial report or view JSON",
+            3,
+            permission="reports:ncc:export",
+        ),
+    ),
     "support-csat-report": (
         _action("filter-csat", "Filter CSAT evidence", 0),
         _action("investigate-csat", "Investigate a CSAT response", 1),
@@ -3063,6 +3089,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
             "regional-performance-report",
             "ticket-sla-report",
             "ncc-complaints-report",
+            "ncc-regulatory-pack",
             "support-csat-report",
         ),
         any_permissions=(
@@ -3145,6 +3172,7 @@ HELP_GUIDE_VIEW_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "customer-retention-report": ("reports:billing:read",),
     "regional-performance-report": ("reports:billing:read",),
     "ncc-complaints-report": ("reports:ncc:read",),
+    "ncc-regulatory-pack": ("reports:ncc:read",),
     "support-csat-report": ("reports:support:read",),
     "customer-regions": ("gis:map:view",),
 }
