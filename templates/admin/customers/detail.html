@@ -1783,7 +1783,7 @@
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">{{ conversation.subject or conversation.contact_address or 'Conversation' }}</p>
-                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ conversation.channel_type | replace('_', ' ') | title }}{% if conversation.last_message_at %} · {{ conversation.last_message_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}{% endif %}</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ conversation.channel_type | replace('_', ' ') | title }}{% if conversation.last_message_at %} · {{ conversation.last_message_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}{% endif %}{% if conversation.latest_outbound_staff_name %} · Last sent by {{ conversation.latest_outbound_staff_name }}{% endif %}</p>
                             </div>
                             <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-600 dark:bg-slate-700 dark:text-slate-300">{{ conversation.status | replace('_', ' ') }}</span>
                         </div>
@@ -1797,7 +1797,7 @@
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">{{ log.subject or log.recipient or log.channel | replace('_', ' ') | title }}</p>
-                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ log.channel | replace('_', ' ') | title }} · {{ log.direction | title }} · {{ log.status | title }}</p>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{{ log.channel | replace('_', ' ') | title }} · {{ log.direction | title }} · {{ log.status | title }}{% if log.staff_name %} · {{ 'Sent by' if log.status in ('sent', 'delivered') else 'Initiated by' }} {{ log.staff_name }}{% endif %}</p>
                             </div>
                             <span class="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">{{ log.occurred_at | app_datetime('%b %d, %Y', 'N/A', include_tz=False) }}</span>
                         </div>

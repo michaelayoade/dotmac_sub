@@ -22,6 +22,10 @@ Projection order is account override, active service (including collections stat
 - Notification templates persist a typed purpose for manual customer-page sends. That purpose selects the category evaluated by account-status policy; automated event categories remain owned by their event specifications.
 - `notification_deliveries` and `notifications.status` own provider outcomes.
 - `inbox_messages` and `campaign_recipients` are projections linked by `notification_id`; they do not invoke providers.
+- Staff attribution on the customer Communications card uses exact bulk receipt
+  notification membership or the authenticated principal recorded on an
+  outbound Inbox message. `staff_provisioning` resolves the canonical display
+  name; automated sends and records without staff evidence remain unlabeled.
 - `app.tasks.notifications` is the customer transport consumer. Operational escalation retains its separate durable delivery queue.
 - Campaigns own audience, sequence, content, and a canonical sender-key request.
   Email delivery owns sender-key resolution and SMTP configuration; campaigns

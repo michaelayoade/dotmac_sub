@@ -6,7 +6,7 @@ not an admission decision: the permanent drain retries accepted work.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -14,7 +14,7 @@ from typing import Literal, cast, get_args
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import bindparam, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
@@ -59,6 +59,86 @@ OWNER = "communications.customer_bulk_messages"
 CONCERN = "durable customer bulk message admission and materialization"
 LEASE = timedelta(minutes=15)
 MAX_ATTEMPTS = 3
+
+
+@dataclass(frozen=True)
+class BulkNotificationActorsQuery:
+    notification_ids: tuple[UUID, ...]
+
+
+def actor_ids_for_notifications(
+    db: Session, *, query: BulkNotificationActorsQuery
+) -> dict[UUID, UUID]:
+    """Resolve exact notification membership from durable bulk-send receipts."""
+    if not query.notification_ids:
+        return {}
+    wanted = set(query.notification_ids)
+    evidence: dict[UUID, set[UUID]] = {}
+    candidates: Iterable[tuple[object, object, object]]
+    if db.get_bind().dialect.name == "postgresql":
+        statement = text(
+            """
+            SELECT member.value AS notification_id, j.owner_actor_id AS actor_id,
+                   j.payload_json->>'actor_id' AS receipt_actor_id
+            FROM system_jobs j
+            CROSS JOIN LATERAL json_array_elements_text(
+                CASE WHEN json_typeof(j.payload_json->'counts'->'notification_ids') = 'array'
+                     THEN j.payload_json->'counts'->'notification_ids'
+                     ELSE CAST('[]' AS json) END
+            ) member(value)
+            WHERE j.job_type = :job_type AND member.value IN :notification_ids
+            """
+        ).bindparams(bindparam("notification_ids", expanding=True))
+        rows = db.execute(
+            statement,
+            {
+                "job_type": JOB_TYPE,
+                "notification_ids": [str(item) for item in wanted],
+            },
+        ).mappings()
+        candidates = (
+            (
+                row["notification_id"],
+                row["actor_id"],
+                row["receipt_actor_id"],
+            )
+            for row in rows
+        )
+    else:
+        # SQLite is the non-authoritative fast unit lane.
+        jobs = db.query(SystemJob).filter(SystemJob.job_type == JOB_TYPE).all()
+        parsed: list[tuple[str, str | None, object]] = []
+        for job in jobs:
+            payload = job.payload_json
+            if not isinstance(payload, dict):
+                continue
+            counts = payload.get("counts")
+            if not isinstance(counts, dict):
+                continue
+            notification_ids = counts.get("notification_ids")
+            if not isinstance(notification_ids, list):
+                continue
+            parsed.extend(
+                (notification_id, job.owner_actor_id, payload.get("actor_id"))
+                for notification_id in notification_ids
+                if isinstance(notification_id, str)
+            )
+        candidates = iter(parsed)
+    for raw_notification_id, raw_actor_id, receipt_actor_id in candidates:
+        if not raw_actor_id or raw_actor_id != receipt_actor_id:
+            continue
+        try:
+            notification_id = UUID(str(raw_notification_id))
+            actor_id = UUID(str(raw_actor_id))
+        except (TypeError, ValueError):
+            continue
+        if notification_id in wanted:
+            evidence.setdefault(notification_id, set()).add(actor_id)
+    return {
+        notification_id: next(iter(actor_ids))
+        for notification_id, actor_ids in evidence.items()
+        if len(actor_ids) == 1
+    }
 
 
 @dataclass(frozen=True)

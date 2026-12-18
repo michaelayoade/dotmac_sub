@@ -20,7 +20,13 @@ from app.models.notification import (
     NotificationStatus,
 )
 from app.models.subscriber import Subscriber
-from app.models.team_inbox import InboxConversation, InboxConversationStatus
+from app.models.system_job import SystemJob
+from app.models.system_user import SystemUser
+from app.models.team_inbox import (
+    InboxConversation,
+    InboxConversationStatus,
+    InboxMessage,
+)
 from app.services import team_inbox_read, web_customer_details
 
 
@@ -95,7 +101,7 @@ def test_subscriber_filter_ignores_unlinked_conversations(db_session, subscriber
 
 
 def test_customer_detail_renders_communications_behind_permission():
-    detail = Path("templates/admin/customers/detail.html").read_text()
+    detail = Path("templates/admin/customers/detail.html").read_text(encoding="utf-8")
     assert "can_view_conversations" in detail
     assert detail.count(">Communications</h3>") == 1
     assert "communications_page.conversations" in detail
@@ -106,11 +112,11 @@ def test_customer_detail_renders_communications_behind_permission():
 
     # Cross-domain assembly belongs in the web_* context builder, not the route,
     # matching how linked work orders are assembled for ticket detail.
-    routes = Path("app/web/admin/customers.py").read_text()
+    routes = Path("app/web/admin/customers.py").read_text(encoding="utf-8")
     assert "team_inbox_read" not in routes, "route must stay a thin adapter"
     assert "include_conversations=show_conversations" in routes
 
-    builder = Path("app/services/web_customer_details.py").read_text()
+    builder = Path("app/services/web_customer_details.py").read_text(encoding="utf-8")
     assert "team_inbox_read.list_conversations" in builder
     assert "subscriber_id=customer_id" in builder
     assert "open_only=False" in builder
@@ -282,17 +288,120 @@ def test_direct_email_with_shared_address_is_not_attributed_to_one_customer(
     assert page.total == 0
 
 
+def test_outbound_email_and_whatsapp_show_canonical_staff_name(
+    db_session, subscriber_a
+):
+    staff = SystemUser(
+        first_name="Ada",
+        last_name="Anyanwu",
+        display_name="Ada A.",
+        email=f"ada-{uuid.uuid4().hex}@example.com",
+    )
+    customer = db_session.get(Subscriber, subscriber_a)
+    email = Notification(
+        subscriber_id=subscriber_a,
+        channel=NotificationChannel.email,
+        recipient=customer.email,
+        subject="Staff email",
+        status=NotificationStatus.delivered,
+    )
+    whatsapp = Notification(
+        subscriber_id=subscriber_a,
+        channel=NotificationChannel.whatsapp,
+        recipient="+2348000000000",
+        subject="Staff WhatsApp",
+        status=NotificationStatus.delivered,
+    )
+    db_session.add_all((staff, email, whatsapp))
+    db_session.flush()
+    conversation_id = _conversation(
+        db_session, subscriber_id=subscriber_a, subject="WhatsApp thread"
+    )
+    db_session.add_all(
+        (
+            SystemJob(
+                job_type="customer_bulk_message",
+                job_id=str(uuid.uuid4()),
+                owner_actor_id=str(staff.id),
+                payload_json={
+                    "actor_id": str(staff.id),
+                    "counts": {"notification_ids": [str(email.id)]},
+                },
+            ),
+            InboxMessage(
+                conversation_id=conversation_id,
+                notification_id=whatsapp.id,
+                channel_type="whatsapp",
+                direction="outbound",
+                metadata_={"sent_by_person_id": str(staff.id)},
+            ),
+        )
+    )
+    db_session.commit()
+    notifications = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=True,
+        query=web_customer_details.CustomerCommunicationsQuery(
+            view=web_customer_details.CustomerCommunicationView.notifications
+        ),
+    )
+    assert {row.staff_name for row in notifications.notifications} == {"Ada A."}
+    conversations = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=True,
+        query=web_customer_details.CustomerCommunicationsQuery(),
+    )
+    assert conversations.conversations[0].latest_outbound_staff_name == "Ada A."
+
+
+def test_bulk_sender_is_not_shown_without_matching_receipt_actor(
+    db_session, subscriber_a
+):
+    customer = db_session.get(Subscriber, subscriber_a)
+    notification = Notification(
+        subscriber_id=subscriber_a,
+        channel=NotificationChannel.email,
+        recipient=customer.email,
+        status=NotificationStatus.delivered,
+    )
+    db_session.add(notification)
+    db_session.flush()
+    db_session.add(
+        SystemJob(
+            job_type="customer_bulk_message",
+            job_id=str(uuid.uuid4()),
+            owner_actor_id=str(uuid.uuid4()),
+            payload_json={
+                "actor_id": str(uuid.uuid4()),
+                "counts": {"notification_ids": [str(notification.id)]},
+            },
+        )
+    )
+    db_session.commit()
+    page = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=web_customer_details.CustomerCommunicationsQuery(),
+    )
+    assert page.notifications[0].staff_name is None
+
+
 def test_ticket_detail_shows_customer_conversation_history():
     """An agent replying on a ticket should see what the customer already said
     on other channels."""
-    detail = Path("templates/admin/support/tickets/detail.html").read_text()
+    detail = Path("templates/admin/support/tickets/detail.html").read_text(
+        encoding="utf-8"
+    )
     assert "ticket_conversations" in detail
     assert "Customer conversations" in detail
 
-    routes = Path("app/web/admin/support_tickets.py").read_text()
+    routes = Path("app/web/admin/support_tickets.py").read_text(encoding="utf-8")
     assert "team_inbox_read" not in routes, "route must stay a thin adapter"
 
-    builder = Path("app/services/web_support_tickets.py").read_text()
+    builder = Path("app/services/web_support_tickets.py").read_text(encoding="utf-8")
     assert "team_inbox_read.list_conversations" in builder
     # Scoped by subscriber until a conversation->ticket link exists.
     assert "subscriber_id=ticket.subscriber_id" in builder

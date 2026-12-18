@@ -33,6 +33,7 @@ from app.models.team_inbox import (
 from app.services import (
     ai_conversation_ownership,
     service_team_composition,
+    staff_provisioning,
     team_inbox_assignment,
     team_inbox_field_job,
     team_inbox_filters,
@@ -1135,6 +1136,40 @@ def _outbound_sender_identities(
             source=InboxTimelineSenderSource.staff,
         )
         for user in users
+    }
+
+
+def latest_outbound_staff_names(
+    db: Session, *, conversation_ids: tuple[UUID, ...]
+) -> dict[UUID, str]:
+    """Return canonical staff names for each conversation's last outbound send."""
+    if not conversation_ids:
+        return {}
+    messages_by_conversation = _latest_messages_by_conversation(
+        db, list(conversation_ids), direction=InboxMessageDirection.outbound
+    )
+    latest = {
+        conversation_id: message
+        for conversation_id, messages in messages_by_conversation.items()
+        if (message := _latest_external_message(messages)) is not None
+    }
+    actor_ids = frozenset(
+        actor_id
+        for message in latest.values()
+        if (actor_id := _outbound_sender_system_user_id(message)) is not None
+    )
+    identities = {
+        identity.user_id: identity.display_name
+        for identity in staff_provisioning.resolve_staff_display_identities(
+            db,
+            query=staff_provisioning.StaffDisplayIdentityQuery(user_ids=actor_ids),
+        ).identities
+    }
+    return {
+        conversation_id: name
+        for conversation_id, message in latest.items()
+        if (sender_id := _outbound_sender_system_user_id(message)) is not None
+        if (name := identities.get(sender_id)) is not None
     }
 
 

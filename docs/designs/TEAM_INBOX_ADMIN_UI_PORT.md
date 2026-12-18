@@ -228,6 +228,10 @@ The demo buttons that are actually the edges.
   through the contact link is needed). Inbox access is read-only and gated on
   `support:ticket:read`; notification history remains available to
   `customer:read` principals.
+  Staff attribution on outbound email and WhatsApp uses the authenticated
+  principal recorded by Inbox messages or the exact notification membership
+  in a bulk-send receipt. The display name is resolved from `SystemUser` by
+  `staff_provisioning`; messages with no staff evidence have no staff label.
 - **Conversation history on ticket detail — done.** Same read, so an agent sees
   what the customer already said on other channels before replying. Scoped by
   subscriber; once the handoff owner lands it can narrow to the originating

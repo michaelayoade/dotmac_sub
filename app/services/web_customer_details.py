@@ -71,7 +71,13 @@ from app.models.subscriber import (
     UserType,
 )
 from app.models.support import Ticket
-from app.services import account_status_commands, team_inbox_read
+from app.models.team_inbox import InboxMessage, InboxMessageDirection
+from app.services import (
+    account_status_commands,
+    customer_bulk_messages,
+    staff_provisioning,
+    team_inbox_read,
+)
 from app.services import catalog as catalog_service
 from app.services import customer_timeline as customer_timeline_service
 from app.services import notification as notification_service
@@ -1808,7 +1814,7 @@ class CustomerCommunicationsPage:
     page: int
     page_size: int
     total: int
-    conversations: tuple[team_inbox_read.InboxConversationListRow, ...]
+    conversations: tuple[CustomerInboxConversationRow, ...]
     notifications: tuple[CustomerNotificationHistoryRow, ...]
 
     @property
@@ -1827,6 +1833,69 @@ class CustomerNotificationHistoryRow:
     subject: str | None
     body: str | None
     occurred_at: datetime
+    staff_name: str | None
+
+
+@dataclass(frozen=True)
+class CustomerInboxConversationRow:
+    id: str
+    subject: str | None
+    contact_address: str | None
+    channel_type: str
+    status: str
+    last_message_at: datetime | None
+    latest_outbound_staff_name: str | None
+
+
+def _notification_staff_names(
+    db: Session, notification_ids: tuple[UUID, ...]
+) -> dict[UUID, str]:
+    if not notification_ids:
+        return {}
+    evidence: dict[UUID, set[UUID]] = {}
+    bulk_actors = customer_bulk_messages.actor_ids_for_notifications(
+        db,
+        query=customer_bulk_messages.BulkNotificationActorsQuery(
+            notification_ids=notification_ids
+        ),
+    )
+    for notification_id, actor_id in bulk_actors.items():
+        evidence.setdefault(notification_id, set()).add(actor_id)
+    messages = (
+        db.query(InboxMessage)
+        .filter(
+            InboxMessage.notification_id.in_(notification_ids),
+            InboxMessage.direction == InboxMessageDirection.outbound.value,
+        )
+        .all()
+    )
+    for message in messages:
+        raw_actor_id = (message.metadata_ or {}).get("sent_by_person_id")
+        try:
+            parsed_actor_id = UUID(str(raw_actor_id)) if raw_actor_id else None
+        except (TypeError, ValueError):
+            parsed_actor_id = None
+        if parsed_actor_id is not None and message.notification_id is not None:
+            evidence.setdefault(message.notification_id, set()).add(parsed_actor_id)
+    unambiguous = {
+        notification_id: next(iter(actor_ids))
+        for notification_id, actor_ids in evidence.items()
+        if len(actor_ids) == 1
+    }
+    identities = {
+        identity.user_id: identity.display_name
+        for identity in staff_provisioning.resolve_staff_display_identities(
+            db,
+            query=staff_provisioning.StaffDisplayIdentityQuery(
+                user_ids=frozenset(unambiguous.values())
+            ),
+        ).identities
+    }
+    return {
+        notification_id: name
+        for notification_id, actor_id in unambiguous.items()
+        if (name := identities.get(actor_id)) is not None
+    }
 
 
 def _unique_customer_email(db: Session, customer_id: UUID) -> str | None:
@@ -1894,6 +1963,13 @@ def _customer_notification_history(
         .limit(page_size)
         .offset((visible_page - 1) * page_size)
     ).all()
+    notification_ids = tuple(
+        row.id
+        for row in rows
+        if row.source == CustomerNotificationSource.notification
+        and row.channel in {"email", "whatsapp"}
+    )
+    staff_names = _notification_staff_names(db, notification_ids)
     return (
         total,
         visible_page,
@@ -1908,6 +1984,7 @@ def _customer_notification_history(
                 subject=row.subject,
                 body=row.body,
                 occurred_at=row.occurred_at,
+                staff_name=staff_names.get(row.id),
             )
             for row in rows
         ),
@@ -1946,12 +2023,31 @@ def list_customer_communications(
                     view=view, page=last_page, page_size=query.page_size
                 ),
             )
+        staff_names = team_inbox_read.latest_outbound_staff_names(
+            db,
+            conversation_ids=tuple(
+                UUID(row.id)
+                for row in result.items
+                if row.channel_type in {"email", "whatsapp"}
+            ),
+        )
         return CustomerCommunicationsPage(
             view=view,
             page=query.page,
             page_size=query.page_size,
             total=result.count,
-            conversations=tuple(result.items),
+            conversations=tuple(
+                CustomerInboxConversationRow(
+                    id=row.id,
+                    subject=row.subject,
+                    contact_address=row.contact_address,
+                    channel_type=row.channel_type,
+                    status=row.status,
+                    last_message_at=row.last_message_at,
+                    latest_outbound_staff_name=staff_names.get(UUID(row.id)),
+                )
+                for row in result.items
+            ),
             notifications=(),
         )
     total, page, notifications = _customer_notification_history(

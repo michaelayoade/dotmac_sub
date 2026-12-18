@@ -746,6 +746,12 @@ delivery records with imported `CommunicationLog` history, ordered together by
 send or creation time. Rows with an explicit subscriber ID use that ID; unlinked
 direct email rows use the current canonical email address only when it belongs
 to exactly one subscriber. Current notification bodies are not displayed.
+For staff-initiated outbound email and WhatsApp rows, the status line shows
+the initiating staff member's canonical display name. Inbox deliveries use
+their outbound message principal; bulk sends use exact notification membership
+in the durable bulk receipt. Inbox conversation rows show the last outbound
+staff sender. Rows without attributable staff evidence omit the staff label;
+the page never invents a sender for automated or historical messages.
 `web_customer_details.list_customer_communications`
 owns this read projection. Both views show 10 rows per page, a total, and
 Previous/Next links. `communications_view` and `communications_page` are typed
