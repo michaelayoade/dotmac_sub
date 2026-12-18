@@ -372,10 +372,18 @@ class _LoadSpec:
 
 
 def _seed_load(db: Session, spec: _LoadSpec) -> None:
-    template = seed(db, uuid4(), ()).spec.template_id
+    template = NotificationTemplate(
+        id=uuid4(),
+        name="Maintenance",
+        code=str(uuid4()),
+        channel=NotificationChannel.email,
+        body="Test",
+    )
+    db.add(template)
+    db.flush()
     params = {
         "prefix": str(uuid4()),
-        "template": str(template),
+        "template": str(template.id),
         "actor": str(spec.actor),
         "sends": spec.sends,
         "per_send": spec.recipients_per_send,
