@@ -14,18 +14,22 @@
       color2="orange"
   ) %}{% endcall %}
 
+  <nav aria-label="NCC report views" class="flex flex-wrap gap-2">
+    <a aria-current="page" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900" href="/admin/reports/ncc-pack?{% if year %}year={{ year }}&amp;{% endif %}date_from={{ date_from|urlencode }}&amp;date_to={{ date_to|urlencode }}&amp;as_of={{ as_of|urlencode }}">Overview</a>
+    <a class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-offset-slate-900" href="/admin/reports/ncc-pack?tab=financials{% if year %}&amp;year={{ year }}{% endif %}{% if date_from %}&amp;date_from={{ date_from|urlencode }}{% endif %}{% if date_to %}&amp;date_to={{ date_to|urlencode }}{% endif %}{% if as_of %}&amp;as_of={{ as_of|urlencode }}{% endif %}">Financial Report</a>
+  </nav>
   <div class="flex flex-wrap gap-2">
     {% if can(request, "reports:ncc:export") %}
-    <a href="/admin/reports/ncc-regulatory-pack?date_from={{ date_from }}&date_to={{ date_to }}"
+    <a href="/admin/reports/ncc-regulatory-pack?date_from={{ date_from }}&date_to={{ date_to }}{% if year %}&amp;year={{ year }}{% endif %}{% if as_of %}&amp;as_of={{ as_of|urlencode }}{% endif %}"
        class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">View JSON</a>
-    <a href="/admin/reports/ncc-regulatory-pack.pdf?date_from={{ date_from }}&date_to={{ date_to }}"
+    <a href="/admin/reports/ncc-regulatory-pack.pdf?date_from={{ date_from }}&date_to={{ date_to }}{% if year %}&amp;year={{ year }}{% endif %}{% if as_of %}&amp;as_of={{ as_of|urlencode }}{% endif %}"
        class="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600">Download PDF</a>
     {% endif %}
   </div>
 
   {% set meta = pack.meta %}
   <div class="rounded-2xl border {{ 'border-emerald-200 bg-emerald-50 dark:border-emerald-900/40 dark:bg-emerald-900/10' if meta.complete else 'border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-900/10' }} p-6 text-sm">
-    <p><strong>Status:</strong> {{ "COMPLETE" if meta.complete else "INCOMPLETE — one or more upstream sources unreachable" }}</p>
+    <p><strong>Status:</strong> {{ "COMPLETE" if meta.complete else "INCOMPLETE — one or more sections unavailable" }}</p>
     <p class="mt-1 text-slate-500">Window: {{ meta.period.start }} → {{ meta.period.end }}</p>
   </div>
 

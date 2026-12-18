@@ -61,6 +61,8 @@ Ownership: Mixed Self-Care-owned and external; the assembled pack is a Self-Care
 Data freshness/synchronization: Native facts and external gateway results are read during pack construction; failures have no fabricated fallback.
 Plain-English flow: Self-Care combines its regulatory records with explicitly owned back-office facts and reports each source's availability.
 
+Annual financial UI: `/admin/reports/ncc-pack?tab=financials&year=2025` uses the typed `ui.ncc_financial_report` projection and typed backoffice financial port. It shows source totals and detailed lines independently of other pack sources. See [NCC financial report UI](NCC_FINANCIAL_REPORT_UI.md) for periods, missing values, permissions and print behavior.
+
 ## Network infrastructure
 
 REPORT: Network Infrastructure

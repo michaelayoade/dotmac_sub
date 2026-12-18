@@ -51,6 +51,11 @@ from app.services.integrations.backoffice_contracts import (
     ErpExpenseRejectionCommand,
     ErpExpenseSubmissionCommand,
 )
+from app.services.integrations.ncc_financial_contracts import (
+    FinancialSource,
+    FinancialYearQuery,
+    decode_financial_source,
+)
 from app.services.integrations.runtime import OperationStatus, OperationTrigger
 from app.services.integrations.runtime_execution import (
     build_execution_context,
@@ -463,6 +468,16 @@ class ErpCapabilityClient:
             trigger=OperationTrigger.interactive,
             correlation_id="erp-regulatory:ncc-financials",
         )
+
+    def read_ncc_financials(self, *, query: FinancialYearQuery) -> FinancialSource:
+        payload = self._execute(
+            ERP_REGULATORY_CAPABILITY,
+            "get_ncc_financials",
+            {"year": query.year},
+            trigger=OperationTrigger.interactive,
+            correlation_id=f"erp-regulatory:ncc-financials:{query.year}",
+        )
+        return decode_financial_source(payload, query=query)
 
     def get_ncc_staff_headcount(self) -> dict:
         return self._execute(
