@@ -299,3 +299,16 @@ owner type checks and focused Bandit also passed. Full application/integration
 checks retain the dependency/database blockers above. Updated full-layout
 synthetic templates rendered, but the browser transport was unavailable for a
 fresh interactive check of the new detail controls.
+
+
+## Customer communications history read boundary
+
+`communications.customer_history_projection` owns the typed customer-scoped
+notification and imported communication history query. The admin customer page
+delegates the read and renders its bounded result. Direct outbound email with no
+subscriber link is shown only when its normalized recipient address uniquely
+belongs to this customer. Staff names require an unambiguous bulk receipt or
+outbound Inbox actor and resolve from the canonical staff account. The page is
+rebuilt on every read from committed evidence; no history cache or adapter-local
+database query is used. Missing links and conflicting attribution are drift
+signals for the notification and bulk receipt owners to investigate.
