@@ -219,11 +219,12 @@ DOMAIN = DomainSOT(
             owns=(
                 "durable customer bulk message admission and materialization",
                 "customer bulk message receipt and delivery status",
-                "actor-scoped customer bulk message history",
+                "admin-wide customer bulk message history",
             ),
             depends_on=(
                 "communications.customer_bulk_message_evaluation",
                 "communications.notification_service",
+                "auth.staff_provisioning",
                 "events.dispatcher",
             ),
             contract=_team_inbox_contract(
@@ -238,7 +239,7 @@ DOMAIN = DomainSOT(
                         OwnerRole.RESOLVER,
                     ),
                     (
-                        "actor-scoped customer bulk message history",
+                        "admin-wide customer bulk message history",
                         OwnerRole.RESOLVER,
                     ),
                 ),
@@ -248,6 +249,12 @@ DOMAIN = DomainSOT(
                         owner="communications.customer_bulk_messages",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source="system_jobs rows scoped to job_type customer_bulk_message",
+                    ),
+                    AuthorityInput(
+                        name="canonical sender account",
+                        owner="auth.staff_provisioning",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="system_users display_name and canonical first and last name joined by recorded owner_actor_id",
                     ),
                     AuthorityInput(
                         name="bulk delivery outcomes",
@@ -272,9 +279,10 @@ DOMAIN = DomainSOT(
                 ),
                 projection_contracts=(
                     ProjectionContract(
-                        name="actor-scoped customer bulk message history",
+                        name="admin-wide customer bulk message history",
                         input_names=(
                             "bulk send receipts",
+                            "canonical sender account",
                             "bulk delivery outcomes",
                             "confirmed message impact",
                         ),

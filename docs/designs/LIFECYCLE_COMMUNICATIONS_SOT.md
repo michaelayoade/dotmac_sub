@@ -209,7 +209,11 @@ The Notification Queue breadcrumb links to Templates; Notification History links
 back through Templates and Queue, and opens Bulk history. This history
 is a separate read-only screen at `/admin/notifications/bulk-message-history`.
 Both history routes require notification read and customer send permissions and
-use the authenticated principal ID. They never broaden actor-scoped receipt access.
+an authenticated staff principal. Authorized staff can see all bulk-send
+receipts, regardless of which staff member initiated them. Personal receipt
+status checks remain actor-scoped. Each history row and detail names the sender
+from the canonical staff account and retains the recorded sender UUID; if that
+account is unavailable, only the recorded UUID is shown.
 
 `communications.customer_bulk_messages` owns typed history queries, rows and
 recipient detail. Receipt identifiers bind sends to notifications; no template/time
@@ -247,7 +251,7 @@ successful. A damaged receipt does not hide other sends, including across page
 boundaries. Details show only available authoritative recipient observations and
 an explicit reconciliation warning. Structured logs carry only the reference and
 evidence error code. Bulk history navigation requires customer-send permission;
-the destination retains both permissions and authenticated-principal scope.
+the destination retains both permissions and requires a staff principal.
 
 Migration 715 registers the existing SystemJob model with the aggregate, creates
 the typed ledger only where absent, and adds concurrent receipt-scope and delivery-lookup indexes. Its
@@ -258,8 +262,8 @@ a 10,000-recipient send, asserting the selected-page evidence plan and delivery
 index use. The tests use the real Alembic chain, never metadata-created schema.
 
 
-Freshness is query-time, displayed with a refresh timestamp and no-store HTTP
-responses. Refresh deterministically rebuilds from receipts and delivery evidence;
+Freshness is query-time with no-store HTTP responses. Reloading the page
+deterministically rebuilds from receipts and delivery evidence;
 no projection writes or sends occur. Missing receipt links or count parity are drift
 signals. The bulk-message owner repairs receipt/materialization evidence through
 its existing drain; delivery repairs remain with the notification owner. Historic

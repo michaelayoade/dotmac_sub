@@ -162,6 +162,8 @@ class BulkRecipientOutcome(BaseModel):
 class BulkHistoryRow(BaseModel):
     model_config = ConfigDict(frozen=True)
     request_id: UUID
+    sender_id: UUID | None
+    sender_name: str | None
     template_id: UUID | None
     template_name: str
     channel: BulkMessageChannel | None
