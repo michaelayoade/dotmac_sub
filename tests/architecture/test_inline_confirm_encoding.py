@@ -79,7 +79,7 @@ APPLICATION_VALUES = {
 }
 CONFIRM_ATTRIBUTE = re.compile(r'\bon(?:submit|click)="([^"]*\bconfirm\([^"]*)"')
 EXPRESSION = re.compile(r"\{\{(.*?)\}\}", re.S)
-FIXED_CHOICE = re.compile(r"'[^']*' if .+ else '[^']*'")
+FIXED_CHOICE = re.compile(r"'[^']*' if (?:(?! else ).)+ else '[^']*'")
 
 
 def test_inline_confirmations_encode_every_stored_value() -> None:
