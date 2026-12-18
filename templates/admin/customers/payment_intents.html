@@ -41,7 +41,7 @@
                             <a href="/admin/billing/payment-proofs/{{ cancellation.proof_id }}" class="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-red-800 underline decoration-red-300 underline-offset-4 hover:text-red-950 focus:outline-none focus:ring-2 focus:ring-red-600 focus:ring-offset-2 dark:text-red-200 dark:hover:text-white">Review transfer proof</a>
                             {% endif %}
                         </div>
-                        <form method="post" action="/admin/customers/person/{{ customer.id }}/payment-intents/{{ intent.id }}/cancel" class="flex flex-col gap-3 sm:flex-row sm:items-end" onsubmit="return confirm('{{ cancellation.confirmation_message }}');">
+                        <form method="post" action="/admin/customers/person/{{ customer.id }}/payment-intents/{{ intent.id }}/cancel" class="flex flex-col gap-3 sm:flex-row sm:items-end" data-confirm-message="{{ cancellation.confirmation_message }}" onsubmit="return confirm(this.dataset.confirmMessage);">
                             {% include "components/forms/csrf_input.html" %}
                             <div class="min-w-0 flex-1">
                                 <label for="cancel-reason-{{ intent.id }}" class="block text-sm font-semibold text-red-900 dark:text-red-100">{{ cancellation.reason_label }}</label>

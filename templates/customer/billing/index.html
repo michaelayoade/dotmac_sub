@@ -268,7 +268,7 @@
             <div class="flex items-center gap-4">
                 <div class="flex items-center gap-2 text-sm text-stone-500 dark:text-stone-400">
                     <span>Show</span>
-                    <select onchange="window.location.href='/portal/billing?page=1&per_page=' + this.value + '{{ status_param }}'"
+                    <select data-url-before="/portal/billing?page=1&per_page=" data-url-after="{{ status_param }}" onchange="window.location.href = this.dataset.urlBefore + this.value + this.dataset.urlAfter"
                             class="rounded-lg border-0 bg-stone-100 py-1 pl-2 pr-7 text-sm text-stone-700 focus:ring-2 focus:ring-[var(--color-brand-500)] dark:bg-stone-700 dark:text-stone-300">
                         {% for size in [10, 25, 50, 100] %}
                         <option value="{{ size }}" {% if per_page == size %}selected{% endif %}>{{ size }}</option>
