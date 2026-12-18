@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import urlencode
@@ -68,7 +69,7 @@ from app.models.subscriber import (
     UserType,
 )
 from app.models.support import Ticket
-from app.services import account_status_commands
+from app.services import account_status_commands, team_inbox_read
 from app.services import catalog as catalog_service
 from app.services import customer_timeline as customer_timeline_service
 from app.services import notification as notification_service
@@ -1778,11 +1779,106 @@ def _build_account_unsuspend_action(
     }
 
 
+class CustomerCommunicationView(StrEnum):
+    inbox = "inbox"
+    notifications = "notifications"
+
+
+@dataclass(frozen=True)
+class CustomerCommunicationsQuery:
+    view: CustomerCommunicationView = CustomerCommunicationView.inbox
+    page: int = 1
+    page_size: int = 10
+
+    def __post_init__(self) -> None:
+        if self.page < 1 or not 1 <= self.page_size <= 50:
+            raise ValueError("Invalid customer communications page")
+
+
+@dataclass(frozen=True)
+class CustomerCommunicationsPage:
+    view: CustomerCommunicationView
+    page: int
+    page_size: int
+    total: int
+    conversations: tuple[team_inbox_read.InboxConversationListRow, ...]
+    notifications: tuple[CommunicationLog, ...]
+
+    @property
+    def page_count(self) -> int:
+        return max(1, (self.total + self.page_size - 1) // self.page_size)
+
+
+def list_customer_communications(
+    db: Session,
+    *,
+    customer_id: UUID,
+    can_view_inbox: bool,
+    query: CustomerCommunicationsQuery,
+) -> CustomerCommunicationsPage:
+    """Read one customer-scoped communications page from the owning sources."""
+    view = query.view
+    if view is CustomerCommunicationView.inbox and not can_view_inbox:
+        view = CustomerCommunicationView.notifications
+    offset = (query.page - 1) * query.page_size
+    if view is CustomerCommunicationView.inbox:
+        result = team_inbox_read.list_conversations(
+            db,
+            subscriber_id=customer_id,
+            order_by="last_message_at",
+            order_dir="desc",
+            open_only=False,
+            limit=query.page_size,
+            offset=offset,
+        )
+        last_page = max(1, (result.count + query.page_size - 1) // query.page_size)
+        if query.page > last_page:
+            return list_customer_communications(
+                db,
+                customer_id=customer_id,
+                can_view_inbox=can_view_inbox,
+                query=CustomerCommunicationsQuery(
+                    view=view, page=last_page, page_size=query.page_size
+                ),
+            )
+        return CustomerCommunicationsPage(
+            view=view,
+            page=query.page,
+            page_size=query.page_size,
+            total=result.count,
+            conversations=tuple(result.items),
+            notifications=(),
+        )
+    logs = db.query(CommunicationLog).filter(
+        CommunicationLog.subscriber_id == customer_id
+    )
+    total = logs.count()
+    page = min(query.page, max(1, (total + query.page_size - 1) // query.page_size))
+    notifications = (
+        logs.order_by(
+            func.coalesce(CommunicationLog.sent_at, CommunicationLog.created_at).desc(),
+            CommunicationLog.id.desc(),
+        )
+        .limit(query.page_size)
+        .offset((page - 1) * query.page_size)
+        .all()
+    )
+    return CustomerCommunicationsPage(
+        view=view,
+        page=page,
+        page_size=query.page_size,
+        total=total,
+        conversations=(),
+        notifications=tuple(notifications),
+    )
+
+
 def build_customer_detail_snapshot(
     db: Session,
     customer_id: str,
     *,
     include_conversations: bool = False,
+    communications_query: CustomerCommunicationsQuery | None = None,
     include_service_extensions: bool = False,
     network_query: CustomerDetailNetworkQuery | None = None,
     timeline_query: customer_timeline_service.CustomerTimelinePageQuery | None = None,
@@ -2103,20 +2199,12 @@ def build_customer_detail_snapshot(
         .first()
     )
 
-    # Communications projection. `communications.team_inbox` owns these rows;
-    # the customer record reads its own scoped slice and links back to the
-    # workspace to act on one.
-    customer_conversations: Sequence[Any] = ()
-    if include_conversations:
-        from app.services import team_inbox_read
-
-        customer_conversations = team_inbox_read.list_conversations(
-            db,
-            subscriber_id=customer.id,
-            order_by="last_message_at",
-            order_dir="desc",
-            limit=5,
-        ).items
+    communications_page = list_customer_communications(
+        db,
+        customer_id=customer.id,
+        can_view_inbox=include_conversations,
+        query=communications_query or CustomerCommunicationsQuery(),
+    )
 
     return {
         "customer": customer,
@@ -2124,7 +2212,7 @@ def build_customer_detail_snapshot(
             db, query=CustomerResellerAttributionQuery(reseller_id=customer.reseller_id)
         ),
         "can_view_conversations": include_conversations,
-        "customer_conversations": customer_conversations,
+        "communications_page": communications_page,
         "customer_status_presentation": account_status_presentation(
             customer.status,
             is_active=customer.is_active,

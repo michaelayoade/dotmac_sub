@@ -215,11 +215,15 @@ Things that are currently wrong or silently lossy.
 
 The demo buttons that are actually the edges.
 
-- **Customer 360 Communications section — done.** The customer support tab now
-  lists the five most recent conversations. Implemented as a customer-scoped
+- **Customer 360 Communications section — done.** The customer support tab has
+  one Communications card beside Support Tickets. Its selector shows paginated
+  Inbox conversations, including open and resolved, or paginated historical
+  notifications from `CommunicationLog`. Implemented as a customer-scoped
   read: `team_inbox_read.list_conversations` gained an additive `subscriber_id`
   filter (the conversation already carries the resolved subscriber, so no join
-  through the contact link is needed). Read-only, gated on `support:ticket:read`.
+  through the contact link is needed). Inbox access is read-only and gated on
+  `support:ticket:read`; notification history remains available to
+  `customer:read` principals.
 - **Conversation history on ticket detail — done.** Same read, so an agent sees
   what the customer already said on other channels before replying. Scoped by
   subscriber; once the handoff owner lands it can narrow to the originating

@@ -735,6 +735,20 @@ Dashboard implementation notes:
 
 ### Customers
 
+#### `GET /admin/customers/person/{customer_id}#support`
+
+The customer detail Support tab has one Communications card next to Support
+Tickets. Staff with `support:ticket:read` can select Inbox conversations or
+Notifications; other customer readers see Notifications only. Inbox rows come
+from `communications.team_inbox`, include open and resolved conversations, and
+link to the Inbox workspace. Notification rows come from the customer-scoped
+`CommunicationLog` history. `web_customer_details.list_customer_communications`
+owns this read projection. Both views show 10 rows per page, a total, and
+Previous/Next links. `communications_view` and `communications_page` are typed
+query parameters; changing views resets to page 1. The default is Inbox when
+permitted and Notifications otherwise. Empty views state which source has no
+rows. The read has no write action or export.
+
 #### `GET /admin/customers`
 **Template:** `admin/customers/index.html`
 

@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
+from app.models.communication_log import CommunicationChannel, CommunicationLog
 from app.models.subscriber import Subscriber
 from app.models.team_inbox import InboxConversation, InboxConversationStatus
-from app.services import team_inbox_read
+from app.services import team_inbox_read, web_customer_details
 
 
 def _subscriber(db_session) -> uuid.UUID:
@@ -91,8 +92,12 @@ def test_subscriber_filter_ignores_unlinked_conversations(db_session, subscriber
 def test_customer_detail_renders_communications_behind_permission():
     detail = Path("templates/admin/customers/detail.html").read_text()
     assert "can_view_conversations" in detail
-    assert "customer_conversations" in detail
-    assert "Communications" in detail
+    assert detail.count(">Communications</h3>") == 1
+    assert "communications_page.conversations" in detail
+    assert "communications_page.notifications" in detail
+    assert "communications_page.page_count" in detail
+    assert "communications_view=inbox" in detail
+    assert "communications_view=notifications" in detail
 
     # Cross-domain assembly belongs in the web_* context builder, not the route,
     # matching how linked work orders are assembled for ticket detail.
@@ -102,7 +107,85 @@ def test_customer_detail_renders_communications_behind_permission():
 
     builder = Path("app/services/web_customer_details.py").read_text()
     assert "team_inbox_read.list_conversations" in builder
-    assert "subscriber_id=customer.id" in builder
+    assert "subscriber_id=customer_id" in builder
+    assert "open_only=False" in builder
+
+
+def test_customer_communications_include_resolved_and_paginate(
+    db_session, subscriber_a, subscriber_b
+):
+    kept = [
+        _conversation(db_session, subscriber_id=subscriber_a, subject=f"Mine {i}")
+        for i in range(3)
+    ]
+    resolved = db_session.get(InboxConversation, kept[0])
+    resolved.status = InboxConversationStatus.resolved.value
+    db_session.commit()
+    _conversation(db_session, subscriber_id=subscriber_b, subject="Theirs")
+
+    first = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=True,
+        query=web_customer_details.CustomerCommunicationsQuery(page_size=2),
+    )
+    second = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=True,
+        query=web_customer_details.CustomerCommunicationsQuery(page=2, page_size=2),
+    )
+    assert first.total == second.total == 3
+    assert first.page_count == 2
+    assert {row.id for row in (*first.conversations, *second.conversations)} == {
+        str(item) for item in kept
+    }
+    assert {row.status for row in (*first.conversations, *second.conversations)} == {
+        "open",
+        "resolved",
+    }
+
+
+def test_customer_communications_without_inbox_permission_shows_notifications(
+    db_session, subscriber_a
+):
+    page = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=web_customer_details.CustomerCommunicationsQuery(),
+    )
+    assert page.view is web_customer_details.CustomerCommunicationView.notifications
+    assert page.conversations == ()
+
+
+def test_customer_notifications_are_scoped_and_paginated(
+    db_session, subscriber_a, subscriber_b
+):
+    for subscriber_id in (subscriber_a, subscriber_a, subscriber_a, subscriber_b):
+        db_session.add(
+            CommunicationLog(
+                subscriber_id=subscriber_id,
+                channel=CommunicationChannel.email,
+                recipient="customer@example.com",
+            )
+        )
+    db_session.commit()
+    query = web_customer_details.CustomerCommunicationsQuery(
+        view=web_customer_details.CustomerCommunicationView.notifications,
+        page=2,
+        page_size=2,
+    )
+    page = web_customer_details.list_customer_communications(
+        db_session,
+        customer_id=subscriber_a,
+        can_view_inbox=False,
+        query=query,
+    )
+    assert page.total == 3
+    assert page.page_count == 2
+    assert len(page.notifications) == 1
+    assert page.notifications[0].subscriber_id == subscriber_a
 
 
 def test_ticket_detail_shows_customer_conversation_history():
