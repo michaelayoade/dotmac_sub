@@ -212,6 +212,9 @@ contracts in `app/services/task_reliability.py`.
 The Notification Queue breadcrumb links to Templates; Notification History links
 back through Templates and Queue, and opens Bulk history. This history
 is a separate read-only screen at `/admin/notifications/bulk-message-history`.
+The message title opens its details; there is no separate Action column. At
+desktop widths the full table fits without horizontal scrolling. Narrower
+widths combine secondary details into the message cell and may scroll if needed.
 Both history routes require notification read and customer send permissions and
 an authenticated staff principal. Authorized staff can see all bulk-send
 receipts, regardless of which staff member initiated them. Personal receipt
@@ -225,6 +228,9 @@ heuristic reconstructs historic sends. Notification state owns current outcomes;
 active confirmed delivery observations supply timestamps. Provider-submitted
 messages remain awaiting confirmation; retryable failures remain pending. Missing
 linked notification evidence fails closed rather than suggesting completion.
+The history Accepted count includes only receipt-linked recipients whose current
+notification status is submitted after provider acceptance; queued, sending,
+and retrying recipients are excluded. Delivered remains a separate confirmed count.
 
 Each send is one row. Intended recipients use receipt matched_count. Outcome
 counts deduplicate audience/subscriber identity (falling back to normalized address)

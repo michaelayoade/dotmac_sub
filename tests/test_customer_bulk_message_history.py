@@ -46,7 +46,7 @@ def evidence() -> dict[str, object]:
         "missing": 0,
         "delivered": 0,
         "failed": 0,
-        "pending": 1,
+        "accepted": 0,
         "canceled": 0,
         "first_sent_at": None,
         "last_delivered_at": None,
@@ -59,7 +59,9 @@ def test_missing_evidence_exposes_unknown_counts() -> None:
     record["missing"] = 1
     result = owner._history_summary(record)
     assert result.status == BulkHistoryState.incomplete_evidence
-    assert result.delivered is None and result.failed is None and result.pending is None
+    assert (
+        result.delivered is None and result.failed is None and result.accepted is None
+    )
     assert result.recipients == 1
     assert result.sender_name == "Ada Ops"
 
@@ -154,6 +156,7 @@ def test_history_templates_render_unknown_counts_and_escaped_recipients(
     elif page_name == "bulk_history_detail.html":
         assert "Incomplete evidence" not in html
     assert "Ada Ops" in html
+    assert "Accepted" in html
     assert "<script>alert(1)</script>" not in html
     if page_name == "bulk_history_detail.html":
         assert "&lt;script&gt;" in html
@@ -162,6 +165,12 @@ def test_history_templates_render_unknown_counts_and_escaped_recipients(
         assert 'aria-label="Recipient pages"' in html
         assert html.index("</table>") < html.index('id="recipient-per-page"')
     else:
-        assert "View details" in html
+        assert (
+            f'href="/admin/notifications/bulk-message-history/{row.request_id}"' in html
+        )
+        assert ">Maintenance</a>" in html
+        assert ">Action</th>" not in html
+        assert 'class="overflow-x-auto xl:overflow-visible"' in html
+        assert "xl:table-fixed" in html
         assert html.index("</table>") < html.index('id="bulk-per-page"')
         assert 'name="per_page" value="25"' in html
