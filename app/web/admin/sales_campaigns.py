@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Annotated, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Literal, TypeVar
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
@@ -42,8 +42,6 @@ from app.schemas.campaigns import (
     CampaignUpdate,
     SuppressionCreate,
 )
-from app.services import campaign_journey_bindings as journey_bindings
-from app.services import campaign_journey_drafts as journey_drafts
 from app.services import comms_campaigns as campaigns
 from app.services import communication_eligibility
 from app.services.action_forms import (
@@ -57,10 +55,14 @@ from app.services.action_forms import (
 )
 from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import require_role
-from app.services.campaign_journey import BlockReason, JourneyDefinition, JourneyStep
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.web_action_readiness import readiness_panel
+
+# Load the optional campaign package only on journey requests. Its a2 service
+# imports the kernel consent models, which must stay out of Sub's startup graph.
+if TYPE_CHECKING:
+    from app.services.campaign_journey import JourneyDefinition
 
 BASE = "/admin/sales/campaigns"
 PAGE_SIZE = 25
@@ -575,6 +577,8 @@ class _JourneyPreviewSubmission(BaseModel):
 
 
 def _journey_values(definition: JourneyDefinition | None = None) -> dict[str, str]:
+    from app.services import campaign_journey_bindings as journey_bindings
+
     values = {
         "code": "",
         "name": "",
@@ -615,6 +619,8 @@ def _journey_page(
     status: int = 200,
     preview_status: str | None = None,
 ) -> Response:
+    from app.services import campaign_journey_bindings as journey_bindings
+    from app.services import campaign_journey_drafts as journey_drafts
     from app.web.admin.sales import _ctx
 
     return templates.TemplateResponse(
@@ -672,6 +678,9 @@ def journeys(
     code: str | None = None,
     preset: str | None = None,
 ) -> Response:
+    from app.services import campaign_journey_bindings as journey_bindings
+    from app.services import campaign_journey_drafts as journey_drafts
+
     values = _journey_values()
     if code:
         draft = journey_drafts.get_draft(db=db, code=code)
@@ -696,6 +705,9 @@ def save_journey(
     form: Annotated[FormData, Depends(_submitted)],
     actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
 ) -> Response:
+    from app.services import campaign_journey_drafts as journey_drafts
+    from app.services.campaign_journey import JourneyDefinition, JourneyStep
+
     values = _journey_values()
     values.update(
         {
@@ -763,6 +775,10 @@ def preview_journey(
     actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
+    from app.services import campaign_journey_bindings as journey_bindings
+    from app.services import campaign_journey_drafts as journey_drafts
+    from app.services.campaign_journey import BlockReason
+
     try:
         submitted = _payload(_JourneyPreviewSubmission, form)
     except ValidationError:

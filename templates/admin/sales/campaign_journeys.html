@@ -41,7 +41,7 @@
       <div class="mt-3 grid gap-3 sm:grid-cols-3">
         <label>Template slug<input class="{{ control }}" name="step_{{ index }}_template_slug" value="{{ values.get('step_' ~ index ~ '_template_slug', '') }}"></label>
         <label>Delay in seconds<input class="{{ control }}" type="number" min="0" max="31536000" name="step_{{ index }}_delay_seconds" value="{{ values.get('step_' ~ index ~ '_delay_seconds', '0') }}"></label>
-        {% if index == 0 %}<input type="hidden" name="step_0_advance_on" value="delivered">{% else %}
+        {% if index > 0 %}
         <label>Advance after<select class="{{ control }}" name="step_{{ index }}_advance_on">{% for outcome in journey_outcomes %}<option value="{{ outcome }}" :disabled="!choices[trigger].outcomes.includes('{{ outcome }}')" {% if values.get('step_' ~ index ~ '_advance_on') == outcome %}selected{% endif %}>{{ outcome|title }}</option>{% endfor %}</select></label>{% endif %}
       </div>
     </details>

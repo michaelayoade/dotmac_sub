@@ -1553,8 +1553,8 @@
         "app/services/dotmac_erp/domain_sync.py:354",
         "app/services/integrations/erp_admin.py:175",
         "app/tasks/bandwidth.py:65",
-        "app/web/admin/sales_campaigns.py:1256",
-        "app/web/admin/sales_campaigns.py:859",
+        "app/web/admin/sales_campaigns.py:1272",
+        "app/web/admin/sales_campaigns.py:875",
         "templates/admin/sales/campaigns.html:220"
       ]
     },
@@ -8868,8 +8868,8 @@
         "app/web/admin/resellers.py:508",
         "app/web/admin/resellers.py:513",
         "app/web/admin/resellers.py:538",
-        "app/web/admin/sales_campaigns.py:233",
-        "app/web/admin/sales_campaigns.py:236",
+        "app/web/admin/sales_campaigns.py:235",
+        "app/web/admin/sales_campaigns.py:238",
         "app/web/admin/system.py:1068",
         "app/web/admin/system.py:655",
         "app/web/admin/system.py:691",

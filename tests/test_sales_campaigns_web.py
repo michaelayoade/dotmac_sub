@@ -51,16 +51,19 @@ async def test_no_code_subscriber_journey_revision_reload_and_preview(
             {
                 f"step_{index}_template_slug": f"education-{index}",
                 f"step_{index}_delay_seconds": str(index * 3600),
-                f"step_{index}_advance_on": "delivered" if index == 0 else "accepted",
             }
         )
+        if index:
+            data[f"step_{index}_advance_on"] = "accepted"
     response = await campaign_ui.post("/admin/sales/campaigns/journeys", data=data)
     assert response.status_code == 303
     original = get_draft(db_session, code=data["code"], revision=1)
     assert original is not None and len(original.definition.steps) == 3
+    assert original.definition.steps[0].advance_on == "delivered"
     page = await campaign_ui.get(response.headers["location"])
     assert page.status_code == 200
     assert 'value="education-2"' in page.text
+    assert 'name="step_0_advance_on"' not in page.text
     assert 'name="_csrf_token"' in page.text
     result = await campaign_ui.post(
         "/admin/sales/campaigns/journeys/preview",
