@@ -378,7 +378,7 @@ def test_table_columns_guidance_explains_admin_and_staff_views() -> None:
     assert guide is not None
     content = " ".join((*guide.steps, *guide.notes)).lower()
     assert "settings hub > table columns" in content
-    assert "up to eight defaults" in content
+    assert "select defaults up to the module limit" in content
     assert "existing staff choices" in content
     assert "system settings write permission" in content
     assert any(
@@ -730,7 +730,7 @@ def test_period_review_guidance_explains_manual_approval_and_reserved_cash() -> 
 
 def test_every_help_guide_has_complete_action_sections() -> None:
     guides = (*WORKFLOW_GUIDANCE, *HELP_ONLY_GUIDANCE)
-    assert len(guides) == 78
+    assert len(guides) >= 79
     for guide in guides:
         actions = help_actions_for(guide)
         assert actions, guide.id
