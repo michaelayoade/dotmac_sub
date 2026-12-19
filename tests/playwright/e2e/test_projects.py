@@ -23,6 +23,7 @@ def test_project_column_picker_restores_view_after_filter_swap(admin_page, setti
     admin_page.locator('#project-filter-form select[name="status"]').select_option(
         "open"
     )
+    admin_page.locator('#project-filter-form button[type="submit"]').click()
     expect(admin_page).to_have_url(re.compile(r".*status=open.*"))
     expect(picker.locator('[data-column-option="name"] input')).to_be_checked()
     expect(table.locator('th[data-column-key="name"]')).to_be_visible()
