@@ -8730,7 +8730,7 @@
         "app/services/support.py:5389",
         "app/services/table_config.py:761",
         "app/services/table_config.py:913",
-        "app/services/table_views.py:78",
+        "app/services/table_views.py:81",
         "app/services/team_inbox_contact_context.py:271",
         "app/services/team_inbox_contact_context.py:282",
         "app/services/team_inbox_contact_links.py:1074",
@@ -8815,9 +8815,9 @@
         "app/services/web_network_ip_actions.py:548",
         "app/services/web_network_ont_actions/_common.py:133",
         "app/services/web_referrals.py:100",
-        "app/services/web_sales.py:3644",
-        "app/services/web_sales.py:498",
-        "app/services/web_sales.py:527",
+        "app/services/web_sales.py:3666",
+        "app/services/web_sales.py:516",
+        "app/services/web_sales.py:545",
         "app/services/web_subscriber_actions.py:120",
         "app/services/web_subscriber_details.py:457",
         "app/services/web_subscriber_details.py:522",
@@ -18926,6 +18926,31 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/ncc_sla_policy.py:15"
+      ]
+    },
+    {
+      "domain": "sales",
+      "key": "lead_table_columns",
+      "kind": "registered",
+      "tab": "system",
+      "section": "table-columns",
+      "destination": "/admin/system/table-columns",
+      "source": "app/services/settings_spec.py:6963",
+      "metadata": {
+        "domain": "sales",
+        "key": "lead_table_columns",
+        "env_var": "None",
+        "value_type": "json",
+        "default": "table_views.default_policy(table_views.LEADS).as_setting()",
+        "label": "Lead list columns",
+        "owner_command_only": "True",
+        "setting_domain_owner": "sales_referrals",
+        "write_owner": "control.settings_form_updates",
+        "previous_editor": "/admin/system/settings?domain=sales"
+      },
+      "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
+      "source_references": [
+        "app/services/table_views.py:26"
       ]
     },
     {
@@ -35683,9 +35708,9 @@
     "app/services/domain_settings.py": "70b8dd51fdd242f22a690d98c947d5b730dbf2578b83629237b29478ca6c4846",
     "app/services/email.py": "18409e20bd4b2a6b16abce7e4106ced0f43eb02af4c2d3d71b05edba30feb2bb",
     "app/services/module_manager.py": "196470f7bcb7e0379299cfb2949feca7902e08caed30e1f41cf6f86cb059f693",
-    "app/services/settings_hub_catalog.py": "7c4b2b8640d36aaf85a9918dc29e550b7eab041badd8bf4c1f871a80ffdc342b",
+    "app/services/settings_hub_catalog.py": "dafd75d0461c186010a383e73f67a2b3719d92fac259eca093de549b66d783b4",
     "app/services/settings_seed.py": "9a5b807479b66727e86efbd099363883d5ab00de492261c5694d2deef10d5be9",
-    "app/services/settings_spec.py": "578dbb180de0daaa7346f108fd6bcd8b9b0ad2711a7afb68c2abf7bfff88ff56",
+    "app/services/settings_spec.py": "83b5ce6d782d3754bda0ff5978864ac9aa62ec794cb71573bd692fc7a0557349",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
     "app/services/support_ticket_settings.py": "f8e4d97f5952f80610c25c0cc98e83d62dafea86c0f6bfe4c452e00504afc980",
@@ -35898,6 +35923,13 @@
       "old": "/admin/system/settings?domain=reporting",
       "new": "/admin/system/settings-hub/ncc-sla",
       "tab": "operations",
+      "status": "Old route removed; update caller to the section-specific form"
+    },
+    {
+      "method": "GET/POST",
+      "old": "/admin/system/settings?domain=sales",
+      "new": "/admin/system/table-columns",
+      "tab": "system",
       "status": "Old route removed; update caller to the section-specific form"
     },
     {

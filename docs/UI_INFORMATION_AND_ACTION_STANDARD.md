@@ -225,14 +225,16 @@ Tables are the primary work surface for repeated operational workflows.
 - Mobile projections retain identity, state, impact, and next action instead of
   squeezing every desktop column into the viewport.
 
-The admin Customers, Support Tickets, and Projects main lists have code-approved field
+The admin Customers, Support Tickets, Projects, and Leads main lists have code-approved field
 catalogs and audited Settings Hub policies for available fields and ordered
 defaults. The Settings Hub's Table Columns page groups these policies by
 module. Staff may choose and reorder the available fields on their own view.
-Customer identity, Ticket ID, and Project plus Created remain available and visible in their
-respective lists; bulk selection is fixed outside the business column choice.
+Customer identity, Ticket ID, Project plus Created, and Lead remain available
+and visible in their respective lists. Bulk selection and row actions stay
+outside the business column choice.
 See `docs/designs/CUSTOMER_TABLE_COLUMNS.md` and
-`docs/designs/SUPPORT_TABLE_COLUMNS.md` and `docs/designs/PROJECT_TABLE_COLUMNS.md`.
+`docs/designs/SUPPORT_TABLE_COLUMNS.md`, `docs/designs/PROJECT_TABLE_COLUMNS.md`,
+and `docs/designs/LEAD_TABLE_COLUMNS.md`.
 
 Unknown, stale, and unavailable values sort and filter according to explicit
 domain rules; they must not silently become zero.

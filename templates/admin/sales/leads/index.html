@@ -121,25 +121,29 @@
         </form>
     </div>
 
-    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+    <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+            <p class="text-sm text-slate-600 dark:text-slate-300">Choose the fields and order for your lead list.</p>
+            {% set picker_label = 'Lead list columns' %}
+            {% include "components/ui/table_column_picker.html" %}
+        </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700"
+                   data-table-view="{{ table_key }}" data-selection-enabled="false">
                 <thead class="bg-slate-50 dark:bg-slate-900">
                     <tr>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Lead</th>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Contact</th>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Status</th>
-                        <th scope="col" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Estimated Value</th>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Source</th>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pipeline / Stage</th>
-                        <th scope="col" class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Owner</th>
-                        <th scope="col" class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Actions</th>
+                        {% for column in table_columns %}
+                        <th scope="col" data-column-key="{{ column.key }}"
+                            {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                            class="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 {% if column.key in ['estimated_value', 'weighted_value', 'probability'] %}text-right{% else %}text-left{% endif %}">{{ column.label }}</th>
+                        {% endfor %}
+                        <th scope="col" data-table-fixed-end class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
                     {% if api_error %}
                     <tr>
-                        <td colspan="8" class="px-4 py-14 text-center">
+                        <td data-table-empty colspan="{{ (table_policy.default_columns|length) + 1 }}" class="px-4 py-14 text-center">
                             <p class="font-semibold text-slate-900 dark:text-white">Leads are temporarily unavailable</p>
                             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Retry to load the current CRM-backed list.</p>
                             <a href="{{ retry_url }}" class="mt-3 inline-flex rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200">Retry</a>
@@ -153,20 +157,48 @@
                     {% set owner = agent_map.get(lead.owner_agent_id|string) if lead.owner_agent_id else None %}
                     {% set status_val = lead.status or 'new' %}
                     <tr class="transition hover:bg-cyan-50/40 dark:hover:bg-cyan-900/10">
-                        <td class="px-4 py-3">
-                            <a class="font-semibold text-cyan-700 hover:underline dark:text-cyan-400" href="/admin/sales/leads/{{ lead.id }}">{{ lead.title or ('Lead ' ~ lead.id|string|truncate(8, True, '')) }}</a>
-                            <span class="mt-0.5 block text-xs text-slate-400 md:hidden">{{ contact.name if contact else 'Contact unavailable' }}</span>
+                        {% for column in table_columns %}
+                        <td data-column-key="{{ column.key }}"
+                            {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                            class="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300 {% if column.key in ['estimated_value', 'weighted_value', 'probability'] %}text-right tabular-nums{% endif %}">
+                            {% if column.key == 'lead' %}
+                                <a class="font-semibold text-cyan-700 hover:underline dark:text-cyan-400" href="/admin/sales/leads/{{ lead.id }}">{{ lead.title or ('Lead ' ~ lead.id|string|truncate(8, True, '')) }}</a>
+                                <span class="mt-0.5 block text-xs text-slate-400 md:hidden">{{ contact.name if contact else 'Contact unavailable' }}</span>
+                            {% elif column.key == 'contact' %}
+                                <span class="font-medium">{{ contact.name if contact else 'Contact unavailable' }}</span>
+                                {% if contact and (contact.email or contact.phone) %}<span class="block max-w-52 truncate text-xs text-slate-500 dark:text-slate-400">{{ contact.email or contact.phone }}</span>{% endif %}
+                            {% elif column.key == 'status' %}{{ status_badge(status_val | replace('_', ' ') | title, lead_status_variants.get(status_val, 'default'), size='sm') }}
+                            {% elif column.key == 'estimated_value' %}{% if lead.estimated_value is not none %}{{ lead.currency or lead_stats.currency }} {{ "{:,.2f}".format(lead.estimated_value) }}{% else %}-{% endif %}
+                            {% elif column.key == 'source' %}{{ lead.lead_source or '-' }}
+                            {% elif column.key == 'pipeline_stage' %}{{ pipeline.name if pipeline else '-' }}{% if stage %}<span class="block text-xs text-slate-500 dark:text-slate-400">{{ stage.name }}</span>{% endif %}
+                            {% elif column.key == 'owner' %}{{ owner.name if owner else ('Owner unavailable' if lead.owner_agent_id else 'Unassigned') }}
+                            {% elif column.key == 'title' %}{{ lead.title or '-' }}
+                            {% elif column.key == 'contact_name' %}{{ contact.name if contact else 'Contact unavailable' }}
+                            {% elif column.key == 'contact_email' %}{{ contact.email if contact and contact.email else '-' }}
+                            {% elif column.key == 'contact_phone' %}{{ contact.phone if contact and contact.phone else '-' }}
+                            {% elif column.key == 'pipeline' %}{{ pipeline.name if pipeline else '-' }}
+                            {% elif column.key == 'stage' %}{{ stage.name if stage else '-' }}
+                            {% elif column.key == 'probability' %}{{ (lead.probability|string ~ '%') if lead.probability is not none else '-' }}
+                            {% elif column.key == 'weighted_value' %}{% if lead.weighted_value is not none %}{{ lead.currency or lead_stats.currency }} {{ "{:,.2f}".format(lead.weighted_value) }}{% else %}-{% endif %}
+                            {% elif column.key == 'currency' %}{{ lead.currency or '-' }}
+                            {% elif column.key == 'expected_close_date' %}{{ lead.expected_close_date.strftime('%Y-%m-%d') if lead.expected_close_date else '-' }}
+                            {% elif column.key == 'closed_at' %}{{ lead.closed_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                            {% elif column.key == 'lost_reason' %}<span class="block max-w-64 truncate" title="{{ lead.lost_reason or '' }}">{{ lead.lost_reason or '-' }}</span>
+                            {% elif column.key == 'region' %}{{ lead.region or '-' }}
+                            {% elif column.key == 'address' %}<span class="block max-w-64 truncate" title="{{ lead.address or '' }}">{{ lead.address or '-' }}</span>
+                            {% elif column.key == 'created_at' %}{{ lead.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                            {% elif column.key == 'updated_at' %}{{ lead.updated_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                            {% elif column.key == 'lead_id' %}<span class="font-mono text-xs">{{ lead.id }}</span>
+                            {% elif column.key == 'party_id' %}{{ lead.party_id or '-' }}
+                            {% elif column.key == 'subscriber_id' %}{{ lead.subscriber_id or '-' }}
+                            {% elif column.key == 'reseller_id' %}{{ lead.reseller_id or '-' }}
+                            {% elif column.key == 'campaign_id' %}{{ lead.campaign_id or '-' }}
+                            {% elif column.key == 'campaign_recipient_id' %}{{ lead.campaign_recipient_id or '-' }}
+                            {% elif column.key == 'is_active' %}{{ 'Yes' if lead.is_active else 'No' }}
+                            {% endif %}
                         </td>
-                        <td class="hidden px-4 py-3 text-slate-700 sm:table-cell dark:text-slate-300">
-                            <span class="font-medium">{{ contact.name if contact else 'Contact unavailable' }}</span>
-                            {% if contact and (contact.email or contact.phone) %}<span class="block max-w-52 truncate text-xs text-slate-500 dark:text-slate-400">{{ contact.email or contact.phone }}</span>{% endif %}
-                        </td>
-                        <td class="px-4 py-3">{{ status_badge(status_val | replace('_', ' ') | title, lead_status_variants.get(status_val, 'default'), size='sm') }}</td>
-                        <td class="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-300">{% if lead.estimated_value is not none %}{{ lead.currency or lead_stats.currency }} {{ "{:,.2f}".format(lead.estimated_value) }}{% else %}-{% endif %}</td>
-                        <td class="hidden px-4 py-3 text-slate-700 lg:table-cell dark:text-slate-300">{{ lead.lead_source or '-' }}</td>
-                        <td class="hidden px-4 py-3 text-slate-700 md:table-cell dark:text-slate-300">{{ pipeline.name if pipeline else '-' }}{% if stage %}<span class="block text-xs text-slate-500 dark:text-slate-400">{{ stage.name }}</span>{% endif %}</td>
-                        <td class="hidden px-4 py-3 text-slate-700 xl:table-cell dark:text-slate-300">{{ owner.name if owner else ('Owner unavailable' if lead.owner_agent_id else 'Unassigned') }}</td>
-                        <td class="px-4 py-3">
+                        {% endfor %}
+                        <td data-table-fixed-end class="px-4 py-3">
                             <div class="flex items-center justify-end gap-2">
                                 <a href="/admin/sales/leads/{{ lead.id }}" class="text-sm font-semibold text-cyan-700 hover:underline dark:text-cyan-400">View</a>
                                 {% if can(request, "crm:lead:write") or can(request, "crm:lead:delete") %}
@@ -188,7 +220,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="8" class="px-4 py-14 text-center">
+                        <td data-table-empty colspan="{{ (table_policy.default_columns|length) + 1 }}" class="px-4 py-14 text-center">
                             <p class="font-semibold text-slate-900 dark:text-white">No leads found</p>
                             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Try adjusting your filters or create a new lead.</p>
                             {% if can(request, "crm:lead:write") %}<a href="/admin/sales/leads/new" class="mt-3 inline-flex rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold text-white hover:bg-cyan-700">New Lead</a>{% endif %}
@@ -241,4 +273,9 @@
     });
 })();
 </script>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-views.js" defer></script>
 {% endblock %}

@@ -46,12 +46,13 @@
         });
         if (cells.length) {
           var byKey = Object.create(null);
+          var fixedEnd = row.querySelector('[data-table-fixed-end]');
           cells.forEach(function (cell) { byKey[cell.getAttribute('data-column-key')] = cell; });
           order.forEach(function (columnKey) {
             var cell = byKey[columnKey];
             if (!cell) return;
             cell.style.display = visible.has(columnKey) ? '' : 'none';
-            row.appendChild(cell);
+            row.insertBefore(cell, fixedEnd);
           });
         }
       });
@@ -69,7 +70,8 @@
       });
       var empty = table.querySelector('[data-table-empty]');
       if (empty) empty.colSpan = selection.length +
-        (table.getAttribute('data-selection-enabled') === 'true' ? 1 : 0);
+        (table.getAttribute('data-selection-enabled') === 'true' ? 1 : 0) +
+        table.querySelectorAll('thead [data-table-fixed-end]').length;
       if (exportCookie === 'ticket_columns' || exportCookie === 'project_columns') {
         document.cookie = exportCookie + '=' + selection.join(',') +
           '; path=/; max-age=31536000; SameSite=Lax';

@@ -71,7 +71,7 @@ from app.schemas.sales_order import (
 from app.services import billing as billing_service
 from app.services import sales as sales_service
 from app.services import sales_orders as sales_orders_service
-from app.services import web_catalog_subscriptions, web_system_users
+from app.services import table_views, web_catalog_subscriptions, web_system_users
 from app.services.catalog import region_zones as region_zones_service
 from app.services.common import coerce_uuid
 from app.services.db_session_adapter import db_session_adapter
@@ -474,6 +474,24 @@ def _sales_options(db: Session) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _lead_table_context(policy: table_views.TablePolicy) -> dict[str, object]:
+    columns = table_views.ordered_columns(table_views.LEADS, policy)
+    return {
+        "table_key": table_views.LEAD_TABLE_KEY,
+        "table_policy": policy,
+        "table_columns": columns,
+        "picker_columns": [
+            {"key": column.key, "label": column.label} for column in columns
+        ],
+        "table_required_columns": [
+            column.key
+            for column in table_views.LEADS.columns
+            if column.key in table_views.LEADS.required_columns
+        ],
+        "table_scope": "",
+    }
+
+
 def _lead_stats(summary: sales_service.LeadPipelineSummary) -> dict[str, Any]:
     return {
         "total": summary.total_leads,
@@ -642,6 +660,9 @@ def build_leads_list_context(
     contact_map, subscriber_map = _lead_contact_views(db, leads)
 
     return {
+        **_lead_table_context(
+            table_views.resolve_policy(db, table_key=table_views.LEAD_TABLE_KEY)
+        ),
         "leads": leads,
         "list_query": list_query,
         "canonicalization_needed": request_needs_canonicalization(
@@ -708,6 +729,7 @@ def build_leads_failure_context(
     )
     page_meta = PageMeta.from_query(list_query, 0)
     return {
+        **_lead_table_context(table_views.default_policy(table_views.LEADS)),
         "leads": [],
         "list_query": list_query,
         "canonicalization_needed": False,

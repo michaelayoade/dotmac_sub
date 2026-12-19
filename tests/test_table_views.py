@@ -57,6 +57,15 @@ def test_every_project_column_has_an_explicit_cell_renderer() -> None:
     assert {column.key for column in table_views.PROJECTS.columns} <= rendered
 
 
+def test_every_lead_column_has_an_explicit_cell_renderer() -> None:
+    template = (ROOT / "templates/admin/sales/leads/index.html").read_text(
+        encoding="utf-8"
+    )
+    rendered = set(re.findall(r"column\.key == '([^']+)'", template))
+    assert {column.key for column in table_views.LEADS.columns} <= rendered
+    assert 'data-table-fixed-end class="px-4 py-3"' in template
+
+
 def test_shared_settings_routes_are_registered() -> None:
     routes = {
         (route.path, method)
@@ -237,6 +246,57 @@ def test_project_policy_preserves_nine_defaults_and_uses_shared_editor() -> None
             column_order=",".join(keys),
             enabled_columns=("project", "created", "description"),
             default_columns=("project", "created"),
+        )
+
+
+def test_lead_policy_preserves_seven_defaults_and_uses_shared_editor() -> None:
+    table = table_views.LEADS
+    keys = [column.key for column in table.columns]
+    assert table_views.module_definition("leads") is table
+    assert len(keys) == 30
+    assert len(set(keys)) == len(keys)
+    assert table.default_columns == (
+        "lead",
+        "contact",
+        "status",
+        "estimated_value",
+        "source",
+        "pipeline_stage",
+        "owner",
+    )
+    assert table.required_columns == {"lead"}
+    assert table.max_default_columns == len(keys)
+    assert (
+        setting_section(domain="sales", key="lead_table_columns").url
+        == "/admin/system/table-columns"
+    )
+    assert (
+        table_views.policy_error(
+            table, {"allowed_columns": keys, "default_columns": keys}
+        )
+        is None
+    )
+    policy = table_views.policy_from_form(
+        table,
+        column_order=",".join(keys[::-1]),
+        enabled_columns=("lead", "status", "contact_email"),
+        default_columns=("lead", "status"),
+    )
+    assert policy.allowed_columns == ("contact_email", "status", "lead")
+    assert policy.default_columns == ("status", "lead")
+    with pytest.raises(ValueError, match="Required columns"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("lead", "status"),
+            default_columns=("status",),
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("lead", "private_notes"),
+            default_columns=("lead",),
         )
 
 

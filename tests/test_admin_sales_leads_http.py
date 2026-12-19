@@ -9,8 +9,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.db import get_db
-from app.models.party import Party
+from app.models.party import Party, PartyContactPoint
 from app.models.sales import Lead
+from app.services import table_views
 from app.web.admin.sales import router
 
 
@@ -85,3 +86,40 @@ def test_lead_search_and_status_filter_preserve_url_rows_count_and_safe_state(
     assert str(matching.id) in filtered.text
     assert str(other.id) not in filtered.text
     assert "Showing 1 to 1 of 1 leads" in filtered.text
+
+
+def test_lead_list_omits_fields_disabled_by_admin_policy(db_session):
+    lead = _party_lead(
+        db_session,
+        name="Visible prospect",
+        title="Policy bounded lead",
+        status="new",
+    )
+    db_session.add(
+        PartyContactPoint(
+            party_id=lead.party_id,
+            channel_type="email",
+            normalized_value="private@example.test",
+            display_value="private@example.test",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    policy = table_views.TablePolicy(
+        allowed_columns=("lead", "status"),
+        default_columns=("lead", "status"),
+    )
+    client = _client(db_session)
+    with (
+        patch("app.web.admin.get_current_user", return_value=None),
+        patch("app.web.admin.get_sidebar_stats", return_value={}),
+        patch("app.services.table_views.resolve_policy", return_value=policy),
+    ):
+        response = client.get("/admin/sales/leads", follow_redirects=True)
+
+    assert response.status_code == 200
+    assert 'data-table-picker="admin-sales-leads"' in response.text
+    assert 'data-column-key="contact_email"' not in response.text
+    assert "private@example.test" not in response.text
+    assert "data-table-fixed-end" in response.text
+    assert "Policy bounded lead" in response.text

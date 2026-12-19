@@ -42,7 +42,7 @@ the current picker needs a cell for every allowed field in a page, enabling
 more fields does not reduce list query work. Measure the bounded page as more
 expensive derived fields are proposed.
 
-The catalog registry also serves Support Tickets and Projects and can accept another module
+The catalog registry also serves Support Tickets, Projects, and Leads and can accept another module
 key later. Each module provides its own approved field definitions, typed
 policy setting, permission gate, bounded row projection, and cell renderers.
 It then appears as another section on the same Table Columns page. The shared

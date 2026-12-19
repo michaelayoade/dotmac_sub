@@ -22,6 +22,9 @@ SUPPORT_POLICY_DOMAIN = SettingDomain("support")
 PROJECT_TABLE_KEY = "admin-projects"
 PROJECT_POLICY_KEY = "project_table_columns"
 PROJECT_POLICY_DOMAIN = SettingDomain.projects
+LEAD_TABLE_KEY = "admin-sales-leads"
+LEAD_POLICY_KEY = "lead_table_columns"
+LEAD_POLICY_DOMAIN = SettingDomain("sales")
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,10 +205,64 @@ PROJECTS = TableDefinition(
     max_default_columns=31,
 )
 
+LEADS = TableDefinition(
+    key=LEAD_TABLE_KEY,
+    module_key="leads",
+    module_label="Leads",
+    setting_domain=LEAD_POLICY_DOMAIN,
+    setting_key=LEAD_POLICY_KEY,
+    columns=(
+        TableColumn("lead", "Lead", "Includes the lead title and mobile contact hint."),
+        TableColumn(
+            "contact", "Contact", "Includes the contact name and primary detail."
+        ),
+        TableColumn("status", "Status"),
+        TableColumn("estimated_value", "Estimated Value"),
+        TableColumn("source", "Source"),
+        TableColumn("pipeline_stage", "Pipeline / Stage"),
+        TableColumn("owner", "Owner"),
+        TableColumn("title", "Title"),
+        TableColumn("contact_name", "Contact Name"),
+        TableColumn("contact_email", "Contact Email"),
+        TableColumn("contact_phone", "Contact Phone"),
+        TableColumn("pipeline", "Pipeline"),
+        TableColumn("stage", "Stage"),
+        TableColumn("probability", "Probability"),
+        TableColumn("weighted_value", "Weighted Value"),
+        TableColumn("currency", "Currency"),
+        TableColumn("expected_close_date", "Expected Close"),
+        TableColumn("closed_at", "Closed At"),
+        TableColumn("lost_reason", "Lost Reason"),
+        TableColumn("region", "Region"),
+        TableColumn("address", "Address"),
+        TableColumn("created_at", "Created"),
+        TableColumn("updated_at", "Last Updated"),
+        TableColumn("lead_id", "Lead UUID"),
+        TableColumn("party_id", "Party UUID"),
+        TableColumn("subscriber_id", "Customer UUID"),
+        TableColumn("reseller_id", "Reseller UUID"),
+        TableColumn("campaign_id", "Campaign UUID"),
+        TableColumn("campaign_recipient_id", "Campaign Recipient UUID"),
+        TableColumn("is_active", "Active"),
+    ),
+    default_columns=(
+        "lead",
+        "contact",
+        "status",
+        "estimated_value",
+        "source",
+        "pipeline_stage",
+        "owner",
+    ),
+    required_columns=frozenset({"lead"}),
+    max_default_columns=30,
+)
+
 TABLES: Mapping[str, TableDefinition] = {
     CUSTOMERS.key: CUSTOMERS,
     SUPPORT_TICKETS.key: SUPPORT_TICKETS,
     PROJECTS.key: PROJECTS,
+    LEADS.key: LEADS,
 }
 TABLE_MODULES: Mapping[str, TableDefinition] = {
     table.module_key: table for table in TABLES.values()
@@ -280,6 +337,10 @@ def support_policy_error(value: object) -> str | None:
 
 def project_policy_error(value: object) -> str | None:
     return policy_error(PROJECTS, value)
+
+
+def lead_policy_error(value: object) -> str | None:
+    return policy_error(LEADS, value)
 
 
 def policy_from_value(table: TableDefinition, value: object) -> TablePolicy:
