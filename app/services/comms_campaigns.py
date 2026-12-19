@@ -443,6 +443,34 @@ def _channel_destination(
 
 
 @dataclass(frozen=True, slots=True)
+class CampaignContact:
+    subscriber_id: UUID
+    address: str = field(repr=False)
+    consented: bool
+    updated_at: datetime
+
+
+def read_campaign_contact(
+    db: Session, *, subscriber_id: UUID, channel: CampaignChannel
+) -> CampaignContact | None:
+    """Use the same account population and destination as the campaign workspace."""
+    subscriber = (
+        _campaign_population(db).filter(Subscriber.id == subscriber_id).one_or_none()
+    )
+    if subscriber is None:
+        return None
+    address, _ = _channel_destination(channel.value, subscriber)
+    if not address:
+        return None
+    return CampaignContact(
+        subscriber.id,
+        address,
+        subscriber.marketing_opt_in is True,
+        subscriber.updated_at,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class CampaignReach:
     channel: CampaignChannel
     evaluated_at: datetime

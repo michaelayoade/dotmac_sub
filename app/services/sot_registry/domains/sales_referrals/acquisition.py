@@ -21,28 +21,25 @@ from app.services.sot_manifest import (
 
 SERVICES: tuple[SOTService, ...] = (
     SOTService(
-        name="sales.fiber_campaign",
-        module="app.services.sales.fiber_campaign",
-        implementation_modules=("app.services.sales.fiber_campaign_source",),
-        owns=("fibre enquiry journey preflight",),
+        name="sales.fiber_campaign_source",
+        module="app.services.sales.fiber_campaign_source",
+        owns=("signed fibre enquiry audience facts",),
         depends_on=(
             "sales.lead_lifecycle",
             "sales.service",
             "communications.team_inbox_observations",
             "communications.conversation_lead_relationships",
-            "communications.eligibility",
         ),
         contract=ServiceContract(
             concerns=(
                 ConcernContract(
-                    name="fibre enquiry journey preflight",
-                    role=OwnerRole.POLICY,
+                    name="signed fibre enquiry audience facts",
+                    role=OwnerRole.RESOLVER,
                     input_names=(
                         "enquiry origin",
                         "sales state",
                         "signed enquiry",
                         "lead link",
-                        "suppression decision",
                     ),
                 ),
             ),
@@ -71,28 +68,20 @@ SERVICES: tuple[SOTService, ...] = (
                     AuthorityKind.AUTHORITATIVE_RECORD,
                     "Active conversation link for the same lead and Party",
                 ),
-                AuthorityInput(
-                    "suppression decision",
-                    "communications.eligibility",
-                    AuthorityKind.CONTROL_INPUT,
-                    "Marketing eligibility for the observed email address",
-                ),
             ),
             transaction=TransactionContract(
                 mode=TransactionMode.READ_ONLY,
-                boundary="Prepare Starter inputs in memory. No enrollment, schedule or transport.",
+                boundary="Resolve the signed observation and lead without writes.",
                 locking="Read-only rehearsal. It confers no delivery authority.",
-                idempotency="One operator, journey and lead key across revisions.",
-                retries="Re-read the signed enquiry, active link and current suppression policy.",
+                idempotency="One signed source fact for the same lead and observation.",
+                retries="Re-read the signed enquiry, active link and current quote state.",
             ),
             errors=ErrorContract(
                 domain_codes=(
-                    "unresolved_enquiry",
-                    "no_explicit_consent",
-                    "suppressed",
-                    "already_quoted",
+                    "unresolved_subject",
+                    "source_excluded",
                 ),
-                mapping_owner="scripts.campaign_preflight",
+                mapping_owner="communications.campaign_journeys",
                 fail_closed_on=(
                     "ambiguous correlation",
                     "missing consent",
@@ -101,7 +90,7 @@ SERVICES: tuple[SOTService, ...] = (
             ),
             migration=MigrationContract(
                 state=AuthorityMigrationState.NATIVE,
-                new_owner="sales.fiber_campaign",
+                new_owner="sales.fiber_campaign_source",
             ),
             steward="sales operations",
             design_refs=("docs/designs/CAMPAIGNS_MODULE_ADOPTION.md",),

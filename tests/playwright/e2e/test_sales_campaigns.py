@@ -14,6 +14,39 @@ pytestmark = pytest.mark.e2e
 
 
 @pytest.mark.parametrize("width", [390, 1440], ids=["mobile", "desktop"])
+def test_compose_subscriber_journey(
+    admin_page: Page, settings: E2ESettings, width: int
+) -> None:
+    page = admin_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script(
+        "window.localStorage.setItem('dotmac_admin_tour_seen_v1', '1')"
+    )
+    page.goto(f"{settings.base_url}/admin/sales/campaigns/journeys")
+    code = f"training-{uuid4().hex}"
+    page.locator('input[name="code"]').fill(code)
+    page.locator('input[name="name"]').fill("Subscriber training")
+    page.locator('select[name="trigger"]').select_option("subscriber.created")
+    page.locator('select[name="step_count"]').select_option("3")
+    for index in range(3):
+        if index:
+            page.get_by_text(f"Step {index + 1}", exact=True).click()
+        page.locator(f'input[name="step_{index}_template_slug"]').fill(
+            f"training-{index}"
+        )
+        if index:
+            page.locator(f'input[name="step_{index}_delay_seconds"]').fill("3600")
+    page.get_by_role("button", name="Save journey revision").click()
+    expect(page.get_by_role("heading", name="Preview saved revision 1")).to_be_visible()
+    expect(page.locator('input[name="step_2_template_slug"]')).to_have_value(
+        "training-2"
+    )
+    page.locator('input[name="subject_id"]').fill(str(uuid4()))
+    page.get_by_role("button", name="Preview eligibility").click()
+    expect(page.get_by_text("Blocked — unresolved subject", exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440], ids=["mobile", "desktop"])
 def test_draft_validation_and_review_recovery(
     admin_page: Page, settings: E2ESettings, width: int
 ) -> None:

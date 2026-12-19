@@ -23,6 +23,75 @@ from app.web.brand_globals import install_brand_jinja_global
 from tests import test_campaign_parity as parity
 
 
+@pytest.mark.anyio
+async def test_no_code_subscriber_journey_revision_reload_and_preview(
+    campaign_ui: AsyncClient,
+    db_session: Session,
+) -> None:
+    from app.models.comms_campaign import Campaign, CampaignRecipient
+    from app.models.notification import Notification
+    from app.services.campaign_journey_drafts import get_draft
+
+    subscriber = parity._subscriber(db_session, email="preview@example.org")
+    subject = subscriber.id
+    subscriber.marketing_opt_in = False
+    db_session.commit()
+    data = {
+        "code": "subscriber-education",
+        "name": "Subscriber education",
+        "trigger": "subscriber.marketing_consent_granted",
+        "channel": "email",
+        "exits": "reply",
+        "expected_revision": "0",
+        "command_id": str(uuid4()),
+        "step_count": "3",
+    }
+    for index in range(3):
+        data.update(
+            {
+                f"step_{index}_template_slug": f"education-{index}",
+                f"step_{index}_delay_seconds": str(index * 3600),
+                f"step_{index}_advance_on": "delivered" if index == 0 else "accepted",
+            }
+        )
+    response = await campaign_ui.post("/admin/sales/campaigns/journeys", data=data)
+    assert response.status_code == 303
+    original = get_draft(db_session, code=data["code"], revision=1)
+    assert original is not None and len(original.definition.steps) == 3
+    page = await campaign_ui.get(response.headers["location"])
+    assert page.status_code == 200
+    assert 'value="education-2"' in page.text
+    assert 'name="_csrf_token"' in page.text
+    result = await campaign_ui.post(
+        "/admin/sales/campaigns/journeys/preview",
+        data={
+            "code": data["code"],
+            "revision": "1",
+            "subject_id": str(subject),
+        },
+    )
+    assert result.status_code == 200
+    assert "no explicit consent" in result.text
+    assert "preview@example.org" not in result.text
+    finish_read_transaction(db_session)
+    data.update(
+        expected_revision="1", command_id=str(uuid4()), name="Updated education"
+    )
+    assert (
+        await campaign_ui.post("/admin/sales/campaigns/journeys", data=data)
+    ).status_code == 303
+    updated = get_draft(db_session, code=data["code"])
+    assert updated is not None and updated.revision == 2
+    data["step_0_delay_seconds"] = "bad"
+    invalid = await campaign_ui.post("/admin/sales/campaigns/journeys", data=data)
+    assert invalid.status_code == 422
+    assert 'value="Updated education"' in invalid.text
+    assert 'value="bad"' in invalid.text
+    assert get_draft(db_session, code=data["code"]) == updated
+    for model in (Campaign, CampaignRecipient, Notification):
+        assert db_session.query(model).count() == 0
+
+
 @pytest.fixture()
 def anyio_backend() -> str:
     return "asyncio"

@@ -257,6 +257,9 @@ def _validated_fields(
     }
     if command.gender and command.gender.strip():
         fields["gender"] = command.gender.strip()
+    # An omitted choice preserves consent for older portal forms.
+    if command.marketing_opt_in is not None:
+        fields["marketing_opt_in"] = command.marketing_opt_in
     fields["nin"] = (command.nin or "").strip() or None
 
     try:
@@ -350,14 +353,12 @@ def update_customer_profile(
             "country_code",
             "locale",
             "nin",
+            "marketing_opt_in",
         ):
             if field in submitted_fields:
                 setattr(subscriber, field, getattr(fields, field))
         if email_changed:
             subscriber.email_verified = False
-        # Absence is not consent or withdrawal (including older portal clients).
-        if command.marketing_opt_in is not None:
-            subscriber.marketing_opt_in = command.marketing_opt_in
 
         metadata = dict(subscriber.metadata_ or {})
         previous_metadata = dict(metadata)

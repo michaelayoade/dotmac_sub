@@ -147,6 +147,7 @@ from app.models.billing_shadow_verification import (  # noqa: F401
 # contract's proration enum is imported from app.models.billing_contract
 # directly to avoid shadowing it here.
 from app.models.branding import BrandProfile  # noqa: F401
+from app.models.campaign_journey import CampaignJourneyDraftRevision  # noqa: F401
 from app.models.captive_access_policy import (  # noqa: F401
     CaptiveAccessPolicyChange,
     CaptiveAccessRule,

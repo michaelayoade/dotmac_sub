@@ -14,6 +14,7 @@
 {% set status_tones = {"scheduled":"info", "sending":"info", "delivered":"success", "completed":"success", "failed":"error", "suppressed":"warning", "paused":"warning", "pending":"pending", "queued":"info"} %}
 {% set tab_items = [
   {"label":"Campaigns", "value":"campaigns", "href":base},
+  {"label":"Journeys", "value":"journeys", "href":base ~ "/journeys"},
   {"label":"Audience reach", "value":"reach", "href":base ~ "/reach"},
   {"label":"Senders", "value":"senders", "href":base ~ "/senders"},
   {"label":"Suppressions", "value":"suppressions", "href":base ~ "/suppressions"}

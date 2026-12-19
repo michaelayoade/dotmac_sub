@@ -1238,7 +1238,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Administrators",
         "Prepare subscriber campaigns, review delivery impact, and monitor recipients.",
         ("/admin/sales/campaigns",),
-        "Check Audience reach for current marketing opt-ins and channel exclusions. Open New campaign, choose a channel and type, and save the message as a draft.",
+        "Check Audience reach for current marketing opt-ins and channel exclusions. Use Journeys to save and preview a sequence without sending. For subscriber outreach, open New campaign and save the message as a draft.",
         "For a nurture campaign, use Sequence to set up the messages and delays. Build the audience to add eligible subscribers, then open Recipients to review who was added.",
         "Choose Preview send or Review schedule. Check the message and recipients before confirming. Review each additional manual batch separately.",
         "Use Senders to maintain sender profiles and Suppressions to manage marketing exclusions. Check recipient status and delivery reasons after queueing.",

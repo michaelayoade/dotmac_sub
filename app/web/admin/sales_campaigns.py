@@ -42,6 +42,8 @@ from app.schemas.campaigns import (
     CampaignUpdate,
     SuppressionCreate,
 )
+from app.services import campaign_journey_bindings as journey_bindings
+from app.services import campaign_journey_drafts as journey_drafts
 from app.services import comms_campaigns as campaigns
 from app.services import communication_eligibility
 from app.services.action_forms import (
@@ -55,6 +57,7 @@ from app.services.action_forms import (
 )
 from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import require_role
+from app.services.campaign_journey import BlockReason, JourneyDefinition, JourneyStep
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.web_action_readiness import readiness_panel
@@ -551,6 +554,247 @@ def _step_form(
                     ActionOption("false", "Inactive"),
                 ),
             ),
+        ),
+    )
+
+
+class _JourneySubmission(BaseModel):
+    code: str
+    name: str
+    trigger: str
+    channel: str
+    expected_revision: int = Field(ge=0)
+    command_id: UUID
+    step_count: int = Field(ge=1, le=10)
+
+
+class _JourneyPreviewSubmission(BaseModel):
+    code: str
+    revision: int = Field(ge=1)
+    subject_id: UUID
+
+
+def _journey_values(definition: JourneyDefinition | None = None) -> dict[str, str]:
+    values = {
+        "code": "",
+        "name": "",
+        "trigger": journey_bindings.TRIGGERS[0].key,
+        "channel": journey_bindings.TRIGGERS[0].channels[0],
+        "expected_revision": "0",
+        "command_id": str(uuid4()),
+        "step_count": "1",
+        "exits": "",
+    }
+    if definition is not None:
+        values.update(
+            code=definition.code,
+            name=definition.name,
+            trigger=definition.trigger,
+            channel=definition.channel,
+            exits=",".join(definition.exits),
+            step_count=str(len(definition.steps)),
+        )
+    for index in range(10):
+        step = (
+            definition.steps[index]
+            if definition and index < len(definition.steps)
+            else None
+        )
+        values[f"step_{index}_template_slug"] = step.template_slug if step else ""
+        values[f"step_{index}_delay_seconds"] = str(step.delay_seconds) if step else "0"
+        values[f"step_{index}_advance_on"] = step.advance_on if step else "delivered"
+    return values
+
+
+def _journey_page(
+    request: Request,
+    db: Session,
+    *,
+    values: dict[str, str],
+    error: str | None = None,
+    status: int = 200,
+    preview_status: str | None = None,
+) -> Response:
+    from app.web.admin.sales import _ctx
+
+    return templates.TemplateResponse(
+        request,
+        "admin/sales/campaign_journeys.html",
+        {
+            **_ctx(request, db, "sales-campaigns"),
+            "base": BASE,
+            "values": values,
+            "drafts": journey_drafts.list_drafts(db=db),
+            "presets": journey_bindings.PRESETS,
+            "triggers": journey_bindings.TRIGGERS,
+            "error": error,
+            "journey_channels": sorted(
+                {
+                    channel
+                    for trigger in journey_bindings.TRIGGERS
+                    for channel in trigger.channels
+                }
+            ),
+            "journey_exits": sorted(
+                {
+                    exit_key
+                    for trigger in journey_bindings.TRIGGERS
+                    for exit_key in trigger.exits
+                }
+            ),
+            "journey_outcomes": sorted(
+                {
+                    outcome
+                    for trigger in journey_bindings.TRIGGERS
+                    for outcome in trigger.outcomes
+                }
+            ),
+            "trigger_choices": {
+                trigger.key: {
+                    "channels": trigger.channels,
+                    "exits": trigger.exits,
+                    "required_exits": trigger.required_exits,
+                    "max_steps": trigger.max_steps,
+                    "outcomes": trigger.outcomes,
+                }
+                for trigger in journey_bindings.TRIGGERS
+            },
+            "preview_status": preview_status,
+        },
+        status_code=status,
+    )
+
+
+@router.get("/journeys", response_class=HTMLResponse)
+def journeys(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    code: str | None = None,
+    preset: str | None = None,
+) -> Response:
+    values = _journey_values()
+    if code:
+        draft = journey_drafts.get_draft(db=db, code=code)
+        if draft is None:
+            raise HTTPException(404, "Journey draft not found.")
+        values = _journey_values(draft.definition)
+        values["expected_revision"] = str(draft.revision)
+    elif preset:
+        definition = next(
+            (item for item in journey_bindings.PRESETS if item.code == preset), None
+        )
+        if definition is None:
+            raise HTTPException(404, "Journey preset not found.")
+        values = _journey_values(definition)
+        values["code"] = ""
+    return _journey_page(request, db, values=values)
+
+
+@router.post("/journeys")
+def save_journey(
+    request: Request,
+    form: Annotated[FormData, Depends(_submitted)],
+    actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
+) -> Response:
+    values = _journey_values()
+    values.update(
+        {
+            key: value
+            for key, value in form.items()
+            if key in values and isinstance(value, str)
+        }
+    )
+    values["exits"] = ",".join(
+        value for value in form.getlist("exits") if isinstance(value, str)
+    )
+    try:
+        submitted = _payload(_JourneySubmission, form)
+        definition = JourneyDefinition(
+            code=submitted.code,
+            name=submitted.name,
+            trigger=submitted.trigger,
+            channel=submitted.channel,
+            exits=tuple(filter(None, values.get("exits", "").split(","))),
+            steps=tuple(
+                JourneyStep.model_validate(
+                    {
+                        "template_slug": values.get(f"step_{index}_template_slug", ""),
+                        "delay_seconds": int(
+                            values.get(f"step_{index}_delay_seconds", "0")
+                        ),
+                        "advance_on": values.get(
+                            f"step_{index}_advance_on", "delivered"
+                        ),
+                    }
+                )
+                for index in range(submitted.step_count)
+            ),
+        )
+        with db_session_adapter.owner_command_session() as db:
+            result = journey_drafts.save_draft(
+                db=db,
+                command=journey_drafts.SaveJourneyDraft(
+                    definition=definition,
+                    expected_revision=submitted.expected_revision,
+                    actor=actor,
+                    command_id=submitted.command_id,
+                ),
+            )
+    except (ValueError, DomainError) as exc:
+        error = "Check the journey configuration, step values, and registered trigger restrictions."
+        if isinstance(exc, DomainError):
+            error = exc.message
+        elif isinstance(exc, ValidationError):
+            first = exc.errors(include_input=False)[0]
+            field = " ".join(str(item).replace("_", " ") for item in first["loc"])
+            error = f"{field.capitalize()} {first['msg']}".strip()
+        with db_session_adapter.read_session() as db:
+            return _journey_page(request, db, values=values, error=error, status=422)
+    return RedirectResponse(
+        f"{BASE}/journeys?{urlencode({'code': result.definition.code, 'notice': 'Journey revision saved.'})}",
+        status_code=303,
+    )
+
+
+@router.post("/journeys/preview")
+def preview_journey(
+    request: Request,
+    form: Annotated[FormData, Depends(_submitted)],
+    actor: Annotated[AuditActor, Depends(require_staff_audit_actor)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    try:
+        submitted = _payload(_JourneyPreviewSubmission, form)
+    except ValidationError:
+        return _journey_page(
+            request,
+            db,
+            values=_journey_values(),
+            error="Choose a saved revision and enter a valid subject UUID.",
+            status=422,
+        )
+    draft = journey_drafts.get_draft(
+        db=db, code=submitted.code, revision=submitted.revision
+    )
+    if draft is None:
+        raise HTTPException(404, "Journey revision not found.")
+    result = journey_bindings.preview_journey(
+        db=db,
+        definition=draft.definition,
+        campaign_id=draft.id,
+        revision=draft.revision,
+        subject_id=submitted.subject_id,
+    )
+    values = _journey_values(draft.definition)
+    values["expected_revision"] = str(draft.revision)
+    return _journey_page(
+        request,
+        db,
+        values=values,
+        preview_status=(
+            f"Blocked — {result.value.replace('_', ' ')}"
+            if isinstance(result, BlockReason)
+            else "Eligible for this preview. The event is simulated and templates are unverified. No messages sent."
         ),
     )
 

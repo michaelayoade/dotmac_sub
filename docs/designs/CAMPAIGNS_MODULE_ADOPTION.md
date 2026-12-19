@@ -9,8 +9,12 @@ Sub pins `dotmac-campaigns 0.1.0a2` with the recipient stop from
 [Starter PR #1230](https://github.com/michaelayoade/dotmac_starter_mt/pull/1230).
 [Release verification](https://github.com/michaelayoade/dotmac_starter_mt/actions/runs/50081527595)
 and the composed `ca_0003_recipient_stop` lineage establish the dependency.
-Sub still owns existing subscriber campaigns. The first prospect journey is
-a read-only rehearsal. It cannot enroll, schedule or deliver a message.
+Sub still owns existing subscriber campaigns. The Campaigns manifest declares `core=False` and a separate migration branch.
+Products can opt into this package with tenant scope, module database roles,
+idempotency and an outbox relay. Sub explicitly installs the package.
+The configuration editor and audit history are local to Sub. Starter owns
+the public sequence, audience and recipient stop contracts. No shared
+package release is required to author a journey using registered capabilities.
 
 ## Composition and consent
 
@@ -24,34 +28,52 @@ a lead, account, quote, inbound message or general notification preference as
 consent. The choice is scoped to the enquiry and does not change Subscriber
 marketing preferences or remove an address suppression.
 
-`sales.fiber_campaign` consumes an audience source, an independently replaceable
-marketing policy and typed journey settings.
-The Sub binding resolves the operator tenant, immutable website origin,
-processed Inbox observation, active conversation link, Sales state and existing
-marketing suppression decision. It excludes linked subscribers and ambiguous
-identities. The pure policy prepares public Starter values. A new tenant or
-source supplies its own binding without importing Sub persistence into the policy.
-Enrollment identity is stable for tenant, journey code and lead. A proposed
-campaign ID and revision number bind the review evidence separately.
+## Author and rehearse a journey
 
-Run the following command in an authorized test environment with a signed
-synthetic enquiry and the proposed Starter campaign coordinates.
+Open **Sales → Campaigns → Journeys**. Start with a blank definition or copy
+a preset. Select a registered trigger, channel, exits and one to ten ordered
+steps. Each step references a template by slug. The first step is immediate.
+For subsequent steps choose the predecessor outcome and delay. A trigger
+binds the authoritative audience and purpose policy together. Administrators
+cannot override consent by choosing a different source for the same event.
+
+| Trigger | Automation Center capability | Eligibility and constraints |
+| --- | --- | --- |
+| Account creation | `customer.account.created` | Active subscriber, marketing opt-in and current email or WhatsApp policy |
+| Marketing opt-in | `customer.account.updated` | Same subscriber policy. Simulate a transition to opted in. A current opt-in alone cannot prove a historical transition |
+| Fibre enquiry | `sales.lead.created` | Signed origin, processed observation, active conversation, no subscriber link or quote, explicit permission and suppression check. Email only, up to two steps, delivery required for the reminder, both exits mandatory |
+
+`communications.campaign_journey_drafts` saves each revision and its staff
+audit in one transaction. A repeated command returns the original revision.
+Conflicting input or a stale revision requires review. Reload before editing.
+Migration 717 adds a separate append-only table. No backfill is needed and
+existing campaign jobs cannot consume these rows.
+
+`communications.campaign_journeys` checks capability registration and binds
+current evidence to the proposed sequence. Only the binding layer imports Sub
+storage. The compiler accepts typed sources and policies, creates Starter
+values and checks exit correlation. Identity uses operator, trigger, journey
+code and subject. The evidence includes the exact definition and revision.
+A new source or consent purpose needs a reviewed adapter. Combining the
+registered options requires no code changes.
+
+Enter a subject UUID to preview the saved revision or rehearse the same
+revision from an authorized test environment.
 
 ```sh
-python -m scripts.campaign_preflight --lead-id "$LEAD_ID" --campaign-id "$CAMPAIGN_ID" --revision-number 1
+python -m scripts.campaign_preflight --code "$JOURNEY_CODE" --revision 1 --subject-id "$SUBJECT_ID"
 ```
 
-Exit 1 reports an exclusion reason. Exit 0 prints the proposed steps without
-customer data. The command does not verify a published campaign revision,
-render a template, grant consent or issue a delivery authorization. The
-template slugs are proposed bindings. Before activation, resolve a confirmed
-revision and versioned templates, verify the sender and Inbox reply route,
-and connect durable Sales and Inbox events to the recipient stop adapter.
-An ambiguous match requires review. A correlated reply or quote request stops
-one enrollment and leaves unrelated recipients and marketing consent unchanged.
-Starter must check the stop at due time and immediately before transport.
+Exit 1 reports an exclusion. Exit 0 prints proposed steps and exits without
+contact data. Preview simulates the event and checks present eligibility.
+It does not verify a published Starter revision, render a template, enroll,
+schedule or send. Activation requires verified published templates, sender
+and reply routing, durable event identity and correlation, and the gates
+below. For an opt-in trigger require authoritative evidence of the actual
+change before admitting work. An ambiguous match cannot stop a recipient.
+A correlated exit leaves unrelated recipients and marketing consent unchanged.
 
-## First journey
+## Fibre preset
 
 Sub Sales supplies eligible fiber enquiries and their canonical lead identity
 through a typed audience adapter. Require a usable destination and affirmative

@@ -14,7 +14,7 @@ caller-owned transaction; the participant never completes it.
 
 ## Bound source and artifact
 
-The disposable entry fixture requires Sub head `716_campaign_command_receipts`.
+The disposable entry fixture requires Sub head `717_campaign_journey_drafts`.
 That revision adds the bulk-history job ledger where absent and two lookup
 indexes without changing the Kernel table collision set. The original source and
 artifact measurements below describe the lineage proof at its initial checkpoint.

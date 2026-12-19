@@ -8,7 +8,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.notification import NotificationChannel
 from app.models.sales import Lead, LeadOriginCapture, LeadStatus, Quote
 from app.models.team_inbox import (
     InboxConversationLeadLink,
@@ -17,35 +16,20 @@ from app.models.team_inbox import (
     InboxProviderObservationCollision,
 )
 from app.schemas.fiber_inquiry import FiberInquiryInterest
-from app.services import communication_eligibility
+from app.services.campaign_journey import BlockReason, Subject
 from app.services.customer_identity_normalization import normalize_email_identifier
 from app.services.operator_tenant import OPERATOR_TENANT_ID
-from app.services.sales.fiber_campaign import FiberEnquiry, FiberJourney
 from app.services.team_inbox_observations import InboxProvider
-
-SUB_FIBER_JOURNEY = FiberJourney(tenant_id=OPERATOR_TENANT_ID)
-
-
-@dataclass(frozen=True, slots=True)
-class SubMarketingPolicy:
-    db: Session
-
-    def marketing_allowed(self, *, tenant_id: UUID, email: str) -> bool:
-        if tenant_id != OPERATOR_TENANT_ID:
-            return False
-        return communication_eligibility.may_send(
-            self.db,
-            channel=NotificationChannel.email,
-            address=email,
-            category="marketing",
-        )
 
 
 @dataclass(frozen=True, slots=True)
 class SubFiberAudience:
     db: Session
 
-    def enquiry(self, *, lead_id: UUID) -> FiberEnquiry | None:
+    def resolve(self, *, subject_id: UUID, channel: str) -> Subject | BlockReason:
+        if channel != "email":
+            return BlockReason.unresolved
+        lead_id = subject_id
         obs = InboxProviderObservation
         link = InboxConversationLeadLink
         origin = LeadOriginCapture
@@ -73,7 +57,7 @@ class SubFiberAudience:
             .limit(2)
         ).all()
         if len(rows) != 1:
-            return None
+            return BlockReason.unresolved
         observation, receipt_id = rows[0]
         data = observation.normalized_payload
         address = data.get("email")
@@ -84,17 +68,19 @@ class SubFiberAudience:
             or not isinstance(address, str)
             or not (email := normalize_email_identifier(address))
         ):
-            return None
+            return BlockReason.unresolved
         quoted = self.db.scalar(
             select(Quote.id).where(Quote.lead_id == lead_id).limit(1)
         )
-        return FiberEnquiry(
+        if quoted is not None:
+            return BlockReason.source_excluded
+        return Subject(
             tenant_id=OPERATOR_TENANT_ID,
-            lead_id=lead_id,
-            observation_id=observation.id,
+            subject_id=lead_id,
+            channel=channel,
+            evidence_id=observation.id,
             conversation_id=observation.conversation_id,
-            fingerprint=observation.payload_fingerprint,
-            email=email,
-            opted_in=data.get("fiber_follow_up_opt_in") is True,
-            already_quoted=quoted is not None,
+            evidence_fingerprint=observation.payload_fingerprint,
+            address=email,
+            consented=data.get("fiber_follow_up_opt_in") is True,
         )

@@ -8,7 +8,16 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from app.services.sales import fiber_campaign as journey
+from app.services import campaign_journey as journey
+
+
+def test_campaigns_is_a_non_core_starter_module() -> None:
+    from dotmac_campaigns import module
+
+    assert module.code == "campaigns"
+    assert module.core is False
+    assert module.migration_branch == "campaigns"
+    assert module.version == "0.1.0a2"
 
 
 def test_preflight_cannot_start_a_parallel_campaign_writer() -> None:
@@ -22,7 +31,9 @@ def test_preflight_cannot_start_a_parallel_campaign_writer() -> None:
         "StopRecipient",
     }
     for name in (
-        "app/services/sales/fiber_campaign.py",
+        "app/services/campaign_journey.py",
+        "app/services/campaign_journey_bindings.py",
+        "app/services/campaign_journey_drafts.py",
         "app/services/sales/fiber_campaign_source.py",
         "scripts/campaign_preflight.py",
     ):
@@ -33,16 +44,22 @@ def test_preflight_cannot_start_a_parallel_campaign_writer() -> None:
                 if module.startswith("dotmac_campaigns"):
                     assert module == "dotmac_campaigns"
                     assert {item.name for item in node.names} <= allowed
-                if name.endswith("/fiber_campaign.py"):
+                if name.endswith("/campaign_journey.py"):
                     assert module in {
                         "__future__",
                         "typing",
+                        "pydantic",
                         "datetime",
                         "enum",
                         "dataclasses",
                         "uuid",
                         "dotmac_campaigns",
                     }
+                if module == "app.services.comms_campaigns":
+                    assert {item.name for item in node.names} == {
+                        "read_campaign_contact"
+                    }
+                    continue
                 assert not module.startswith(
                     (
                         "app.tasks",
@@ -53,6 +70,11 @@ def test_preflight_cannot_start_a_parallel_campaign_writer() -> None:
             if isinstance(node, ast.Import):
                 assert {a.name for a in node.names} <= {"hashlib", "argparse", "json"}
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if name.endswith("campaign_journey_drafts.py") and node.func.attr in {
+                    "add",
+                    "flush",
+                }:
+                    continue
                 assert node.func.attr not in {
                     "add",
                     "flush",
@@ -65,77 +87,85 @@ def test_preflight_cannot_start_a_parallel_campaign_writer() -> None:
 
 
 @dataclass(frozen=True)
-class AlternateSource:
-    fact: journey.FiberEnquiry
+class ExternalSource:
+    fact: journey.Subject
 
-    def enquiry(self, *, lead_id: UUID) -> journey.FiberEnquiry | None:
-        return self.fact if self.fact.lead_id == lead_id else None
+    def resolve(self, *, subject_id: UUID, channel: str) -> journey.Subject:
+        return self.fact
 
 
 @dataclass(frozen=True)
-class AlternatePolicy:
-    fact: journey.FiberEnquiry
-    eligible: bool
+class ExternalPolicy:
+    permitted: bool
 
-    def marketing_allowed(self, *, tenant_id: UUID, email: str) -> bool:
-        return (
-            self.eligible
-            and tenant_id == self.fact.tenant_id
-            and email == self.fact.email
-        )
+    def allows(self, subject: journey.Subject) -> bool:
+        return self.permitted
 
 
-def test_rehearsal_composes_without_sub_storage_or_a_live_sender() -> None:
-    config = journey.FiberJourney(
-        tenant_id=uuid4(),
-        initial_template="custom-intro-v3",
-        reminder_delay=timedelta(days=5),
+def test_an_unrelated_capability_needs_no_engine_change() -> None:
+    config = journey.JourneyDefinition(
+        code="workshop-series",
+        name="Training",
+        trigger="training.registered",
+        channel="sms",
+        steps=tuple(
+            journey.JourneyStep(template_slug=f"training-{i}", delay_seconds=i * 3600)
+            for i in range(4)
+        ),
     )
-    query = journey.FiberReviewQuery(
-        lead_id=uuid4(), campaign_id=uuid4(), revision_number=5
+    trigger = journey.TriggerOption(
+        key=config.trigger,
+        label="Training",
+        capability="training.registered",
+        source_owner="training",
+        purpose="Attendance",
+        consent_reason="training_consent",
+        channels=("sms",),
+        exit_rules=(),
     )
-    fact = journey.FiberEnquiry(
-        tenant_id=config.tenant_id,
-        lead_id=query.lead_id,
-        observation_id=uuid4(),
-        conversation_id=uuid4(),
-        fingerprint="a" * 64,
-        email="test@example.com",
-        opted_in=True,
-        already_quoted=False,
+    query = journey.PreviewQuery(uuid4(), uuid4(), uuid4(), 1)
+    subject = journey.Subject(
+        query.tenant_id, query.subject_id, "sms", "private", uuid4(), "proof", True
     )
-    source = AlternateSource(fact)
-    policy = AlternatePolicy(fact, True)
-    result = journey.review_fiber_follow_up(
-        source=source, policy=policy, journey=config, query=query
-    )
-    assert isinstance(result, journey.FiberFollowUp)
-    assert result.steps[0].template_slug == "custom-intro-v3"
-    assert result.steps[1].delay == timedelta(days=5)
-    assert (
-        journey.review_fiber_follow_up(
-            source=source,
-            policy=policy,
-            journey=replace(config, tenant_id=uuid4()),
+
+    def rehearse(
+        fact: journey.Subject, permitted: bool = True
+    ) -> journey.JourneyPreview | journey.BlockReason:
+        return journey.compose_preview(
+            definition=config,
+            trigger=trigger,
             query=query,
+            source=ExternalSource(fact),
+            policy=ExternalPolicy(permitted),
         )
-        is journey.FiberReviewReason.unresolved
+
+    result = rehearse(subject)
+    assert isinstance(result, journey.JourneyPreview)
+    assert len(result.steps) == 4
+    assert result.steps[-1].delay == timedelta(hours=3)
+    assert all(step.template_channel == "sms" for step in result.steps)
+    assert "private" not in repr(result)
+    assert (
+        rehearse(replace(subject, tenant_id=uuid4())) is journey.BlockReason.unresolved
     )
     assert (
-        journey.review_fiber_follow_up(
-            source=source,
-            policy=replace(policy, eligible=False),
-            journey=config,
-            query=query,
-        )
-        is journey.FiberReviewReason.suppressed
+        rehearse(replace(subject, subject_id=uuid4())) is journey.BlockReason.unresolved
     )
-    assert (
-        journey.review_fiber_follow_up(
-            source=replace(source, fact=replace(fact, already_quoted=True)),
-            policy=policy,
-            journey=config,
-            query=query,
-        )
-        is journey.FiberReviewReason.already_quoted
-    )
+    assert rehearse(replace(subject, channel="other")) is journey.BlockReason.unresolved
+    assert rehearse(replace(subject, consented=False)) is journey.BlockReason.no_consent
+    assert rehearse(subject, False) is journey.BlockReason.suppressed
+
+
+def test_core_and_cli_have_no_specific_journey_or_channel() -> None:
+    root = Path(__file__).resolve().parents[2]
+    for path in ("app/services/campaign_journey.py", "scripts/campaign_preflight.py"):
+        source = (root / path).read_text().casefold()
+        for token in (
+            "fiber",
+            "fibre",
+            "subscriber",
+            "email",
+            "whatsapp",
+            "quote_request",
+        ):
+            assert token not in source

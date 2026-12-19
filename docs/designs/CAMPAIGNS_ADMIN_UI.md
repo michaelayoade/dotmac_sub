@@ -1,5 +1,17 @@
 # Sub Campaigns admin page contract
 
+## Journey configuration
+
+Open **Journeys** to create a reusable draft, copy a preset or edit the
+latest revision. Choose the trigger and its consent purpose, channel,
+recipient exits, template slugs, delays and progression conditions. The
+editor shows each trigger's limits. Saving creates an immutable revision
+and staff audit. Reload after a concurrent change. Preview checks a lead
+or account against that exact saved revision and current eligibility.
+The triggering event is simulated. Templates and sender routing remain
+unverified. Preview does not create campaign recipients or send messages.
+See [journey adoption](CAMPAIGNS_MODULE_ADOPTION.md) for ownership and gates.
+
 ## Staff workflow and ownership
 
 Campaigns is an admin workspace for reviewing and operating Sub outbound

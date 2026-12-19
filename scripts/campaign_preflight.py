@@ -1,4 +1,4 @@
-"""Rehearse the fibre campaign without recording an enrollment or exposing contacts."""
+"""Rehearse a saved campaign journey revision without enrollment or contact output."""
 
 from __future__ import annotations
 
@@ -6,44 +6,41 @@ import argparse
 import json
 from uuid import UUID
 
+from app.services.campaign_journey import BlockReason
+from app.services.campaign_journey_bindings import preview_journey
+from app.services.campaign_journey_drafts import get_draft
 from app.services.db_session_adapter import db_session_adapter
-from app.services.sales.fiber_campaign import (
-    FiberReviewQuery,
-    FiberReviewReason,
-    review_fiber_follow_up,
-)
-from app.services.sales.fiber_campaign_source import (
-    SUB_FIBER_JOURNEY,
-    SubFiberAudience,
-    SubMarketingPolicy,
-)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lead-id", required=True, type=UUID)
-    parser.add_argument("--campaign-id", required=True, type=UUID)
-    parser.add_argument("--revision-number", required=True, type=int)
+    parser.add_argument("--code", required=True)
+    parser.add_argument("--revision", required=True, type=int)
+    parser.add_argument("--subject-id", required=True, type=UUID)
     args = parser.parse_args()
     with db_session_adapter.read_session() as db:
-        result = review_fiber_follow_up(
-            source=SubFiberAudience(db),
-            policy=SubMarketingPolicy(db),
-            journey=SUB_FIBER_JOURNEY,
-            query=FiberReviewQuery(
-                lead_id=args.lead_id,
-                campaign_id=args.campaign_id,
-                revision_number=args.revision_number,
-            ),
+        draft = get_draft(db, code=args.code, revision=args.revision)
+        if draft is None:
+            print(json.dumps({"preflight": "blocked", "reason": "unknown_revision"}))
+            return 1
+        result = preview_journey(
+            db,
+            definition=draft.definition,
+            campaign_id=draft.id,
+            revision=draft.revision,
+            subject_id=args.subject_id,
         )
-    if isinstance(result, FiberReviewReason):
+    if isinstance(result, BlockReason):
         print(json.dumps({"preflight": "blocked", "reason": result.value}))
         return 1
     print(
         json.dumps(
             {
                 "preflight": "candidate",
+                "code": draft.definition.code,
+                "revision": draft.revision,
                 "steps": [step.as_dict() for step in result.steps],
+                "exits": [rule.reason.value for rule in result.exits],
                 "delivery_authorized": False,
             }
         )

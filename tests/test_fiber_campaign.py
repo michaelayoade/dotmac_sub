@@ -18,21 +18,17 @@ from app.models.notification import Notification, NotificationChannel
 from app.models.sales import Lead
 from app.schemas.fiber_inquiry import FiberInquiryRequest
 from app.services import communication_eligibility
+from app.services.campaign_journey import (
+    BlockReason,
+    Enrollment,
+    JourneyPreview,
+    StopEvent,
+    Subject,
+    review_stop,
+)
+from app.services.campaign_journey_bindings import PRESETS, TRIGGERS, preview_journey
 from app.services.operator_tenant import OPERATOR_TENANT_ID
-from app.services.sales.fiber_campaign import (
-    FiberEnrollment,
-    FiberFollowUp,
-    FiberReviewQuery,
-    FiberReviewReason,
-    FiberStopEvent,
-    review_fiber_follow_up,
-    review_fiber_stop,
-)
-from app.services.sales.fiber_campaign_source import (
-    SUB_FIBER_JOURNEY,
-    SubFiberAudience,
-    SubMarketingPolicy,
-)
+from app.services.sales.fiber_campaign_source import SubFiberAudience
 from tests.test_fiber_inquiry_webhook import _binding, _payload, _post
 
 
@@ -50,8 +46,10 @@ def test_replay_cannot_upgrade_a_signed_enquiry_to_marketing_consent(
             "fiber-choice-replay",
         )
     assert exc.value.status_code == 409
-    fact = SubFiberAudience(db_session).enquiry(lead_id=db_session.query(Lead).one().id)
-    assert fact is not None and not fact.opted_in
+    fact = SubFiberAudience(db_session).resolve(
+        subject_id=db_session.query(Lead).one().id, channel="email"
+    )
+    assert isinstance(fact, Subject) and not fact.consented
 
 
 @pytest.mark.parametrize("choice", [True, False, None])
@@ -64,12 +62,22 @@ def test_signed_fiber_review(
         payload["fiber_follow_up_opt_in"] = choice
     response = _post(db_session, binding.id, payload, "fiber-campaign-review")
     lead = db_session.query(Lead).one()
-    source = SubFiberAudience(db_session)
-    policy = SubMarketingPolicy(db_session)
-    query = FiberReviewQuery(lead_id=lead.id, campaign_id=uuid4(), revision_number=1)
-    result = review_fiber_follow_up(
-        source=source, policy=policy, journey=SUB_FIBER_JOURNEY, query=query
+    definition = next(
+        item for item in PRESETS if item.trigger == "fiber.website_inquiry"
     )
+    trigger = next(item for item in TRIGGERS if item.key == definition.trigger)
+    campaign_id = uuid4()
+
+    def preview(revision: int = 1) -> JourneyPreview | BlockReason:
+        return preview_journey(
+            db_session,
+            definition=definition,
+            campaign_id=campaign_id,
+            revision=revision,
+            subject_id=lead.id,
+        )
+
+    result = preview()
     assert db_session.query(Campaign).count() == 0
     assert db_session.query(CampaignRecipient).count() == 0
     assert (
@@ -79,51 +87,48 @@ def test_signed_fiber_review(
         == 0
     )
     if choice is not True:
-        assert result is FiberReviewReason.no_consent
+        assert result is BlockReason.no_consent
         return
-    assert isinstance(result, FiberFollowUp)
+    assert isinstance(result, JourneyPreview)
     assert result.conversation_id == response.conversation_id
     assert result.steps[0].delay == timedelta(0)
     assert result.steps[1].delay == timedelta(days=3)
     assert result.steps[1].advance_on == frozenset({DeliveryState.DELIVERED})
     assert result.audience.candidates[0].source_subject_id == str(lead.id)
     assert "prospect@example.com" not in repr(result)
-    assert (
-        review_fiber_follow_up(
-            source=source, policy=policy, journey=SUB_FIBER_JOURNEY, query=query
-        )
-        == result
-    )
-    revised = review_fiber_follow_up(
-        source=source,
-        policy=policy,
-        journey=SUB_FIBER_JOURNEY,
-        query=replace(query, revision_number=2),
-    )
-    assert isinstance(revised, FiberFollowUp)
+    assert preview() == result
+    revised = preview(2)
+    assert isinstance(revised, JourneyPreview)
     assert revised.enrollment_key == result.enrollment_key
     assert revised.audience.source_fingerprint != result.audience.source_fingerprint
-    enrollment = FiberEnrollment(
+    enrollment = Enrollment(
         OPERATOR_TENANT_ID,
         lead.id,
         result.enrollment_key,
         result.conversation_id,
         uuid4(),
+        result.definition_fingerprint,
     )
-    reply = FiberStopEvent(
+    reply = StopEvent(
         OPERATOR_TENANT_ID,
         lead.id,
         uuid4(),
         datetime.now(UTC),
         RecipientStopReason.REPLY,
+        "communications.team_inbox_processing",
         result.conversation_id,
     )
     for event in (
         reply,
-        replace(reply, reason=RecipientStopReason.QUOTE_REQUEST, conversation_id=None),
+        replace(
+            reply,
+            reason=RecipientStopReason.QUOTE_REQUEST,
+            source_owner="sales.service",
+            conversation_id=None,
+        ),
     ):
-        stop = review_fiber_stop(
-            journey=SUB_FIBER_JOURNEY, event=event, matches=(enrollment,)
+        stop = review_stop(
+            definition=definition, trigger=trigger, event=event, matches=(enrollment,)
         )
         assert isinstance(stop, StopRecipient)
         assert stop.recipient_id == enrollment.recipient_id
@@ -132,30 +137,32 @@ def test_signed_fiber_review(
     for mismatch in (
         replace(reply, conversation_id=None),
         replace(reply, tenant_id=uuid4()),
-        replace(reply, lead_id=uuid4()),
+        replace(reply, subject_id=uuid4()),
+        replace(reply, source_owner="sales.service"),
         replace(reply, conversation_id=uuid4()),
     ):
         assert (
-            review_fiber_stop(
-                journey=SUB_FIBER_JOURNEY, event=mismatch, matches=(enrollment,)
+            review_stop(
+                definition=definition,
+                trigger=trigger,
+                event=mismatch,
+                matches=(enrollment,),
             )
-            is FiberReviewReason.unresolved
+            is BlockReason.unresolved
         )
     assert (
-        review_fiber_stop(
-            journey=SUB_FIBER_JOURNEY, event=reply, matches=(enrollment, enrollment)
+        review_stop(
+            definition=definition,
+            trigger=trigger,
+            event=reply,
+            matches=(enrollment, enrollment),
         )
-        is FiberReviewReason.unresolved
+        is BlockReason.unresolved
     )
     communication_eligibility.suppress(
         db_session, channel=NotificationChannel.email, address="prospect@example.com"
     )
-    assert (
-        review_fiber_follow_up(
-            source=source, policy=policy, journey=SUB_FIBER_JOURNEY, query=query
-        )
-        is FiberReviewReason.suppressed
-    )
+    assert preview() is BlockReason.suppressed
 
 
 @pytest.mark.parametrize(
