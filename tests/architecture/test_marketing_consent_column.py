@@ -30,6 +30,10 @@ OWNER = "app/services/communication_eligibility.py"
 # serialize it, and admin table display/filter. Not a marketing-send decision.
 DISPLAY_CRUD_ALLOWLIST = {
     "app/web/admin/customers.py",
+    # The portal accepts a choice and the profile command persists and audits it.
+    # Neither authorizes delivery.
+    "app/web/customer/routes.py",
+    "app/services/customer_portal_profile_commands.py",
     "app/schemas/subscriber.py",
     "app/api/defaults.py",
     "app/services/web_customer_actions.py",
