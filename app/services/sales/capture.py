@@ -5,15 +5,24 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.integration_platform import IntegrationInbox
+from app.models.integration_platform import (
+    IntegrationCapabilityBinding,
+    IntegrationInbox,
+)
 from app.models.party import PartyContactPointType, PartyRoleStatus, PartyRoleType
-from app.models.sales import Lead, LeadOriginCapture
+from app.models.sales import (
+    Lead,
+    LeadCaptureMethod,
+    LeadOriginCapture,
+    LeadSourcePlatform,
+)
 from app.schemas.sales import LeadCaptureRequest
 from app.services import party as party_service
 from app.services.customer_identity_normalization import (
@@ -23,11 +32,15 @@ from app.services.customer_identity_normalization import (
 )
 from app.services.events import EventType, emit_event
 from app.services.integrations import inbox as integration_inbox
+from app.services.integrations.connectors.fiber_inquiry_http import (
+    FIBER_INQUIRY_CAPABILITY,
+)
 from app.services.operator_tenant import OPERATOR_TENANT_ID
 from app.services.owner_commands import owner_command_active
 from app.services.sales import lifecycle
 
 LEAD_CAPTURE_CAPABILITY = "sales.lead_capture.v1"
+FIBER_WEBSITE_INQUIRY_SOURCE = "fiber.website_inquiry"
 
 
 class LeadCaptureError(ValueError):
@@ -43,6 +56,58 @@ class LeadCaptureResult:
     party_id: UUID
     origin: LeadOriginCapture
     replayed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FiberEnquiryOrigin:
+    lead_id: UUID
+    party_id: UUID
+    origin_id: UUID
+    source_interaction_id: str
+    submitted_at: datetime
+
+
+def get_fiber_enquiry_origin(
+    db: Session, *, lead_id: UUID
+) -> FiberEnquiryOrigin | None:
+    """Resolve immutable website enquiry provenance for a canonical Sales lead."""
+    row = db.execute(
+        select(
+            Lead.id,
+            Lead.party_id,
+            LeadOriginCapture.id,
+            LeadOriginCapture.source_interaction_id,
+            LeadOriginCapture.submitted_at,
+        )
+        .join(LeadOriginCapture, LeadOriginCapture.lead_id == Lead.id)
+        .join(
+            IntegrationInbox,
+            IntegrationInbox.id == LeadOriginCapture.integration_inbox_id,
+        )
+        .join(
+            IntegrationCapabilityBinding,
+            IntegrationCapabilityBinding.id == IntegrationInbox.capability_binding_id,
+        )
+        .where(
+            Lead.id == lead_id,
+            LeadOriginCapture.capture_source == FIBER_WEBSITE_INQUIRY_SOURCE,
+            LeadOriginCapture.capture_method == LeadCaptureMethod.landing_page.value,
+            LeadOriginCapture.source_platform == LeadSourcePlatform.website.value,
+            IntegrationCapabilityBinding.capability_id == FIBER_INQUIRY_CAPABILITY,
+            IntegrationInbox.event_type == FIBER_INQUIRY_CAPABILITY,
+            IntegrationInbox.state == "processed",
+            IntegrationInbox.provider_event_id
+            == LeadOriginCapture.source_interaction_id,
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    canonical_lead, party_id, origin_id, interaction_id, submitted_at = row
+    if party_id is None or not interaction_id or submitted_at is None:
+        return None
+    return FiberEnquiryOrigin(
+        canonical_lead, party_id, origin_id, interaction_id, submitted_at
+    )
 
 
 def _fingerprint(payload: LeadCaptureRequest) -> str:

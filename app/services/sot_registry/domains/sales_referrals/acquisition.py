@@ -75,6 +75,7 @@ SERVICES: tuple[SOTService, ...] = (
             "provider-neutral Party-first Lead capture command",
             "source-interaction idempotency and collision decision",
             "verified integration receipt to Lead consequence",
+            "canonical fibre enquiry origin lookup",
         ),
         depends_on=(
             "integration.inbox",
@@ -102,6 +103,14 @@ SERVICES: tuple[SOTService, ...] = (
                     role=OwnerRole.POLICY,
                     input_names=(
                         "validated lead-capture contract",
+                        "immutable captured origin evidence",
+                    ),
+                ),
+                ConcernContract(
+                    name="canonical fibre enquiry origin lookup",
+                    role=OwnerRole.RESOLVER,
+                    input_names=(
+                        "canonical Lead lifecycle state",
                         "immutable captured origin evidence",
                     ),
                 ),

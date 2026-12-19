@@ -25,6 +25,13 @@ admitted to transport cannot be recalled.
 
 ## First journey
 
+Sales exposes the canonical fibre website enquiry through
+`sales.capture.get_fiber_enquiry_origin`. The query reads the current Lead
+identity and its immutable signed intake provenance on every call. Missing
+or incomplete provenance yields no candidate. There is no stored projection
+to repair. Destination and affirmative marketing consent are checked by the
+journey adapter against their respective owners before enrollment.
+
 Sub Sales supplies eligible fiber enquiries and their canonical lead identity
 through a typed audience adapter. Require a usable destination and affirmative
 marketing eligibility. Keep enrolment unique for the lead and journey, with the
