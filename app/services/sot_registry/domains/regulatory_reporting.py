@@ -11,6 +11,7 @@ from app.services.sot_manifest import (
     EventContract,
     MigrationContract,
     OwnerRole,
+    ProjectionContract,
     ServiceContract,
     SOTService,
     TransactionContract,
@@ -22,6 +23,77 @@ from app.services.sot_registry.model import DomainSOT
 DOMAIN = DomainSOT(
     domain="regulatory_reporting",
     services=(
+        SOTService(
+            name="ui.ncc_financial_report",
+            module="app.services.ncc_financial_report",
+            implementation_modules=(
+                "app.services.integrations.ncc_financial_contracts",
+            ),
+            owns=("NCC annual financial report presentation",),
+            depends_on=("integration.backoffice_adapter",),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="NCC annual financial report presentation",
+                        role=OwnerRole.RESOLVER,
+                        input_names=("annual financial query", "ERP financial report"),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="annual financial query",
+                        owner="ui.ncc_financial_report",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Typed annual year and preserved pack navigation filters",
+                    ),
+                    AuthorityInput(
+                        name="ERP financial report",
+                        owner="external:backoffice",
+                        kind=AuthorityKind.EXTERNAL_OBSERVATION,
+                        source="Configured backoffice capability read decoded into FinancialSource",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="Caller-owned read session; no business writes, flush or commit.",
+                    locking="No mutation lock.",
+                    idempotency="Same ERP response and year produce the same figures; retrieval time records freshness.",
+                    retries="Refresh repeats a bounded capability read without changing financial records.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=("ui.ncc_financial_report.invalid_query",),
+                    mapping_owner="app.web.admin.reports",
+                    fail_closed_on=(
+                        "Invalid reporting year",
+                        "Mismatched ERP annual dates",
+                        "Malformed report data",
+                    ),
+                ),
+                projections=(
+                    ProjectionContract(
+                        name="NCC annual financial report presentation",
+                        input_names=("annual financial query", "ERP financial report"),
+                        writer="ui.ncc_financial_report",
+                        freshness="Request-time ERP read with UTC retrieval time; no local financial cache.",
+                        stale_behavior="Show unavailable without previous or invented figures.",
+                        drift_signal="Unexpected annual dates, missing values, or ERP balance flag.",
+                        rebuild_operation="query_report with the same FinancialReportQuery",
+                        repair_owner="ui.ncc_financial_report",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="ui.ncc_financial_report",
+                    verification="Typed port, source decoder, template and architecture tests",
+                ),
+                steward="regulatory compliance",
+                design_refs=("docs/designs/NCC_FINANCIAL_REPORT_UI.md",),
+                test_refs=(
+                    "tests/test_ncc_financial_report.py",
+                    "tests/architecture/test_ncc_financial_report_boundary.py",
+                ),
+            ),
+        ),
         SOTService(
             name="compliance.ncc_filing_profiles",
             module="app.services.ncc_filing",

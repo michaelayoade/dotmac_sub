@@ -19,7 +19,7 @@ def test_history_routes_only_delegate_to_typed_owner() -> None:
             decorators = " ".join(ast.unparse(item) for item in node.decorator_list)
             assert "communications:customer:send" in decorators
             assert "notification:read" in decorators
-            assert "_bulk_history_actor(request)" in body
+            assert "_require_bulk_history_staff(request)" in body
             assert "customer_bulk_messages." in body
             if node.name == "notification_bulk_history_detail":
                 assert "customer_bulk_messages.BulkHistoryDetailQuery(" in body
@@ -74,17 +74,19 @@ def test_navigation_uses_breadcrumb_links_and_bulk_history_button() -> None:
     assert '{% if can(request, "communications:customer:send") %}' in history
 
 
-def test_bulk_history_uses_staff_principal_without_subscriber_fallback() -> None:
+def test_bulk_history_requires_staff_principal_without_subscriber_fallback() -> None:
     source = (ROOT / "app/web/admin/notifications.py").read_text(encoding="utf-8")
     module = ast.parse(source)
     helper = next(
         node
         for node in module.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_bulk_history_actor"
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "_require_bulk_history_staff"
     )
     body = ast.get_source_segment(source, helper)
     assert body is not None
     assert 'auth.get("principal_id")' in body
+    assert 'auth.get("principal_type") != "system_user"' in body
     assert "subscriber_id" not in body
     assert "status_code=401" in body
 
@@ -105,6 +107,17 @@ def test_history_has_no_python_receipt_scan_or_orm_recipient_hydration() -> None
     assert "_history_details" not in source
     assert "LIMIT :limit OFFSET :offset" in source
     assert "row_number() OVER" in source
+
+
+def test_admin_history_keeps_staff_sender_and_global_receipt_scope() -> None:
+    source = (ROOT / "app/services/customer_bulk_messages.py").read_text(
+        encoding="utf-8"
+    )
+    assert "WHERE j.job_type = :job_type" in source
+    assert "j.owner_actor_id = :actor_id" not in source
+    assert "LEFT JOIN system_users u" in source
+    assert "j.owner_actor_id AS sender_ref" in source
+    assert "sender_name=canonical_sender_name" in source
 
 
 def test_bulk_history_revision_loads_without_sys_modules_registration() -> None:

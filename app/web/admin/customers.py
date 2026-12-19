@@ -1298,6 +1298,10 @@ def person_detail(
     usage_start_date: date | None = None,
     usage_end_date: date | None = None,
     timeline_page: Annotated[int, Query(ge=1)] = 1,
+    communications_view: Annotated[
+        web_customer_details_service.CustomerCommunicationView, Query()
+    ] = web_customer_details_service.CustomerCommunicationView.inbox,
+    communications_page: Annotated[int, Query(ge=1)] = 1,
     db: Session = Depends(get_db),
 ):
     """View customer details (unified — person and org members)."""
@@ -1331,6 +1335,10 @@ def person_detail(
             db=db,
             customer_id=customer_id,
             include_conversations=show_conversations,
+            communications_query=web_customer_details_service.CustomerCommunicationsQuery(
+                view=communications_view,
+                page=communications_page,
+            ),
             include_service_extensions=show_service_extensions,
             network_query=web_customer_details_service.CustomerDetailNetworkQuery(
                 include=panel == "network",

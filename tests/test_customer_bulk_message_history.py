@@ -40,6 +40,8 @@ def evidence() -> dict[str, object]:
             "skipped_count": 0,
         },
         "template_name": "Maintenance",
+        "sender_ref": str(uuid4()),
+        "sender_name": "Ada Ops",
         "basic_valid": True,
         "missing": 0,
         "delivered": 0,
@@ -59,6 +61,7 @@ def test_missing_evidence_exposes_unknown_counts() -> None:
     assert result.status == BulkHistoryState.incomplete_evidence
     assert result.delivered is None and result.failed is None and result.pending is None
     assert result.recipients == 1
+    assert result.sender_name == "Ada Ops"
 
 
 def test_invalid_receipt_is_an_explicit_row_not_an_exception() -> None:
@@ -148,17 +151,17 @@ def test_history_templates_render_unknown_counts_and_escaped_recipients(
     assert 'aria-label="Breadcrumb"' in html
     if incomplete:
         assert "Unknown" in html and "Incomplete evidence" in html
-    else:
+    elif page_name == "bulk_history_detail.html":
         assert "Incomplete evidence" not in html
+    assert "Ada Ops" in html
     assert "<script>alert(1)</script>" not in html
     if page_name == "bulk_history_detail.html":
         assert "&lt;script&gt;" in html
         assert ('role="alert"' in html) == incomplete
         assert 'name="search"' in html and 'name="status"' in html
-        assert 'aria-label="Recipient pagination"' in html
+        assert 'aria-label="Recipient pages"' in html
         assert html.index("</table>") < html.index('id="recipient-per-page"')
     else:
-        if not incomplete:
-            assert "Not confirmed" in html
-        assert html.index("</table>") < html.index('id="bulk-history-per-page"')
+        assert "View details" in html
+        assert html.index("</table>") < html.index('id="bulk-per-page"')
         assert 'name="per_page" value="25"' in html

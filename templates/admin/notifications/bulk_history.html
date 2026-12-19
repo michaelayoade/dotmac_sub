@@ -1,57 +1,51 @@
 {% extends "layouts/admin.html" %}
-{% block title %}Bulk history - Admin{% endblock %}
+{% from "components/ui/macros.html" import page_header, status_badge %}
+{% block title %}Bulk message history - Admin{% endblock %}
 {% block content %}
-<div class="space-y-6">
-    {% with breadcrumb_page='bulk', breadcrumb_title='Bulk history' %}
-    {% include 'admin/notifications/_breadcrumbs.html' %}
-    {% endwith %}
-    <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 class="text-2xl font-bold text-slate-900 dark:text-white">Bulk history</h1>
-        <p class="text-sm text-slate-600 dark:text-slate-300">Your bulk sends and current recipient outcomes. Provider acceptance is awaiting confirmation.</p></div>
-        <a class="rounded-lg border border-slate-300 px-4 py-2 dark:border-slate-600" href="{{ history.list_query.url('/admin/notifications/bulk-message-history') }}">Refresh</a>
-    </div>
-    <p class="text-sm text-slate-600 dark:text-slate-300">Last refreshed: {{ history.refreshed_at | app_datetime('%b %d, %Y %H:%M:%S') }}. Date filters use UTC days. Older sends without durable receipts are unavailable.</p>
-    <form method="get" class="flex flex-wrap items-end gap-3">
-        <label class="text-sm">Template or reference<input name="search" value="{{ history.list_query.search or '' }}" class="block rounded-lg border p-2 dark:bg-slate-800"></label>
-        <label class="text-sm">Channel<select name="channel" class="block rounded-lg border p-2 dark:bg-slate-800"><option value="">All</option>{% for channel in ['email','sms','push','whatsapp'] %}<option value="{{ channel }}" {{ 'selected' if history.list_query.filter_value('channel') == channel else '' }}>{{ channel | replace('_',' ') | title }}</option>{% endfor %}</select></label>
-        <label class="text-sm">Status<select name="status" class="block rounded-lg border p-2 dark:bg-slate-800"><option value="">All</option>{% for status in statuses %}<option value="{{ status.value }}" {{ 'selected' if history.list_query.filter_value('status') == status.value else '' }}>{{ status.value | replace('_',' ') | title }}</option>{% endfor %}</select></label>
-        {% for key, label in [('date_from','From (UTC)'),('date_to','To (UTC)')] %}<label class="text-sm">{{ label }}<input type="date" name="{{ key }}" value="{{ history.list_query.filter_value(key) or '' }}" class="block rounded-lg border p-2 dark:bg-slate-800"></label>{% endfor %}
+<div class="space-y-5">
+    {{ page_header("Bulk message history", color="primary", breadcrumbs=[
+        {"label": "Notifications", "href": "/admin/notifications/templates"},
+        {"label": "Notification queue", "href": "/admin/notifications/queue"},
+        {"label": "Delivery history", "href": "/admin/notifications/history"},
+        {"label": "Bulk message history"}
+    ]) }}
+
+    <form method="get" action="/admin/notifications/bulk-message-history" role="search" aria-label="Filter bulk sends" class="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:grid-cols-2 xl:grid-cols-6">
+        <div class="sm:col-span-2 xl:col-span-2"><label for="bulk-search" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Template or send reference</label><input id="bulk-search" name="search" type="search" value="{{ history.list_query.search or '' }}" placeholder="Search template or UUID" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-primary-500 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-900 dark:text-white"></div>
+        <div><label for="bulk-channel" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Channel</label><select id="bulk-channel" name="channel" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"><option value="">All channels</option>{% for channel in ['email','sms','push','whatsapp'] %}<option value="{{ channel }}" {% if history.list_query.filter_value('channel') == channel %}selected{% endif %}>{{ channel | title }}</option>{% endfor %}</select></div>
+        <div><label for="bulk-status" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">Status</label><select id="bulk-status" name="status" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"><option value="">All statuses</option>{% for state in statuses %}<option value="{{ state.value }}" {% if history.list_query.filter_value('status') == state.value %}selected{% endif %}>{{ state.value | replace('_', ' ') | title }}</option>{% endfor %}</select></div>
+        <div><label for="bulk-from" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">From date (UTC)</label><input id="bulk-from" name="date_from" type="date" value="{{ history.list_query.filter_value('date_from') or '' }}" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"></div>
+        <div><label for="bulk-to" class="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">To date (UTC)</label><input id="bulk-to" name="date_to" type="date" value="{{ history.list_query.filter_value('date_to') or '' }}" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"></div>
         <input type="hidden" name="per_page" value="{{ history.list_query.per_page }}">
-        <button class="rounded-lg bg-primary-600 px-4 py-2 text-white">Apply</button>
-        <a href="/admin/notifications/bulk-message-history" class="px-2 py-2 underline">Clear</a>
+        <div class="flex items-center gap-3 sm:col-span-2 xl:col-span-6"><button type="submit" class="min-h-10 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">Apply filters</button><a href="/admin/notifications/bulk-message-history" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">Clear filters</a></div>
     </form>
-    <div class="overflow-x-auto rounded-lg border border-slate-300 dark:border-slate-600">
-    <table class="min-w-full divide-y divide-slate-300 text-sm dark:divide-slate-600">
-        <thead class="bg-slate-100 dark:bg-slate-800"><tr>{% for heading in ['Message / template','Channel','Initiated at','Status','Recipients','Delivered','Failed','Pending','Last delivered at','Details'] %}<th scope="col" class="whitespace-nowrap px-4 py-3 text-left">{{ heading }}</th>{% endfor %}</tr></thead>
-        <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
-        {% for row in history.rows %}<tr>
-            <td class="px-4 py-3"><span class="font-medium">{{ row.template_name }}</span><span class="block font-mono text-xs">{{ row.request_id }}</span>{% if row.evidence_error %}<span class="block text-amber-800 dark:text-amber-200">Incomplete evidence; open Details.</span>{% endif %}</td>
-            <td class="px-4 py-3">{{ row.channel | title if row.channel else 'Unknown' }}</td>
-            <td class="whitespace-nowrap px-4 py-3">{{ row.requested_at | app_datetime('%b %d, %Y %H:%M') }}</td>
-            <td class="px-4 py-3"><span class="rounded px-2 py-1 {{ 'bg-emerald-100 text-emerald-900' if row.status.value == 'completed' else 'bg-rose-100 text-rose-900' if row.failed or row.status.value == 'failed' else 'bg-amber-100 text-amber-900' }}">{{ row.status.value | replace('_',' ') | title }}</span></td>
-            <td class="px-4 py-3">{{ row.recipients if row.recipients is not none else 'Unknown' }}</td><td class="px-4 py-3">{{ row.delivered if row.delivered is not none else 'Unknown' }}</td><td class="px-4 py-3">{{ row.failed if row.failed is not none else 'Unknown' }}</td><td class="px-4 py-3">{{ row.pending if row.pending is not none else 'Unknown' }}</td>
-            <td class="whitespace-nowrap px-4 py-3">{{ row.last_delivered_at | app_datetime('%b %d, %Y %H:%M', 'Unknown' if row.evidence_error else 'Not confirmed') }}</td>
-            <td class="px-4 py-3"><a class="underline" href="/admin/notifications/bulk-message-history/{{ row.request_id }}" aria-label="Details for {{ row.template_name }} {{ row.request_id }}">Details</a></td>
-        </tr>{% else %}<tr><td colspan="10" class="px-4 py-8 text-center">No bulk sends match these filters.</td></tr>{% endfor %}
-        </tbody>
-    </table></div>
-    <nav aria-label="Pagination" class="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <div class="flex flex-wrap items-center gap-4">
-            <span>{{ history.page_meta.start_item }} to {{ history.page_meta.end_item }} of {{ history.page_meta.total_items }} sends</span>
-            <form method="get" class="flex items-center gap-2">
-                {% for key, value in history.list_query.params() if key not in ['page', 'per_page'] %}
-                <input type="hidden" name="{{ key }}" value="{{ value }}">
-                {% endfor %}
-                <label for="bulk-history-per-page">Rows</label>
-                <select id="bulk-history-per-page" name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-300 bg-white p-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                    {% for size in history.list_query.definition.per_page_options %}
-                    <option value="{{ size }}" {{ 'selected' if history.list_query.per_page == size else '' }}>{{ size }}</option>
-                    {% endfor %}
-                </select>
-                <noscript><button class="rounded-lg border border-slate-300 px-3 py-2">Apply rows</button></noscript>
-            </form>
+
+    <section aria-label="Bulk sends" class="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="overflow-x-auto"><table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:bg-slate-900/50 dark:text-slate-300"><tr>
+                <th scope="col" class="px-4 py-3 text-left">Message</th><th scope="col" class="px-4 py-3 text-left">Sent by</th><th scope="col" class="px-4 py-3 text-left">Channel</th><th scope="col" class="px-4 py-3 text-left">Initiated</th><th scope="col" class="px-4 py-3 text-left">Status</th><th scope="col" class="px-4 py-3 text-right">Recipients</th><th scope="col" class="px-4 py-3 text-right">Delivered</th><th scope="col" class="px-4 py-3 text-right">Failed</th><th scope="col" class="px-4 py-3 text-right">Pending</th><th scope="col" class="px-4 py-3 text-right">Action</th>
+            </tr></thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
+                {% for row in history.rows %}{% set state = row.status.value %}
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                    <td class="min-w-56 px-4 py-3"><span class="block font-semibold text-slate-900 dark:text-white">{{ row.template_name }}</span><span class="mt-0.5 block break-all font-mono text-xs text-slate-600 dark:text-slate-300">{{ row.request_id }}</span>{% if row.evidence_error %}<span class="mt-1 block text-xs font-medium text-amber-800 dark:text-amber-200">Incomplete evidence; review details</span>{% endif %}</td>
+                    <td class="min-w-40 px-4 py-3"><span class="block font-medium text-slate-900 dark:text-white">{{ row.sender_name or 'Staff account unavailable' }}</span>{% if row.sender_id %}<span class="mt-0.5 block break-all font-mono text-xs text-slate-600 dark:text-slate-300">{{ row.sender_id }}</span>{% endif %}</td>
+                    <td class="px-4 py-3 text-slate-700 dark:text-slate-200">{{ row.channel | title if row.channel else 'Unknown' }}</td>
+                    <td class="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-200">{{ row.requested_at | app_datetime('%b %d, %Y %H:%M') }}</td>
+                    <td class="whitespace-nowrap px-4 py-3">{{ status_badge(state | replace('_', ' ') | title, variant='error' if state in ['failed', 'completed_with_failures'] else 'warning' if state == 'incomplete_evidence' else 'success' if state == 'completed' else 'pending' if state in ['preparing', 'queued', 'sending', 'awaiting_confirmation'] else 'neutral', size='sm') }}</td>
+                    <td class="px-4 py-3 text-right tabular-nums text-slate-900 dark:text-white">{{ row.recipients if row.recipients is not none else 'Unknown' }}</td><td class="px-4 py-3 text-right tabular-nums text-slate-900 dark:text-white">{{ row.delivered if row.delivered is not none else 'Unknown' }}</td><td class="px-4 py-3 text-right tabular-nums text-slate-900 dark:text-white">{{ row.failed if row.failed is not none else 'Unknown' }}</td><td class="px-4 py-3 text-right tabular-nums text-slate-900 dark:text-white">{{ row.pending if row.pending is not none else 'Unknown' }}</td>
+                    <td class="px-4 py-3 text-right"><a href="/admin/notifications/bulk-message-history/{{ row.request_id }}" class="inline-flex rounded-lg px-2 py-1.5 font-semibold text-primary-700 hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-300 dark:hover:bg-primary-900/20" aria-label="View details for {{ row.template_name }} {{ row.request_id }}">View details</a></td>
+                </tr>
+                {% else %}<tr><td colspan="10" class="px-4 py-12 text-center"><p class="font-medium text-slate-900 dark:text-white">No bulk sends match these filters</p><p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Clear the filters to see available send history.</p></td></tr>{% endfor %}
+            </tbody>
+        </table></div>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
+            <span class="text-slate-600 dark:text-slate-300">Showing {{ history.page_meta.start_item }}–{{ history.page_meta.end_item }} of {{ history.page_meta.total_items }} sends</span>
+            <div class="flex flex-wrap items-center gap-3">
+                <form method="get" action="/admin/notifications/bulk-message-history" class="flex items-center gap-2">{% for key, value in history.list_query.params() if key not in ['page', 'per_page'] %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}<label for="bulk-per-page" class="text-slate-600 dark:text-slate-300">Rows</label><select id="bulk-per-page" name="per_page" onchange="this.form.submit()" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white">{% for size in history.list_query.definition.per_page_options %}<option value="{{ size }}" {% if history.list_query.per_page == size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select><noscript><button class="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-600">Apply rows</button></noscript></form>
+                <nav aria-label="Bulk send pages" class="flex items-center gap-2">{% if history.page_meta.has_previous %}<a class="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200" href="{{ history.list_query.url('/admin/notifications/bulk-message-history', page=history.page_meta.page - 1) }}">Previous</a>{% endif %}<span class="tabular-nums text-slate-600 dark:text-slate-300">Page {{ history.page_meta.page }} of {{ history.page_meta.total_pages }}</span>{% if history.page_meta.has_next %}<a class="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200" href="{{ history.list_query.url('/admin/notifications/bulk-message-history', page=history.page_meta.page + 1) }}">Next</a>{% endif %}</nav>
+            </div>
         </div>
-        <div class="flex gap-4">{% if history.page_meta.has_previous %}<a class="underline" href="{{ history.list_query.url('/admin/notifications/bulk-message-history', page=history.page_meta.page - 1) }}">Previous</a>{% endif %}<span>Page {{ history.page_meta.page }} of {{ history.page_meta.total_pages }}</span>{% if history.page_meta.has_next %}<a class="underline" href="{{ history.list_query.url('/admin/notifications/bulk-message-history', page=history.page_meta.page + 1) }}">Next</a>{% endif %}</div>
-    </nav>
+    </section>
 </div>
 {% endblock %}

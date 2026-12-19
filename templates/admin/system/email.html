@@ -224,7 +224,7 @@
                                         {% include "components/forms/csrf_input.html" %}
                                         <button type="submit" class="rounded-md border border-sky-300 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-50 dark:border-sky-700 dark:text-sky-300 dark:hover:bg-sky-900/30">Test</button>
                                     </form>
-                                    <form method="post" action="/admin/system/email/smtp-senders/{{ sender.sender_key }}/delete" onsubmit="return confirm('Delete sender {{ sender.sender_key }}?')">
+                                    <form method="post" action="/admin/system/email/smtp-senders/{{ sender.sender_key }}/delete" onsubmit="return confirm({{ ('Delete sender ' ~ sender.sender_key ~ '?') | tojson | forceescape }})">
                                         {% include "components/forms/csrf_input.html" %}
                                         <button type="submit" class="rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-300 dark:hover:bg-rose-900/30">Disable</button>
                                     </form>

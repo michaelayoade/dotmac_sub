@@ -735,6 +735,30 @@ Dashboard implementation notes:
 
 ### Customers
 
+#### `GET /admin/customers/person/{customer_id}#support`
+
+The customer detail Support tab has one Communications card next to Support
+Tickets. Staff with `support:ticket:read` can select Inbox conversations or
+Notifications; other customer readers see Notifications only. Inbox rows come
+from `communications.team_inbox`, include open and resolved conversations, and
+link to the Inbox workspace. Notification rows combine current `Notification`
+delivery records with imported `CommunicationLog` history, ordered together by
+send or creation time. Rows with an explicit subscriber ID use that ID; unlinked
+direct email rows use the current canonical email address only when it belongs
+to exactly one subscriber. Current notification bodies are not displayed.
+For staff-initiated outbound email and WhatsApp rows, the status line shows
+the initiating staff member's canonical display name. Inbox deliveries use
+their outbound message principal; bulk sends use exact notification membership
+in the durable bulk receipt. Inbox conversation rows show the last outbound
+staff sender. Rows without attributable staff evidence omit the staff label;
+the page never invents a sender for automated or historical messages.
+`web_customer_details.list_customer_communications`
+owns this read projection. Both views show 10 rows per page, a total, and
+Previous/Next links. `communications_view` and `communications_page` are typed
+query parameters; changing views resets to page 1. The default is Inbox when
+permitted and Notifications otherwise. Empty views state which source has no
+rows. The read has no write action or export.
+
 #### `GET /admin/customers`
 **Template:** `admin/customers/index.html`
 

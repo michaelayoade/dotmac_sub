@@ -107,6 +107,38 @@ def test_ncc_guidance_explains_customer_scope_and_filing_review() -> None:
     }
 
 
+def test_ncc_financial_guidance_respects_view_and_export_permissions() -> None:
+    guide = guidance_for_path("/admin/reports/ncc-pack")
+    assert guide is not None
+    assert guide.id == "ncc-regulatory-pack"
+
+    reporting_only = build_knowledge_projection(
+        AdminKnowledgeProjectionQuery(frozenset({"reports:billing:read"}))
+    )
+    assert guide.id not in {document.id for document in reporting_only.documents}
+
+    reader = build_knowledge_projection(
+        AdminKnowledgeProjectionQuery(frozenset({"reports:ncc:read"}))
+    )
+    reader_guide = next(
+        document for document in reader.documents if document.id == guide.id
+    )
+    assert {action.id for action in reader_guide.actions} == {
+        "select-financial-year",
+        "review-ncc-financials",
+    }
+
+    exporter = build_knowledge_projection(
+        AdminKnowledgeProjectionQuery(
+            frozenset({"reports:ncc:read", "reports:ncc:export"})
+        )
+    )
+    export_guide = next(
+        document for document in exporter.documents if document.id == guide.id
+    )
+    assert "export-ncc-financials" in {action.id for action in export_guide.actions}
+
+
 def test_subscription_lifecycle_guide_includes_plan_changes() -> None:
     guide = guidance_for_path("/admin/catalog/subscriptions/123")
     assert guide is not None
@@ -679,7 +711,8 @@ def test_period_review_guidance_explains_manual_approval_and_reserved_cash() -> 
 
 def test_every_help_guide_has_complete_action_sections() -> None:
     guides = (*WORKFLOW_GUIDANCE, *HELP_ONLY_GUIDANCE)
-    assert len(guides) == 78
+    assert len(guides) == 79
+    assert {"sales-campaigns", "ncc-regulatory-pack"} <= {guide.id for guide in guides}
     for guide in guides:
         actions = help_actions_for(guide)
         assert actions, guide.id

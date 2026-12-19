@@ -703,7 +703,11 @@
             var latLng = [latitude, longitude];
             if (searchMarker) map.removeLayer(searchMarker);
             searchMarker = window.L.marker(latLng).addTo(map);
-            if (label) searchMarker.bindPopup(label).openPopup();
+            if (label) {
+                var labelNode = document.createElement("span");
+                labelNode.textContent = label;
+                searchMarker.bindPopup(labelNode).openPopup();
+            }
             map.setView(latLng, 17);
         }
 

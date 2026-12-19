@@ -26,6 +26,10 @@ from app.services.integrations.diagnostics import (
     OperationDiagnostic,
     parse_diagnostic_evidence,
 )
+from app.services.integrations.ncc_financial_contracts import (
+    FinancialSource,
+    FinancialYearQuery,
+)
 
 if TYPE_CHECKING:
     from app.models.field_erp_sync import FieldErpSyncEvent
@@ -206,6 +210,8 @@ class BackofficeGateway(Protocol):
         end_date: str | None = None,
         as_of_date: str | None = None,
     ) -> dict: ...
+
+    def read_ncc_financials(self, *, query: FinancialYearQuery) -> FinancialSource: ...
 
     def get_ncc_staff_headcount(self) -> dict: ...
 

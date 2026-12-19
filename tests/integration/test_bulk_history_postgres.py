@@ -23,6 +23,7 @@ from app.models.notification import (
     NotificationTemplate,
 )
 from app.models.system_job import SystemJob
+from app.models.system_user import SystemUser
 from app.services import customer_bulk_messages as owner
 from app.services.customer_bulk_message_contracts import (
     BulkHistoryState,
@@ -103,9 +104,7 @@ def test_mixed_outcomes_keep_retryable_failures_pending(db_session: Session) -> 
     )
     result = owner.history_detail(
         db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=receipt.request_id, actor_id=actor
-        ),
+        query=owner.BulkHistoryDetailQuery(request_id=receipt.request_id),
     )
     assert (
         result.summary.delivered,
@@ -132,9 +131,7 @@ def test_delivery_timestamp_requires_confirmed_observation(db_session: Session) 
     db_session.flush()
     result = owner.history_detail(
         db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=receipt.request_id, actor_id=actor
-        ),
+        query=owner.BulkHistoryDetailQuery(request_id=receipt.request_id),
     )
     assert result.summary.last_delivered_at.replace(tzinfo=UTC) == NOW
     assert result.summary.status == BulkHistoryState.completed
@@ -154,9 +151,7 @@ def test_retry_attempts_do_not_duplicate_recipients(db_session: Session) -> None
     db_session.flush()
     result = owner.history_detail(
         db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=receipt.request_id, actor_id=actor
-        ),
+        query=owner.BulkHistoryDetailQuery(request_id=receipt.request_id),
     )
     assert (
         result.summary.delivered,
@@ -165,25 +160,50 @@ def test_retry_attempts_do_not_duplicate_recipients(db_session: Session) -> None
     ) == (1, 0, 1)
 
 
-def test_history_is_actor_scoped_and_cross_actor_detail_is_hidden(
+def test_history_shows_all_staff_and_canonical_sender_identity(
     db_session: Session,
 ) -> None:
-    receipt = seed(db_session, uuid4(), (NotificationStatus.queued,))
-    actor = uuid4()
+    first_actor = uuid4()
+    second_actor = uuid4()
+    third_actor = uuid4()
+    db_session.add_all(
+        [
+            SystemUser(
+                id=first_actor,
+                first_name="Ada",
+                last_name="Operator",
+                display_name="Ada Ops",
+                email="ada-bulk-history@example.test",
+            ),
+            SystemUser(
+                id=second_actor,
+                first_name="Ben",
+                last_name="Operator",
+                email="ben-bulk-history@example.test",
+            ),
+        ]
+    )
+    db_session.flush()
+    first = seed(db_session, first_actor, (NotificationStatus.queued,))
+    second = seed(db_session, second_actor, (NotificationStatus.queued,))
+    third = seed(db_session, third_actor, (NotificationStatus.queued,))
     result = owner.history(
         db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=actor, list_query=owner.build_history_query()
-        ),
+        query=owner.BulkHistoryQuery(list_query=owner.build_history_query()),
     )
-    assert not result.rows
-    with pytest.raises(DomainError, match="not found"):
-        owner.history_detail(
-            db=db_session,
-            query=owner.BulkHistoryDetailQuery(
-                request_id=receipt.request_id, actor_id=actor
-            ),
-        )
+    rows = {row.request_id: row for row in result.rows}
+    assert {first.request_id, second.request_id, third.request_id} <= rows.keys()
+    assert rows[first.request_id].sender_name == "Ada Ops"
+    assert rows[first.request_id].sender_id == first_actor
+    assert rows[second.request_id].sender_name == "Ben Operator"
+    assert rows[second.request_id].sender_id == second_actor
+    assert rows[third.request_id].sender_name is None
+    assert rows[third.request_id].sender_id == third_actor
+    detail = owner.history_detail(
+        db=db_session,
+        query=owner.BulkHistoryDetailQuery(request_id=first.request_id),
+    )
+    assert detail.summary.sender_name == "Ada Ops"
 
 
 def test_filtering_precedes_pagination_and_clamps_page(db_session: Session) -> None:
@@ -193,7 +213,6 @@ def test_filtering_precedes_pagination_and_clamps_page(db_session: Session) -> N
     result = owner.history(
         db=db_session,
         query=owner.BulkHistoryQuery(
-            actor_id=actor,
             list_query=owner.build_history_query(
                 search="Maintenance",
                 status=BulkHistoryState.completed,
@@ -223,9 +242,7 @@ def test_missing_linked_delivery_isolated_to_its_receipt(db_session: Session) ->
     db_session.flush()
     page = owner.history(
         db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=actor, list_query=owner.build_history_query()
-        ),
+        query=owner.BulkHistoryQuery(list_query=owner.build_history_query()),
     )
     assert {row.request_id for row in page.rows} == {
         good.request_id,
@@ -236,9 +253,7 @@ def test_missing_linked_delivery_isolated_to_its_receipt(db_session: Session) ->
     assert bad.delivered is None and bad.failed is None and bad.pending is None
     detail = owner.history_detail(
         db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=damaged.request_id, actor_id=actor
-        ),
+        query=owner.BulkHistoryDetailQuery(request_id=damaged.request_id),
     )
     assert detail.summary.evidence_error == "missing_notifications"
     assert not detail.recipients
@@ -264,7 +279,6 @@ def test_recipient_filters_paginate_without_changing_send_totals(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=receipt.request_id,
-            actor_id=actor,
             list_query=owner.build_recipient_query(
                 search="PERSON", status="queued", per_page=10
             ),
@@ -274,7 +288,6 @@ def test_recipient_filters_paginate_without_changing_send_totals(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=receipt.request_id,
-            actor_id=actor,
             list_query=owner.build_recipient_query(
                 search="PERSON", status="queued", per_page=10, page=2
             ),
@@ -303,7 +316,6 @@ def test_recipient_filters_paginate_without_changing_send_totals(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=receipt.request_id,
-            actor_id=actor,
             list_query=first.list_query.with_sort("recipient", "desc"),
         ),
     )
@@ -321,7 +333,6 @@ def test_recipient_filtered_empty_results_and_out_of_range_page(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=receipt.request_id,
-            actor_id=actor,
             list_query=owner.build_recipient_query(page=999, per_page=10),
         ),
     )
@@ -330,7 +341,6 @@ def test_recipient_filtered_empty_results_and_out_of_range_page(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=receipt.request_id,
-            actor_id=actor,
             list_query=owner.build_recipient_query(
                 search="missing", status="failed", page=999
             ),
@@ -349,7 +359,6 @@ def test_recipient_query_rejects_wrong_list_contract(db_session: Session) -> Non
             db=db_session,
             query=owner.BulkHistoryDetailQuery(
                 request_id=receipt.request_id,
-                actor_id=actor,
                 list_query=owner.build_history_query(),
             ),
         )
@@ -363,10 +372,18 @@ class _LoadSpec:
 
 
 def _seed_load(db: Session, spec: _LoadSpec) -> None:
-    template = seed(db, uuid4(), ()).spec.template_id
+    template = NotificationTemplate(
+        id=uuid4(),
+        name="Maintenance",
+        code=str(uuid4()),
+        channel=NotificationChannel.email,
+        body="Test",
+    )
+    db.add(template)
+    db.flush()
     params = {
         "prefix": str(uuid4()),
-        "template": str(template),
+        "template": str(template.id),
         "actor": str(spec.actor),
         "sends": spec.sends,
         "per_send": spec.recipients_per_send,
@@ -452,7 +469,7 @@ def test_history_load_pages_evidence_before_expansion(
         page = owner.history(
             db=db_session,
             query=owner.BulkHistoryQuery(
-                actor_id=spec.actor, list_query=owner.build_history_query(per_page=10)
+                list_query=owner.build_history_query(per_page=10)
             ),
         )
         elapsed = perf_counter() - started
@@ -476,7 +493,6 @@ def test_history_load_pages_evidence_before_expansion(
     filtered = owner.history(
         db=db_session,
         query=owner.BulkHistoryQuery(
-            actor_id=spec.actor,
             list_query=owner.build_history_query(
                 status=BulkHistoryState.completed, per_page=10
             ),
@@ -497,16 +513,13 @@ def test_large_send_details_return_only_the_requested_page(
     _seed_load(db_session, spec)
     page = owner.history(
         db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=spec.actor, list_query=owner.build_history_query()
-        ),
+        query=owner.BulkHistoryQuery(list_query=owner.build_history_query()),
     )
     started = perf_counter()
     detail = owner.history_detail(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(
             request_id=page.rows[0].request_id,
-            actor_id=spec.actor,
             list_query=owner.build_recipient_query(page=2, per_page=10),
         ),
     )
@@ -533,17 +546,13 @@ def test_malformed_receipt_does_not_hide_healthy_sends(db_session: Session) -> N
     db_session.flush()
     page = owner.history(
         db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=actor, list_query=owner.build_history_query()
-        ),
+        query=owner.BulkHistoryQuery(list_query=owner.build_history_query()),
     )
     assert any(row.request_id == healthy.request_id for row in page.rows)
     damaged = next(row for row in page.rows if row.evidence_error == "invalid_receipt")
     detail = owner.history_detail(
         db=db_session,
-        query=owner.BulkHistoryDetailQuery(
-            request_id=damaged.request_id, actor_id=actor
-        ),
+        query=owner.BulkHistoryDetailQuery(request_id=damaged.request_id),
     )
     assert detail.summary.status == BulkHistoryState.incomplete_evidence
     assert detail.summary.delivered is None
@@ -660,9 +669,7 @@ def test_initiated_order_handles_zero_and_fractional_seconds(
     db_session.flush()
     page = owner.history(
         db=db_session,
-        query=owner.BulkHistoryQuery(
-            actor_id=actor, list_query=owner.build_history_query()
-        ),
+        query=owner.BulkHistoryQuery(list_query=owner.build_history_query()),
     )
     assert tuple(item.request_id for item in page.rows) == (
         newer.request_id,
