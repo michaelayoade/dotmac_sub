@@ -106,6 +106,23 @@ async def test_campaign_pages_render_shared_navigation_and_blank_filters(
 
 
 @pytest.mark.anyio
+async def test_reach_is_aggregate_only_and_requires_opt_in(
+    campaign_ui: AsyncClient,
+    db_session: Session,
+) -> None:
+    subscriber = parity._subscriber(db_session, email="private@example.com")
+    subscriber.marketing_opt_in = False
+    db_session.flush()
+    page = await campaign_ui.get("/admin/sales/campaigns/reach")
+    assert page.status_code == 200
+    assert "No contactable subscribers have opted in" in page.text
+    assert "private@example.com" not in page.text
+    assert (
+        await campaign_ui.get("/admin/sales/campaigns/reach?channel=sms")
+    ).status_code == 422
+
+
+@pytest.mark.anyio
 async def test_invalid_campaign_draft_preserves_values_and_field_error(
     campaign_ui: AsyncClient,
 ) -> None:

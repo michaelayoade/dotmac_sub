@@ -21,6 +21,7 @@ commands and has no direct database or transport path.
 | Screen | Work surface | Existing operations |
 | --- | --- | --- |
 | Campaigns | Campaign name, channel, type, state, scheduled time and recipient counts. Filter by status and channel. Open a campaign from its row. | List campaigns |
+| Audience reach | On-demand email or WhatsApp counts for the contactable subscriber population, opt-ins, missing destinations, policy exclusions and eligible accounts. | Read aggregate reach |
 | Campaign workspace | Saved audience and message, send window, sender, sequence and recipient results. Show pending work and the next action supplied by the owner. | Create and update campaigns, build audience, queue batch, list recipients, list/create/update/delete steps |
 | Senders | Sender name, address and active state, with an activity filter. | List/create/update sender profiles |
 | Suppressions | Channel, destination, scope, reason and recorded time. Removal applies to the marketing scope. | List/create/remove marketing suppressions |
@@ -51,6 +52,28 @@ stale impact and confirmed queue outcomes. Staff actions carry the
 authenticated principal and canonical staff display attribution.
 
 ## Implemented surface
+
+Audience reach counts subscriber accounts before campaign segmentation. A
+subscriber can be opted in and still be blocked by delivery preferences,
+channel settings, suppression or recent messages. This time-stamped estimate
+does not authorize a send. The portal profile accepts an explicit marketing
+choice, leaves the existing value alone on omission and audits changes.
+Billing and service preferences remain separate. Opting in never removes
+a suppression. The fibre enquiry choice is independently scoped to its lead.
+
+### API compatibility
+
+Create drafts without a scheduled time. Under `/api/v1/campaigns/{id}`,
+use `GET /send/preview` with the batch size before `POST /send`, or
+`GET /schedule/preview` with an offset-aware time before `PATCH` with
+only status and scheduled time. Submit the same staff account and the
+returned `confirmation_token` query parameter. Obtain a new preview on a
+stale review conflict. A network retry uses the original `Idempotency-Key`
+and exact inputs. A marketing suppression DELETE requires the reviewed
+`suppression_id` and `review_version` along with channel and address.
+Older clients need to refresh their suppression list before removal.
+
+### Workspace
 
 Authorized staff can open **Sales → Campaigns** at `/admin/sales/campaigns`.
 The same workspace URL serves desktop and mobile. The sidebar and Sales

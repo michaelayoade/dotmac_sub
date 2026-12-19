@@ -1929,7 +1929,7 @@ DOMAIN = DomainSOT(
                         kind=AuthorityKind.CONTROL_INPUT,
                         source=(
                             "validated portal form values, authenticated subscriber "
-                            "scope, actor, and command correlation context"
+                            "scope, actor, optional explicit marketing choice and command correlation context"
                         ),
                     ),
                     AuthorityInput(

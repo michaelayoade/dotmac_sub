@@ -5,23 +5,51 @@ paths remain active until an approved cutover.
 
 ## Published Starter behavior
 
-`dotmac-campaigns 0.1.0a1` was published from Starter commit `ae5369c0`.
-[The released service](https://github.com/michaelayoade/dotmac_starter_mt/blob/ae5369c0/packages/dotmac-campaigns/src/dotmac_campaigns/service.py)
-records replies and conversion correlation as observations. Its final
-`authorize_delivery` check evaluates consent and whole-campaign cancellation.
-It has no recipient stop to apply after an intent has been queued. Cancelling
-the whole campaign would also stop unrelated recipients. Keep reply and quote
-request distinct from marketing unsubscribe.
+Sub pins `dotmac-campaigns 0.1.0a2` with the recipient stop from
+[Starter PR #1230](https://github.com/michaelayoade/dotmac_starter_mt/pull/1230).
+[Release verification](https://github.com/michaelayoade/dotmac_starter_mt/actions/runs/50081527595)
+and the composed `ca_0003_recipient_stop` lineage establish the dependency.
+Sub still owns existing subscriber campaigns. The first prospect journey is
+a read-only rehearsal. It cannot enroll, schedule or deliver a message.
 
-Starter must provide a typed recipient stop in a verified release before Sub
-enables this journey. [Starter PR #1230](https://github.com/michaelayoade/dotmac_starter_mt/pull/1230)
-is the proposed source change. Record the stop against the tenant, campaign enrollment,
-and recipient with a typed reason and source event identity. Repeating an
-identical event must converge on the original result. The shared owner must
-apply the stop both when due work is accepted and immediately before transport.
-Synchronize stopping with those two decisions and retain sent history.
-Prove that a stop committed before final admission wins. An email already
-admitted to transport cannot be recalled.
+## Composition and consent
+
+The signed fibre form accepts an optional boolean `fiber_follow_up_opt_in`.
+The website must present a separate, unchecked choice that covers the first
+email and a single reminder. Send true only for an affirmative choice on a
+new connection enquiry with an email address. The signed receipt and Inbox
+observation preserve the choice. Missing, null and false all exclude the lead.
+A changed choice under the same delivery ID is a receipt conflict. Never take
+a lead, account, quote, inbound message or general notification preference as
+consent. The choice is scoped to the enquiry and does not change Subscriber
+marketing preferences or remove an address suppression.
+
+`sales.fiber_campaign` consumes an audience source, an independently replaceable
+marketing policy and typed journey settings.
+The Sub binding resolves the operator tenant, immutable website origin,
+processed Inbox observation, active conversation link, Sales state and existing
+marketing suppression decision. It excludes linked subscribers and ambiguous
+identities. The pure policy prepares public Starter values. A new tenant or
+source supplies its own binding without importing Sub persistence into the policy.
+Enrollment identity is stable for tenant, journey code and lead. A proposed
+campaign ID and revision number bind the review evidence separately.
+
+Run the following command in an authorized test environment with a signed
+synthetic enquiry and the proposed Starter campaign coordinates.
+
+```sh
+python -m scripts.campaign_preflight --lead-id "$LEAD_ID" --campaign-id "$CAMPAIGN_ID" --revision-number 1
+```
+
+Exit 1 reports an exclusion reason. Exit 0 prints the proposed steps without
+customer data. The command does not verify a published campaign revision,
+render a template, grant consent or issue a delivery authorization. The
+template slugs are proposed bindings. Before activation, resolve a confirmed
+revision and versioned templates, verify the sender and Inbox reply route,
+and connect durable Sales and Inbox events to the recipient stop adapter.
+An ambiguous match requires review. A correlated reply or quote request stops
+one enrollment and leaves unrelated recipients and marketing consent unchanged.
+Starter must check the stop at due time and immediately before transport.
 
 ## First journey
 

@@ -23,6 +23,14 @@ def test_draft_validation_and_review_recovery(
         "window.localStorage.setItem('dotmac_admin_tour_seen_v1', '1')"
     )
     base = f"{settings.base_url}/admin/sales/campaigns"
+    page.goto(f"{base}/reach")
+    expect(page.get_by_role("heading", name="Audience reach")).to_be_visible()
+    page.get_by_role("combobox", name="Channel", exact=True).select_option("whatsapp")
+    page.get_by_role("button", name="Check reach").click()
+    expect(page.get_by_text("Eligible for this channel", exact=True)).to_be_visible()
+    expect(page.get_by_role("combobox", name="Channel", exact=True)).to_have_value(
+        "whatsapp"
+    )
     page.goto(f"{base}/new")
     campaign_name = page.get_by_label("Campaign name")
     subject = page.get_by_label("Subject", exact=True)

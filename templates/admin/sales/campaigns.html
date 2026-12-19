@@ -14,6 +14,7 @@
 {% set status_tones = {"scheduled":"info", "sending":"info", "delivered":"success", "completed":"success", "failed":"error", "suppressed":"warning", "paused":"warning", "pending":"pending", "queued":"info"} %}
 {% set tab_items = [
   {"label":"Campaigns", "value":"campaigns", "href":base},
+  {"label":"Audience reach", "value":"reach", "href":base ~ "/reach"},
   {"label":"Senders", "value":"senders", "href":base ~ "/senders"},
   {"label":"Suppressions", "value":"suppressions", "href":base ~ "/suppressions"}
 ] %}
@@ -26,6 +27,8 @@
     {% if view == "campaigns" %}
         {% set new_action %}{{ ui.action_button("New campaign", base ~ "/new", icon=ui.icon_plus(), color="cyan") }}{% endset %}
         {{ ui.page_header("Campaigns", "Manage audience, messages, and delivery.", color="cyan", actions=new_action) }}
+    {% elif view == "reach" %}
+        {{ ui.page_header("Audience reach", "Check subscriber marketing consent and channel eligibility before planning a campaign.", color="cyan") }}
     {% elif view == "detail" %}
         {{ ui.page_header(campaign.name, "Campaign", color="cyan") }}
     {% elif view == "senders" %}
@@ -36,13 +39,45 @@
         {{ ui.page_header("Campaign action", color="cyan") }}
     {% endif %}
 
-    {% if view in ("campaigns", "senders", "suppressions") %}
+    {% if view in ("campaigns", "reach", "senders", "suppressions") %}
         <nav aria-label="Campaign sections" class="overflow-x-auto">{{ ui.tabs(tab_items, active=view, color="cyan") }}</nav>
     {% endif %}
     {% set notice = request.query_params.get("notice") %}
     {% if notice %}<p role="status" class="status-panel status-tone-positive rounded-lg border px-4 py-3 text-sm">{{ notice }}</p>{% endif %}
 
-    {% if view == "error" %}
+    {% if view == "reach" %}
+        <section class="{{ panel_class }}" aria-label="Subscriber marketing reach">
+            <form method="get" class="flex flex-wrap items-end gap-3">
+                <label class="grid gap-1 text-sm">Channel
+                    <select name="channel" class="{{ control }}">
+                        {% for item in channels %}
+                            <option value="{{ item.value }}" {% if item == reach.channel %}selected{% endif %}>{{ "WhatsApp" if item.value == "whatsapp" else "Email" }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button type="submit" class="{{ control }}">Check reach</button>
+            </form>
+            <p class="text-sm">Estimated from subscriber records and delivery policy on {{ reach.evaluated_at|app_datetime("%d %b %Y, %H:%M %Z") }}. Counts are per account, before campaign filters.</p>
+            <dl class="divide-y divide-slate-200 text-sm dark:divide-slate-700">
+                {% for label, count in [
+                    ("Contactable subscriber accounts", reach.population),
+                    ("Opted in to marketing", reach.opted_in),
+                    ("Opted in without a channel address", reach.missing_destination),
+                    ("Excluded by delivery policy", reach.blocked),
+                    ("Eligible for this channel", reach.eligible)
+                ] %}
+                    <div class="flex justify-between gap-3 py-2"><dt>{{ label }}</dt><dd class="font-semibold tabular-nums">{{ "{:,}".format(count) }}</dd></div>
+                {% endfor %}
+            </dl>
+            {% if not reach.opted_in %}
+                <p role="status">No contactable subscribers have opted in. Collect explicit marketing consent before planning a send.</p>
+            {% elif not reach.eligible %}
+                <p role="status">No subscribers qualify on this channel. Review contact details, preferences and suppressions.</p>
+            {% else %}
+                <p class="text-sm">Review the campaign audience before sending. Eligibility can change.</p>
+            {% endif %}
+        </section>
+    {% elif view == "error" %}
         <p role="alert" class="status-panel status-tone-negative rounded-lg border px-4 py-3 text-sm">{{ error }}</p>
         {% if review_again %}
             {{ ui.action_button("Review again", review_again, variant="secondary", color="cyan") }}

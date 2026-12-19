@@ -15,7 +15,7 @@ from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Query, Session, joinedload, load_only
 
 from app.models.comms_campaign import (
     Campaign,
@@ -373,19 +373,22 @@ def _blocked_addresses(
     return {a for a in clean if a not in eligible}
 
 
-def _segment_query(db: Session, campaign: Campaign):
-    segment = (
-        campaign.segment_filter if isinstance(campaign.segment_filter, dict) else {}
-    )
+def _campaign_population(db: Session) -> Query[Subscriber]:
     query = db.query(Subscriber).outerjoin(
         Reseller, Subscriber.reseller_id == Reseller.id
     )
     query = query.filter(Subscriber.is_active.is_(True))
     query = query.filter(Subscriber.status.notin_(NON_CONTACTABLE_STATUSES))
-    query = query.filter(Subscriber.marketing_opt_in.is_(True))
-    query = query.filter(
+    return query.filter(
         or_(Subscriber.reseller_id.is_(None), Reseller.is_active.is_(True))
     )
+
+
+def _segment_query(db: Session, campaign: Campaign):
+    segment = (
+        campaign.segment_filter if isinstance(campaign.segment_filter, dict) else {}
+    )
+    query = _campaign_population(db).filter(Subscriber.marketing_opt_in.is_(True))
 
     raw_status = segment.get("status")
     if raw_status:
@@ -424,13 +427,83 @@ def _segment_query(db: Session, campaign: Campaign):
 def _recipient_address(
     campaign: Campaign, subscriber: Subscriber
 ) -> tuple[str | None, str | None]:
-    if campaign.channel == CampaignChannel.email.value:
+    return _channel_destination(campaign.channel, subscriber)
+
+
+def _channel_destination(
+    channel: str, subscriber: Subscriber
+) -> tuple[str | None, str | None]:
+    if channel == CampaignChannel.email.value:
         email = team_inbox_routing.normalize_email_address(subscriber.email)
         return email, email
-    if campaign.channel == CampaignChannel.whatsapp.value:
+    if channel == CampaignChannel.whatsapp.value:
         phone = normalize_phone_identifier(subscriber.phone)
         return phone, None
     return None, None
+
+
+@dataclass(frozen=True, slots=True)
+class CampaignReach:
+    channel: CampaignChannel
+    evaluated_at: datetime
+    population: int
+    opted_in: int
+    missing_destination: int
+    blocked: int
+    eligible: int
+
+
+def read_campaign_reach(db: Session, *, channel: CampaignChannel) -> CampaignReach:
+    """Count accounts, never destinations. This estimate cannot authorize a send."""
+    observed = _now()
+    population = opted_in = missing = blocked = eligible = 0
+    destination = (
+        Subscriber.email if channel is CampaignChannel.email else Subscriber.phone
+    )
+    subscribers = (
+        _campaign_population(db)
+        .options(load_only(Subscriber.id, Subscriber.marketing_opt_in, destination))
+        .order_by(Subscriber.id)
+        .yield_per(500)
+    )
+    for batch in batched(subscribers, 500):
+        population += len(batch)
+        candidates: list[CustomerNotificationPolicyCandidate] = []
+        for subscriber in batch:
+            if not subscriber.marketing_opt_in:
+                continue
+            opted_in += 1
+            address, _ = _channel_destination(channel.value, subscriber)
+            if not address:
+                missing += 1
+                continue
+            candidates.append(
+                CustomerNotificationPolicyCandidate(subscriber.id, address)
+            )
+        if not candidates:
+            continue
+        policy = evaluate_bulk_customer_notification_policy(
+            db,
+            CustomerNotificationPolicyCohortQuery(
+                candidates=tuple(candidates),
+                channel=NotificationChannel(channel.value),
+                category=MARKETING_CATEGORY,
+                event_type="campaign.send",
+                evaluated_at=observed,
+            ),
+        )
+        allowed = sum(decision.allowed for decision in policy.decisions)
+        eligible += allowed
+        blocked += len(candidates) - allowed
+    return CampaignReach(
+        channel=channel,
+        evaluated_at=observed,
+        population=population,
+        opted_in=opted_in,
+        missing_destination=missing,
+        blocked=blocked,
+        eligible=eligible,
+    )
 
 
 # ---------------------------------------------------------------------------

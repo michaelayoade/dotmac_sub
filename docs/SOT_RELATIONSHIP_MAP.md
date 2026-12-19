@@ -1761,6 +1761,7 @@ Edit the owning domain shard and regenerate; do not hand-edit these rows.
 | `ui.admin_workflow_guidance` | permission-filtered AI knowledge retrieval | `policy` | Admin workflow guidance registry ← `ui.admin_workflow_guidance` | `not_applicable` | `cut_over` | platform UI | `docs/designs/ADMIN_WORKFLOW_GUIDANCE.md`<br>`docs/UI_INFORMATION_AND_ACTION_STANDARD.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_admin_workflow_guidance.py`<br>`tests/test_web_admin_help_center.py`<br>`tests/architecture/test_sot_registry_integrity.py` |
 | `gis.customer_regions` | customer region configuration | `authoritative_record` | authorized region command ← `auth.permission_gate` | `owner_managed` | `complete` | geospatial operations | `docs/designs/CUSTOMER_REGION_SOT.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_customer_regions.py`<br>`tests/architecture/test_sot_manifest_contracts.py`<br>`tests/architecture/test_owner_command_boundary.py` |
 | `gis.customer_regions` | NAS-based customer region membership | `resolver` | configured customer regions ← `gis.customer_regions`<br>subscription NAS identity ← `network.identity` | `owner_managed` | `complete` | geospatial operations | `docs/designs/CUSTOMER_REGION_SOT.md`<br>`docs/SOT_RELATIONSHIP_MAP.md`<br>`tests/test_customer_regions.py`<br>`tests/architecture/test_sot_manifest_contracts.py`<br>`tests/architecture/test_owner_command_boundary.py` |
+| `sales.fiber_campaign` | fibre enquiry journey preflight | `policy` | enquiry origin ← `sales.lead_lifecycle`<br>sales state ← `sales.service`<br>signed enquiry ← `communications.team_inbox_observations`<br>lead link ← `communications.conversation_lead_relationships`<br>suppression decision ← `communications.eligibility` | `read_only` | `native` | sales operations | `docs/designs/CAMPAIGNS_MODULE_ADOPTION.md`<br>`tests/test_fiber_campaign.py` |
 | `sales.crm_quote_retirement` | retired CRM quote execution and action availability | `policy` | approved CRM retirement ← `sales.crm_quote_retirement` | `not_applicable` | `complete` | sales operations | `docs/designs/CRM_WEB_RETIREMENT.md`<br>`tests/test_quotes_mirror.py`<br>`tests/architecture/test_no_crm_writeback.py` |
 | `sales.capture` | provider-neutral Party-first Lead capture command | `application_coordinator` | validated lead-capture contract ← `sales.capture`<br>canonical Party identity state ← `party.registry`<br>canonical Lead lifecycle state ← `sales.lead_lifecycle` | `owner_managed` | `complete` | sales operations | `docs/SOT_RELATIONSHIP_MAP.md`<br>`docs/PARTY_CUSTOMER_LIFECYCLE.md`<br>`docs/designs/SALES_TO_SERVICE_LIFECYCLE_SOT.md`<br>`tests/test_lead_capture_webhook.py`<br>`tests/test_fiber_inquiry_webhook.py`<br>`tests/test_sales_capture_account_conversion.py`<br>`tests/architecture/test_service_http_boundary.py` |
 | `sales.capture` | source-interaction idempotency and collision decision | `policy` | validated lead-capture contract ← `sales.capture`<br>immutable captured origin evidence ← `sales.lead_lifecycle` | `owner_managed` | `complete` | sales operations | `docs/SOT_RELATIONSHIP_MAP.md`<br>`docs/PARTY_CUSTOMER_LIFECYCLE.md`<br>`docs/designs/SALES_TO_SERVICE_LIFECYCLE_SOT.md`<br>`tests/test_lead_capture_webhook.py`<br>`tests/test_fiber_inquiry_webhook.py`<br>`tests/test_sales_capture_account_conversion.py`<br>`tests/architecture/test_service_http_boundary.py` |
@@ -1954,10 +1955,16 @@ transaction. Backfill, shadow parity, reader cutover, and compatibility-path
 retirement remain separate approvals. The complete boundary and cutover gates
 are `docs/PARTY_CONTACT_INBOX_PROJECTION.md`.
 
+The portal profile command records explicit subscriber marketing choices
+with the profile audit. An omitted choice preserves consent. Suppression
+remains with `communications.eligibility`. The separate signed fibre enquiry
+choice applies only to that lead's follow-up. `sales.fiber_campaign` can
+rehearse Starter inputs without enrolling a lead or publishing an intent.
+
 Staff campaign send receipts belong to `communications.campaigns` and commit
-with the send result and its staff audit evidence. Campaigns reconciles the
-unattempted base audience at due time from current Subscriber, Eligibility,
-and Invoice Collectibility evidence. Staff review uses the bulk customer
+with the send result and its staff audit evidence. Staff scheduling freezes
+reviewed destinations and rechecks eligibility at due time. Legacy schedules
+retain reconciliation. Staff review uses the bulk customer
 notification policy and current destinations. Attempted recipients retain
 their delivery evidence.
 

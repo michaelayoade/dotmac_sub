@@ -2871,6 +2871,7 @@ DOMAIN = DomainSOT(
                 test_refs=("tests/integration/test_campaign_command_retries.py",),
             ),
             notes=(
+                "Reports aggregate subscriber reach from account consent and delivery policy. "
                 "Owns Sub outbound communication campaigns, not external "
                 "advertising campaigns. External provider campaign IDs are "
                 "lead-origin provenance owned by sales.lead_lifecycle. The "

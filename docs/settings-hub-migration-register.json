@@ -1553,9 +1553,9 @@
         "app/services/dotmac_erp/domain_sync.py:354",
         "app/services/integrations/erp_admin.py:175",
         "app/tasks/bandwidth.py:65",
-        "app/web/admin/sales_campaigns.py:601",
-        "app/web/admin/sales_campaigns.py:998",
-        "templates/admin/sales/campaigns.html:184"
+        "app/web/admin/sales_campaigns.py:1012",
+        "app/web/admin/sales_campaigns.py:615",
+        "templates/admin/sales/campaigns.html:219"
       ]
     },
     {
@@ -3245,8 +3245,8 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/service_period_policy.py:29",
-        "app/web/customer/routes.py:2520",
-        "app/web/customer/routes.py:695"
+        "app/web/customer/routes.py:2523",
+        "app/web/customer/routes.py:696"
       ]
     },
     {
@@ -7673,7 +7673,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/comms_campaigns.py:1542",
+        "app/services/comms_campaigns.py:1615",
         "app/services/comms_campaigns.py:189"
       ]
     },
@@ -8565,7 +8565,7 @@
         "app/models/support.py:91",
         "app/models/team_inbox.py:29",
         "app/schemas/campaigns.py:17",
-        "app/schemas/fiber_inquiry.py:113",
+        "app/schemas/fiber_inquiry.py:114",
         "app/schemas/subscriber.py:601",
         "app/services/ai_intake_conversation_engine.py:2343",
         "app/services/audit.py:719",
@@ -8591,7 +8591,7 @@
         "app/services/billing_payment_receipts.py:92",
         "app/services/channel_health_contracts.py:29",
         "app/services/channel_health_contracts.py:52",
-        "app/services/comms_campaigns.py:1216",
+        "app/services/comms_campaigns.py:1289",
         "app/services/control_relationships.py:106",
         "app/services/credential_recovery.py:624",
         "app/services/credential_recovery.py:921",
@@ -8626,9 +8626,9 @@
         "app/services/customer_portal_context.py:479",
         "app/services/customer_portal_flow_payments.py:1428",
         "app/services/customer_portal_flow_payments.py:1439",
-        "app/services/customer_portal_profile_commands.py:233",
-        "app/services/customer_portal_profile_commands.py:313",
-        "app/services/customer_portal_profile_commands.py:337",
+        "app/services/customer_portal_profile_commands.py:234",
+        "app/services/customer_portal_profile_commands.py:314",
+        "app/services/customer_portal_profile_commands.py:339",
         "app/services/customer_portal_session.py:601",
         "app/services/dotmac_erp/expense_sync.py:178",
         "app/services/dotmac_erp/material_sync.py:172",
@@ -8710,6 +8710,10 @@
         "app/services/reseller_portal.py:974",
         "app/services/reseller_portal_billing.py:109",
         "app/services/reseller_portal_billing.py:280",
+        "app/services/sales/fiber_campaign.py:103",
+        "app/services/sales/fiber_campaign.py:126",
+        "app/services/sales/fiber_campaign.py:131",
+        "app/services/sales/fiber_campaign_source.py:79",
         "app/services/sales/lead_authoring.py:616",
         "app/services/sales/lead_authoring.py:635",
         "app/services/sales/lead_intake.py:663",
@@ -8717,7 +8721,7 @@
         "app/services/sales/meta_lead_ads.py:116",
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
-        "app/services/sot_registry/domains/notifications_communications.py:6053",
+        "app/services/sot_registry/domains/notifications_communications.py:6054",
         "app/services/sot_registry/domains/support_operations.py:2172",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
@@ -8743,9 +8747,9 @@
         "app/services/team_inbox_customer_completion.py:678",
         "app/services/team_inbox_customer_completion.py:77",
         "app/services/team_inbox_customer_completion_policy.py:32",
-        "app/services/team_inbox_observations.py:400",
+        "app/services/team_inbox_observations.py:407",
         "app/services/team_inbox_operations.py:662",
-        "app/services/team_inbox_processing.py:348",
+        "app/services/team_inbox_processing.py:349",
         "app/services/team_inbox_projection.py:1162",
         "app/services/team_inbox_projection.py:1165",
         "app/services/team_inbox_projection.py:960",
@@ -9439,15 +9443,15 @@
         "app/services/team_inbox_media.py:228",
         "app/services/team_inbox_media.py:229",
         "app/services/team_inbox_media.py:255",
-        "app/services/team_inbox_observations.py:303",
-        "app/services/team_inbox_observations.py:458",
-        "app/services/team_inbox_observations.py:466",
-        "app/services/team_inbox_observations.py:575",
+        "app/services/team_inbox_observations.py:304",
+        "app/services/team_inbox_observations.py:465",
+        "app/services/team_inbox_observations.py:473",
+        "app/services/team_inbox_observations.py:582",
         "app/services/team_inbox_outbound.py:769",
         "app/services/team_inbox_outbound.py:847",
         "app/services/team_inbox_processing.py:127",
-        "app/services/team_inbox_processing.py:407",
-        "app/services/team_inbox_processing.py:444",
+        "app/services/team_inbox_processing.py:408",
+        "app/services/team_inbox_processing.py:445",
         "app/services/team_inbox_read.py:1458",
         "app/services/team_inbox_read.py:281",
         "app/services/team_inbox_receive.py:403",
@@ -9467,9 +9471,9 @@
         "app/web/admin/inbox.py:5541",
         "app/web/admin/inbox.py:5554",
         "app/web/admin/integrations.py:1404",
-        "app/web/customer/routes.py:212",
-        "app/web/customer/routes.py:2707",
-        "app/web/customer/routes.py:2875",
+        "app/web/customer/routes.py:213",
+        "app/web/customer/routes.py:2710",
+        "app/web/customer/routes.py:2878",
         "templates/admin/inbox/email_routes.html:356",
         "templates/admin/inbox/email_routes.html:693",
         "templates/admin/integrations/whatsapp/config.html:38",
@@ -19683,7 +19687,7 @@
       "source_references": [
         "app/services/customer_portal_profile_commands.py:35",
         "app/services/sot_registry/domains/customer_context.py:1923",
-        "app/web/customer/routes.py:1902"
+        "app/web/customer/routes.py:1903"
       ]
     },
     {

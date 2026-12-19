@@ -357,6 +357,20 @@ def index(
     )
 
 
+@router.get("/reach", response_class=HTMLResponse)
+def reach(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    channel: CampaignChannel = CampaignChannel.email,
+) -> Response:
+    return _render(
+        request,
+        db,
+        view="reach",
+        reach=campaigns.read_campaign_reach(db=db, channel=channel),
+    )
+
+
 @router.get("/new", response_class=HTMLResponse)
 def new_campaign(request: Request, db: Annotated[Session, Depends(get_db)]) -> Response:
     return _render(

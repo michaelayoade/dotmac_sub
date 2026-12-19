@@ -75,6 +75,7 @@ class UpdateCustomerProfileCommand:
     general_notifications: bool = True
     locale: str | None = None
     enforce_biodata: bool = False
+    marketing_opt_in: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +325,7 @@ def update_customer_profile(
                 "postal_code",
                 "country_code",
                 "locale",
+                "marketing_opt_in",
             )
         }
         email_changed = (subscriber.email or "").casefold() != str(
@@ -353,6 +355,9 @@ def update_customer_profile(
                 setattr(subscriber, field, getattr(fields, field))
         if email_changed:
             subscriber.email_verified = False
+        # Absence is not consent or withdrawal (including older portal clients).
+        if command.marketing_opt_in is not None:
+            subscriber.marketing_opt_in = command.marketing_opt_in
 
         metadata = dict(subscriber.metadata_ or {})
         previous_metadata = dict(metadata)
@@ -423,6 +428,16 @@ def update_customer_profile(
                     "command_id": str(command.context.command_id),
                     "correlation_id": str(command.context.correlation_id),
                     "source": "customer_portal",
+                    **(
+                        {
+                            "marketing_opt_in": subscriber.marketing_opt_in,
+                            "previous_marketing_opt_in": previous_values[
+                                "marketing_opt_in"
+                            ],
+                        }
+                        if "marketing_opt_in" in changed_fields
+                        else {}
+                    ),
                 },
             )
         if email_changed and fields.email:

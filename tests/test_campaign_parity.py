@@ -76,6 +76,28 @@ def _subscriber(
     return subscriber
 
 
+def test_campaign_reach_uses_consent_and_queue_policy_without_materializing(
+    db_session: Session,
+) -> None:
+    from app.models.comms_campaign import CampaignChannel
+
+    _subscriber(db_session, email="eligible@example.com")
+    _subscriber(db_session, email="blocked@example.com")
+    _subscriber(db_session, email="declined@example.com").marketing_opt_in = False
+    _subscriber(db_session, email="disabled@example.com").is_active = False
+    db_session.flush()
+    eligibility.suppress(
+        db_session, channel=NotificationChannel.email, address="blocked@example.com"
+    )
+    reach = comms_campaigns.read_campaign_reach(
+        db_session, channel=CampaignChannel.email
+    )
+    assert (reach.population, reach.opted_in, reach.missing_destination) == (3, 2, 0)
+    assert (reach.eligible, reach.blocked) == (1, 1)
+    assert db_session.query(CampaignRecipient).count() == 0
+    assert db_session.query(Notification).count() == 0
+
+
 def _team(db_session, name: str = "Marketing") -> ServiceTeam:
     existing = db_session.query(ServiceTeam).filter(ServiceTeam.name == name).first()
     if existing is not None:
@@ -501,6 +523,59 @@ def test_unsubscribe_link_is_appended_to_the_email_body(db_session, captured_ema
     assert "Hello Ada" in body_html  # variable substitution ran
     assert recipient.unsubscribe_token in body_html
     assert "/campaigns/public/unsubscribe/" in body_html
+
+
+def test_portal_withdrawal_after_queue_blocks_transport(
+    db_session, captured_email, monkeypatch
+):
+    from app.services import customer_portal_profile_commands as profiles
+    from app.services.owner_commands import CommandContext
+
+    subscriber = _subscriber(db_session, email="withdrawn@example.com")
+    campaign = _campaign(db_session)
+    comms_campaigns.build_recipient_list(db_session, campaign.id)
+    assert comms_campaigns.send_campaign_batch(db_session, campaign.id).queued == 1
+    db_session.commit()
+    monkeypatch.setattr(
+        "app.services.customer_location_requests.geocode_service_address",
+        lambda *_: None,
+    )
+    command = profiles.UpdateCustomerProfileCommand(
+        context=CommandContext(
+            command_id=uuid4(),
+            correlation_id=uuid4(),
+            actor=str(subscriber.id),
+            scope=profiles.PORTAL_PROFILE_WRITE_SCOPE,
+            reason="withdraw marketing consent",
+        ),
+        subscriber_id=subscriber.id,
+        actor=AuditActor.user(str(subscriber.id)),
+        first_name=subscriber.first_name,
+        last_name=subscriber.last_name,
+        email=subscriber.email,
+        phone=subscriber.phone,
+        billing_notifications=True,
+        sms_updates=True,
+        marketing_opt_in=False,
+    )
+    finish_read_transaction(db_session)
+    profiles.update_customer_profile(db_session, command=command)
+    stats = _deliver_queued(db_session)
+    assert stats["suppressed"] == 1
+    campaign_notice = (
+        db_session.query(Notification).filter_by(event_type="campaign.send").one()
+    )
+    assert campaign_notice.status == NotificationStatus.canceled
+    assert campaign_notice.last_error == "suppressed"
+    assert all(
+        message["notification_id"] != str(campaign_notice.id)
+        for message in captured_email
+    )
+    # The profile command can still send its transactional account update.
+    assert any(
+        message["subject"] == "Your account profile was updated"
+        for message in captured_email
+    )
 
 
 def test_suppression_after_queue_cancels_without_calling_transport(

@@ -233,6 +233,7 @@ class FiberWebsiteInquiryObservation:
     latitude: str | None = None
     longitude: str | None = None
     selected_plan_name: str | None = None
+    fiber_follow_up_opt_in: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -396,6 +397,12 @@ def _semantic_payload(
         }
     if provider == InboxProvider.fiber_website.value:
         return {
+            # Preserve legacy v2 fingerprints for enquiries with no consent field.
+            **(
+                {"fiber_follow_up_opt_in": payload["fiber_follow_up_opt_in"]}
+                if payload.get("fiber_follow_up_opt_in") is not None
+                else {}
+            ),
             "full_name": payload.get("full_name"),
             "email": payload.get("email"),
             "phone": payload.get("phone"),

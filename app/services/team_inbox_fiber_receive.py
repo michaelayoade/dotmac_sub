@@ -313,6 +313,7 @@ def receive_fiber_inquiry_committed(
             external_message_id=delivery_id,
             observed_at=command.payload.submitted_at,
             payload=team_inbox_observations.FiberWebsiteInquiryObservation(
+                fiber_follow_up_opt_in=command.payload.fiber_follow_up_opt_in,
                 full_name=command.payload.full_name,
                 email=str(command.payload.email) if command.payload.email else None,
                 phone=command.payload.phone,
