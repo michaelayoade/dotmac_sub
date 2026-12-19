@@ -162,6 +162,12 @@ def test_history_templates_render_unknown_counts_and_escaped_recipients(
         assert 'aria-label="Recipient pages"' in html
         assert html.index("</table>") < html.index('id="recipient-per-page"')
     else:
-        assert "View details" in html
+        assert (
+            f'href="/admin/notifications/bulk-message-history/{row.request_id}"' in html
+        )
+        assert ">Maintenance</a>" in html
+        assert ">Action</th>" not in html
+        assert 'class="overflow-x-auto xl:overflow-visible"' in html
+        assert "xl:table-fixed" in html
         assert html.index("</table>") < html.index('id="bulk-per-page"')
         assert 'name="per_page" value="25"' in html

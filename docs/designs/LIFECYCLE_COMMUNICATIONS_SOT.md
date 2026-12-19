@@ -212,6 +212,9 @@ contracts in `app/services/task_reliability.py`.
 The Notification Queue breadcrumb links to Templates; Notification History links
 back through Templates and Queue, and opens Bulk history. This history
 is a separate read-only screen at `/admin/notifications/bulk-message-history`.
+The message title opens its details; there is no separate Action column. At
+desktop widths the full table fits without horizontal scrolling. Narrower
+widths combine secondary details into the message cell and may scroll if needed.
 Both history routes require notification read and customer send permissions and
 an authenticated staff principal. Authorized staff can see all bulk-send
 receipts, regardless of which staff member initiated them. Personal receipt
