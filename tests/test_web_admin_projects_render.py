@@ -113,6 +113,9 @@ def test_render_index_and_table(db_session, base_context, fiber_project):
     )
     html = _render("admin/projects/index.html", base_context, context)
     assert "Fiber install render" in html
+    assert 'data-table-picker="admin-projects"' in html
+    assert 'data-table-export-cookie="project_columns"' in html
+    assert "/static/js/table-views.js" in html
     assert "/api/v1/projects/kanban" in html
     assert "/api/v1/projects/gantt" in html
     _render("admin/projects/_table.html", base_context, context)

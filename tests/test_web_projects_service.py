@@ -344,8 +344,36 @@ class TestListContext:
             columns=None,
         )
         header, row = content.strip().splitlines()[:2]
-        assert header.startswith("Project,Customer,Status,Priority,Created")
+        assert header == (
+            "Project,Customer,Project Type,Region,Status,Priority,Manager,Due Date,Created"
+        )
         assert "CSV project" in row
+
+    def test_csv_export_clamps_requested_columns_to_admin_policy(
+        self, db_session, subscriber
+    ):
+        from app.services import table_views
+
+        _create_project(db_session, subscriber, name="CSV policy project")
+        policy = table_views.TablePolicy(
+            allowed_columns=("project", "created", "status"),
+            default_columns=("project", "created"),
+        )
+        content = web_projects.render_projects_csv(
+            db_session,
+            search=None,
+            status=None,
+            project_type=None,
+            priority=None,
+            region=None,
+            filters=None,
+            order_by="created_at",
+            order_dir="desc",
+            columns="external_reference,status",
+            table_policy=policy,
+        )
+        assert content.splitlines()[0] == "Status,Project,Created"
+        assert "CSV policy project" in content
 
 
 class TestReferenceResolution:

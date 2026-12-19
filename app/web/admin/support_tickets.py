@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.stored_file import StoredFile
 from app.services import support as support_service
+from app.services import table_views
 from app.services import web_custom_fields as web_custom_fields_service
 from app.services import web_support_ticket_bulk as support_ticket_bulk_service
 from app.services import (
@@ -230,7 +231,35 @@ def tickets_list(
         db,
         list_query=list_query,
         actor_id=_actor_id(request),
-        visible_columns_cookie=request.cookies.get("ticket_columns"),
+    )
+    table_policy = table_views.resolve_policy(
+        db, table_key=table_views.SUPPORT_TICKET_TABLE_KEY
+    )
+    auth = getattr(request.state, "auth", None) or {}
+    principal_id = auth.get("principal_id")
+    approved_columns = table_views.ordered_columns(
+        table_views.SUPPORT_TICKETS, table_policy
+    )
+    context.update(
+        {
+            "table_key": table_views.SUPPORT_TICKET_TABLE_KEY,
+            "table_policy": table_policy,
+            "table_required_columns": [
+                column.key
+                for column in table_views.SUPPORT_TICKETS.columns
+                if column.key in table_views.SUPPORT_TICKETS.required_columns
+            ],
+            "table_columns": approved_columns,
+            "picker_columns": [
+                {"key": column.key, "label": column.label}
+                for column in approved_columns
+            ],
+            "table_scope": (
+                f"{auth.get('principal_type', 'staff')}:{principal_id}"
+                if principal_id
+                else ""
+            ),
+        }
     )
     state["support_ticket_bulk_action_contract"] = (
         support_ticket_bulk_actions_service.build_support_ticket_bulk_action_contract(
@@ -320,6 +349,9 @@ def tickets_export_csv(
         list_query=list_query,
         actor_id=_actor_id(request),
         visible_columns_cookie=columns or request.cookies.get("ticket_columns"),
+        table_policy=table_views.resolve_policy(
+            db, table_key=table_views.SUPPORT_TICKET_TABLE_KEY
+        ),
     )
     return StreamingResponse(
         iter([content]),

@@ -109,7 +109,7 @@ def _decimal_field(key: str, label: str) -> AutomationConditionField:
 
 DOMAIN = DomainSOT(
     domain="sales_referrals",
-    setting_domains=("workflow",),
+    setting_domains=("workflow", "sales"),
     services=(
         *ACQUISITION_SERVICES,
         *CUSTOMER_HANDOFF_SERVICES,

@@ -93,23 +93,32 @@
         </form>
     </div>
 
-    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+    <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+            <p class="text-sm text-slate-600 dark:text-slate-300">Choose the fields and order for your quote list.</p>
+            {% set picker_label = 'Quote list columns' %}
+            {% include "components/ui/table_column_picker.html" %}
+        </div>
+        <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700"
+               data-table-view="{{ table_key }}" data-selection-enabled="false">
             <thead class="bg-slate-50 dark:bg-slate-900">
                 <tr>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Quote</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Subscriber</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Lead</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Status</th>
-                    <th class="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Total</th>
-                    <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Expires</th>
-                    {{ sort_header(list_query, '/admin/sales/quotes', 'created_at', 'Created', entity='quotes', th_class='px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400') }}
+                    {% for column in table_columns %}
+                    {% if column.key == 'created_at' %}
+                    {{ sort_header(list_query, '/admin/sales/quotes', 'created_at', 'Created', entity='quotes', th_class='whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400', column_key='created_at', hidden=column.key not in table_policy.default_columns) }}
+                    {% else %}
+                    <th scope="col" data-column-key="{{ column.key }}"
+                        {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                        class="whitespace-nowrap px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 {% if column.key in ['total', 'subtotal', 'discount_amount', 'tax_total', 'discount_value', 'tax_rate'] %}text-right{% else %}text-left{% endif %}">{{ column.label }}</th>
+                    {% endif %}
+                    {% endfor %}
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
                 {% if api_error %}
                 <tr>
-                    <td colspan="7" class="px-4 py-12 text-center">
+                    <td data-table-empty colspan="{{ table_policy.default_columns|length }}" class="px-4 py-12 text-center">
                         <p class="font-semibold text-slate-900 dark:text-white">Quotes are temporarily unavailable</p>
                         <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">The list query failed; no CRM data was changed.</p>
                         <a href="{{ retry_url }}" class="mt-3 inline-flex rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200">Retry</a>
@@ -120,37 +129,59 @@
                 {% set subscriber = subscriber_map.get(quote.subscriber_id|string) %}
                 {% set lead = lead_map.get(quote.lead_id|string) if quote.lead_id else None %}
                 <tr class="cursor-pointer transition hover:bg-cyan-50/40 dark:hover:bg-cyan-900/10" onclick="window.location='/admin/sales/quotes/{{ quote.id }}'">
-                    <td class="px-4 py-2.5">
-                        <a class="font-semibold text-cyan-700 hover:underline dark:text-cyan-400" href="/admin/sales/quotes/{{ quote.id }}">
-                            Quote {{ quote.id|string|truncate(8, True, '') }}
-                        </a>
+                    {% for column in table_columns %}
+                    <td data-column-key="{{ column.key }}"
+                        {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                        class="whitespace-nowrap px-4 py-2.5 text-slate-700 dark:text-slate-300 {% if column.key in ['total', 'subtotal', 'discount_amount', 'tax_total', 'discount_value', 'tax_rate'] %}text-right tabular-nums{% endif %}">
+                        {% if column.key == 'quote' %}
+                            <a class="font-semibold text-cyan-700 hover:underline dark:text-cyan-400" href="/admin/sales/quotes/{{ quote.id }}">Quote {{ quote.id|string|truncate(8, True, '') }}</a>
+                        {% elif column.key == 'subscriber' %}
+                            {% if subscriber %}{{ subscriber.display_name or ((subscriber.first_name or '') ~ ' ' ~ (subscriber.last_name or ''))|trim or subscriber.email or '-' }}{% else %}-{% endif %}
+                        {% elif column.key == 'lead' %}{{ lead.title if lead and lead.title else (lead.id|string|truncate(8, True, '') if lead else '-') }}
+                        {% elif column.key == 'status' %}{# Status semantics from the quote presentation owner. #}{{ status_presentation_badge(quote_status_presentation(quote.status or 'draft'), size='sm') }}
+                        {% elif column.key == 'total' %}{{ quote.currency }} {{ "{:,.2f}".format(quote.total or 0) }}
+                        {% elif column.key == 'expires_at' %}{{ quote.expires_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}
+                        {% elif column.key == 'created_at' %}{{ quote.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'subtotal' %}{{ quote.currency }} {{ "{:,.2f}".format(quote.subtotal or 0) }}
+                        {% elif column.key == 'discount_amount' %}{{ quote.currency }} {{ "{:,.2f}".format(quote.discount_amount or 0) }}
+                        {% elif column.key == 'tax_total' %}{{ quote.currency }} {{ "{:,.2f}".format(quote.tax_total or 0) }}
+                        {% elif column.key == 'currency' %}{{ quote.currency or '-' }}
+                        {% elif column.key == 'project_type' %}{{ (quote.project_type or '-')|replace('_', ' ')|title }}
+                        {% elif column.key == 'owner_person_id' %}{{ quote.owner_person_id or '-' }}
+                        {% elif column.key == 'sent_at' %}{{ quote.sent_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'updated_at' %}{{ quote.updated_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'payment_review_status' %}{{ (quote.payment_review_status or '-')|replace('_', ' ')|title }}
+                        {% elif column.key == 'payment_reviewed_at' %}{{ quote.payment_reviewed_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'discount_type' %}{{ (quote.discount_type or '-')|replace('_', ' ')|title }}
+                        {% elif column.key == 'discount_value' %}{% if quote.discount_value is not none %}{{ "{:,.2f}".format(quote.discount_value) }}{% if quote.discount_type == 'percentage' %}%{% elif quote.discount_type == 'fixed_amount' %} {{ quote.currency }}{% endif %}{% else %}-{% endif %}
+                        {% elif column.key == 'discount_applied_at' %}{{ quote.discount_applied_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'tax_rate' %}{{ quote.tax_rate if quote.tax_rate is not none else '-' }}{% if quote.tax_rate is not none %}%{% endif %}
+                        {% elif column.key == 'is_active' %}{{ 'Yes' if quote.is_active else 'No' }}
+                        {% elif column.key == 'quote_id' %}<span class="font-mono text-xs">{{ quote.id }}</span>
+                        {% elif column.key == 'subscriber_id' %}{{ quote.subscriber_id or '-' }}
+                        {% elif column.key == 'lead_id' %}{{ quote.lead_id or '-' }}
+                        {% elif column.key == 'discount_revision' %}{{ quote.discount_revision if quote.discount_revision is not none else '-' }}
+                        {% elif column.key == 'payment_review_revision' %}{{ quote.payment_review_revision if quote.payment_review_revision is not none else '-' }}
+                        {% endif %}
                     </td>
-                    <td class="px-4 py-2.5 text-slate-700 dark:text-slate-300">
-                        {% if subscriber %}
-                        {{ subscriber.display_name or ((subscriber.first_name or '') ~ ' ' ~ (subscriber.last_name or ''))|trim or subscriber.email or '-' }}
-                        {% else %}-{% endif %}
-                    </td>
-                    <td class="px-4 py-2.5 text-slate-700 dark:text-slate-300">
-                        {{ lead.title if lead and lead.title else (lead.id|string|truncate(8, True, '') if lead else '-') }}
-                    </td>
-                    <td class="px-4 py-2.5">
-                        {# Status semantics from the quote presentation owner. #}
-                        {{ status_presentation_badge(quote_status_presentation(quote.status or 'draft'), size='sm') }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right tabular-nums text-slate-700 dark:text-slate-300">{{ quote.currency }} {{ "{:,.2f}".format(quote.total or 0) }}</td>
-                    <td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ quote.expires_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}</td>
-                    <td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ quote.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}</td>
+                    {% endfor %}
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="7" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No quotes found for the current filters.</td>
+                    <td data-table-empty colspan="{{ table_policy.default_columns|length }}" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No quotes found for the current filters.</td>
                 </tr>
                 {% endfor %}
                 {% endif %}
             </tbody>
         </table>
+        </div>
     </div>
 
     {{ list_pagination(list_query, page_meta, '/admin/sales/quotes', entity='quotes') }}
 </div>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-views.js" defer></script>
 {% endblock %}

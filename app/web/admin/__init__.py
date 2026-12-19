@@ -138,6 +138,7 @@ from app.web.admin.support_tickets import router as support_tickets_router
 from app.web.admin.surveys import router as surveys_router
 from app.web.admin.system import router as system_router
 from app.web.admin.system_whats_new import router as system_whats_new_router
+from app.web.admin.table_columns import router as table_columns_router
 from app.web.admin.usage import legacy_router as usage_legacy_router
 from app.web.admin.usage import router as usage_router
 from app.web.admin.vendor_operations import router as vendor_operations_router
@@ -225,6 +226,7 @@ router.include_router(custom_fields_router)
 router.include_router(customer_retention_router)
 router.include_router(customer_regions_router)
 router.include_router(customer_connection_types_router)
+router.include_router(table_columns_router)
 router.include_router(help_center_router)
 router.include_router(meta_connection_router)
 router.include_router(surveys_router)

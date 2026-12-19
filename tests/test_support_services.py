@@ -1632,6 +1632,28 @@ def test_render_tickets_csv_falls_back_to_default_columns(db_session, subscriber
     )
 
 
+def test_render_tickets_csv_respects_admin_column_policy(db_session, subscriber):
+    from app.services import table_views
+
+    support_service.tickets.create(
+        db_session,
+        _ticket_payload(subscriber.id),
+        actor_id=str(subscriber.id),
+    )
+    policy = table_views.TablePolicy(
+        allowed_columns=("number", "status"),
+        default_columns=("number", "status"),
+    )
+
+    content = web_support_tickets_service.render_tickets_csv(
+        db_session,
+        visible_columns_cookie="external_reference,status,number,status",
+        table_policy=policy,
+    )
+    assert content.splitlines()[0] == "Status,Ticket ID"
+    assert "external_reference" not in content
+
+
 def test_web_comment_edit_updates_body_and_marks_edited(db_session, subscriber):
     ticket = support_service.tickets.create(
         db_session,

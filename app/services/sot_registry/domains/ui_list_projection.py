@@ -54,6 +54,144 @@ DOMAIN = DomainSOT(
             ),
         ),
         SOTService(
+            name="ui.table_view_policy",
+            module="app.services.table_views",
+            owns=(
+                "approved main-list column catalog",
+                "effective main-list column policy",
+            ),
+            depends_on=(
+                "control.settings_spec",
+                "ui.customer_list_projection",
+                "ui.support_ticket_list_projection",
+                "ui.project_list_projection",
+                "sales.service",
+            ),
+            notes=(
+                "Customer, Support ticket, Project, Lead, and Quote fields are explicitly registered "
+                "from their bounded row projections. Each module's typed setting chooses "
+                "available fields and ordered defaults. Browser choices intersect "
+                "the effective admin policy and never authorize data access."
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="approved main-list column catalog",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "supported customer list projection",
+                            "supported support ticket list projection",
+                            "supported project list projection",
+                            "supported lead list data",
+                            "supported quote list data",
+                        ),
+                    ),
+                    ConcernContract(
+                        name="effective main-list column policy",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "supported customer list projection",
+                            "supported support ticket list projection",
+                            "supported project list projection",
+                            "supported lead list data",
+                            "supported quote list data",
+                            "audited admin column setting",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="supported customer list projection",
+                        owner="ui.customer_list_projection",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "CustomerListRow fields and explicit template cell "
+                            "renderers"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="supported support ticket list projection",
+                        owner="ui.support_ticket_list_projection",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="bounded Ticket rows and explicit template cell renderers",
+                    ),
+                    AuthorityInput(
+                        name="supported project list projection",
+                        owner="ui.project_list_projection",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="bounded Project rows and explicit template cell renderers",
+                    ),
+                    AuthorityInput(
+                        name="supported lead list data",
+                        owner="sales.service",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "bounded Lead rows, batched contact labels, and explicit "
+                            "template cell renderers"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="supported quote list data",
+                        owner="sales.service",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "bounded Quote rows, batched subscriber and lead labels, "
+                            "and explicit template cell renderers"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="audited admin column setting",
+                        owner="control.settings_spec",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source=(
+                            "subscriber.customer_table_columns and "
+                            "support.ticket_table_columns and "
+                            "projects.project_table_columns and "
+                            "sales.lead_table_columns and "
+                            "sales.quote_table_columns typed JSON settings"
+                        ),
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary=(
+                        "Policy resolution reads a registered setting and never writes."
+                    ),
+                    locking="No lock is needed for a committed settings read.",
+                    idempotency=(
+                        "The same catalog and committed setting yield the same policy."
+                    ),
+                    retries="A settings read can be repeated safely.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(),
+                    mapping_owner="admin list and settings web adapters",
+                    fail_closed_on=("unknown table key", "invalid persisted policy"),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="ui.table_view_policy",
+                ),
+                steward="customer, support, project, and sales operations UI",
+                design_refs=(
+                    "docs/designs/CUSTOMER_TABLE_COLUMNS.md",
+                    "docs/designs/SUPPORT_TABLE_COLUMNS.md",
+                    "docs/designs/PROJECT_TABLE_COLUMNS.md",
+                    "docs/designs/LEAD_TABLE_COLUMNS.md",
+                    "docs/designs/QUOTE_TABLE_COLUMNS.md",
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                    "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
+                ),
+                test_refs=(
+                    "tests/test_table_views.py",
+                    "tests/test_support_ticket_list_ui_contract.py",
+                    "tests/test_web_admin_projects_render.py",
+                    "tests/playwright/e2e/test_sales_leads.py",
+                    "tests/playwright/e2e/test_sales_quotes.py",
+                ),
+            ),
+        ),
+        SOTService(
             name="ui.crm_operational_reports",
             module="app.services.crm_reporting",
             owns=_CRM_REPORT_CONCERNS,
@@ -3414,10 +3552,12 @@ DOMAIN = DomainSOT(
     ),
     entrypoints=(
         "app.api.tables",
+        "app.services.table_views",
         "app.services.subscriber",
         "app.services.table_config",
         "app.services.web_document_discount_report",
         "app.web.admin.customers",
+        "app.web.admin.table_columns",
         "app.web.admin.billing_invoices",
         "app.web.admin.reports",
         "app.web.admin.support_tickets",

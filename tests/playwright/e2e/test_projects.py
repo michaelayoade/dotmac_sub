@@ -6,6 +6,34 @@ from uuid import uuid4
 from playwright.sync_api import expect
 
 
+def test_project_column_picker_restores_view_after_filter_swap(admin_page, settings):
+    admin_page.goto(f"{settings.base_url}/admin/projects")
+    picker = admin_page.locator('[data-table-picker="admin-projects"]')
+    picker.locator("summary").click()
+    picker.locator("[data-table-reset]").click()
+
+    table = admin_page.locator('table[data-table-view="admin-projects"]')
+    expect(table.locator("th:visible")).to_have_count(9)
+    picker.locator('[data-column-option="name"] input').check()
+    expect(table.locator('th[data-column-key="name"]')).to_be_visible()
+    assert any(
+        cookie["name"] == "project_columns" for cookie in admin_page.context.cookies()
+    )
+
+    admin_page.locator('#project-filter-form select[name="status"]').select_option(
+        "open"
+    )
+    admin_page.locator('#project-filter-form button[type="submit"]').click()
+    expect(admin_page).to_have_url(re.compile(r".*status=open.*"))
+    expect(picker.locator('[data-column-option="name"] input')).to_be_checked()
+    expect(table.locator('th[data-column-key="name"]')).to_be_visible()
+
+    picker.locator("summary").click()
+    picker.locator("[data-table-reset]").click()
+    expect(table.locator("th:visible")).to_have_count(9)
+    expect(table.locator('th[data-column-key="name"]')).to_be_hidden()
+
+
 def test_admin_project_customer_typeahead_selects_and_clears(admin_page, settings):
     customer_id = str(uuid4())
     requests: list[str] = []

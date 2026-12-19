@@ -9,7 +9,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.services import settings_spec
+from app.services import settings_spec, table_views
 from app.services.settings_hub_catalog import (
     SECTIONS,
     TAB_NAMES,
@@ -48,6 +48,12 @@ SETTINGS_CATEGORIES: list[dict] = [
                 "name": "Setup Customer Connection Types",
                 "url": "/admin/system/customer-connection-types",
                 "description": "Manage customer last-mile classifications",
+                "permission": "system:settings:read",
+            },
+            {
+                "name": "Table Columns",
+                "url": "/admin/system/table-columns",
+                "description": "Configure main table columns and defaults by module",
                 "permission": "system:settings:read",
             },
             {
@@ -352,6 +358,7 @@ def build_settings_hub_context(db: Session) -> dict:
     present = {
         setting_section(domain=str(spec.domain), key=spec.key).id
         for spec in settings_spec.SETTINGS_SPECS
+        if (spec.domain, spec.key) not in table_views.TABLE_POLICY_SETTINGS
     }
     for section in SECTIONS:
         # Branding and notification values already have complete specialised editors.
@@ -403,6 +410,8 @@ def build_settings_hub_context(db: Session) -> dict:
     )
     search_terms: dict[str, list[str]] = {}
     for spec in settings_spec.SETTINGS_SPECS:
+        if (spec.domain, spec.key) in table_views.TABLE_POLICY_SETTINGS:
+            continue
         section = setting_section(domain=str(spec.domain), key=spec.key)
         search_terms.setdefault(section.url, []).extend((spec.key, spec.label or ""))
     for category in categories.values():
@@ -487,6 +496,7 @@ def section_specs(*, query: HubSectionQuery) -> tuple[settings_spec.SettingSpec,
         spec
         for spec in settings_spec.SETTINGS_SPECS
         if setting_section(domain=str(spec.domain), key=spec.key) == section
+        and (spec.domain, spec.key) not in table_views.TABLE_POLICY_SETTINGS
     )
 
 

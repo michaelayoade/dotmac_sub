@@ -22,6 +22,7 @@ from app.schemas.walled_garden import (
     walled_garden_allowed_resources_error,
 )
 from app.services import domain_settings as settings_service
+from app.services import table_views
 from app.services.brand_theme import (
     DEFAULT_HEX,
     DEFAULT_SECONDARY_HEX,
@@ -6925,6 +6926,62 @@ SETTINGS_SPECS.extend(
     ]
 )
 
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain.subscriber,
+        key="customer_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.CUSTOMERS).as_setting(),
+        label="Customer list columns",
+        owner_command_only=True,
+    )
+)
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain("support"),
+        key="ticket_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.SUPPORT_TICKETS).as_setting(),
+        label="Support ticket list columns",
+        owner_command_only=True,
+    )
+)
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain.projects,
+        key="project_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.PROJECTS).as_setting(),
+        label="Project list columns",
+        owner_command_only=True,
+    )
+)
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain("sales"),
+        key="lead_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.LEADS).as_setting(),
+        label="Lead list columns",
+        owner_command_only=True,
+    )
+)
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain("sales"),
+        key="quote_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.QUOTES).as_setting(),
+        label="Quote list columns",
+        owner_command_only=True,
+    )
+)
+
 # Tombstone historical aliases whose decisions moved to canonical optional
 # feature controls. Core customer-financial lifecycle settings are deleted from
 # the registry instead of represented here.
@@ -7014,6 +7071,26 @@ del _spec
 TYPED_JSON_SETTING_VALIDATORS: dict[
     tuple[SettingDomain, str], Callable[[object], str | None]
 ] = {
+    (
+        SettingDomain.subscriber,
+        table_views.CUSTOMER_POLICY_KEY,
+    ): table_views.customer_policy_error,
+    (
+        table_views.SUPPORT_POLICY_DOMAIN,
+        table_views.SUPPORT_POLICY_KEY,
+    ): table_views.support_policy_error,
+    (
+        table_views.PROJECT_POLICY_DOMAIN,
+        table_views.PROJECT_POLICY_KEY,
+    ): table_views.project_policy_error,
+    (
+        table_views.LEAD_POLICY_DOMAIN,
+        table_views.LEAD_POLICY_KEY,
+    ): table_views.lead_policy_error,
+    (
+        table_views.QUOTE_POLICY_DOMAIN,
+        table_views.QUOTE_POLICY_KEY,
+    ): table_views.quote_policy_error,
     (SettingDomain("reporting"), "ncc_resolution_sla_rules"): ncc_sla_setting_error,
     (
         SettingDomain.radius,

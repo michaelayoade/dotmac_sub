@@ -94,6 +94,7 @@ _SUPPORT_ASSIGNMENT_FIELDS = (
 
 DOMAIN = DomainSOT(
     domain="support_operations",
+    setting_domains=("support",),
     services=(
         SOTService(
             name="support.ticket_assignment_rule_configuration",

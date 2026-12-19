@@ -17,6 +17,37 @@ def _mark_admin_tour_seen(page: Page) -> None:
 
 
 class TestSalesLeads:
+    def test_column_picker_preserves_order_across_filter_navigation(
+        self, admin_page: Page, settings
+    ) -> None:
+        _mark_admin_tour_seen(admin_page)
+        admin_page.goto(f"{settings.base_url}/admin/sales/leads")
+        picker = admin_page.locator('[data-table-picker="admin-sales-leads"]')
+        picker.locator("summary").click()
+        picker.locator("[data-table-reset]").click()
+        table = admin_page.locator('table[data-table-view="admin-sales-leads"]')
+        expect(table.locator("th:visible")).to_have_count(8)
+
+        picker.locator('[data-column-option="contact_email"] input').check()
+        picker.get_by_role("button", name="Move Owner up").click()
+        expect(table.locator('th[data-column-key="contact_email"]')).to_be_visible()
+        expect(table.locator("thead th").last).to_have_text("Actions")
+
+        admin_page.locator(
+            'form[data-filter-form] select[name="status"]'
+        ).select_option("new")
+        admin_page.get_by_role("button", name="Filter").click()
+        admin_page.wait_for_url("**/admin/sales/leads?*status=new*")
+        expect(table.locator('th[data-column-key="contact_email"]')).to_be_visible()
+        expect(table.locator("thead th").last).to_have_text("Actions")
+        picker.locator("summary").click()
+        expect(
+            picker.locator('[data-column-option="contact_email"] input')
+        ).to_be_checked()
+        picker.locator("[data-table-reset]").click()
+        expect(table.locator("th:visible")).to_have_count(8)
+        expect(table.locator('th[data-column-key="contact_email"]')).to_be_hidden()
+
     def test_customer_name_search_composes_with_status_filter(
         self,
         admin_page: Page,
@@ -45,7 +76,9 @@ class TestSalesLeads:
         expect(admin_page.get_by_text("Showing 1 to 1 of 1 leads")).to_be_visible()
         expect(admin_page.get_by_role("alert")).to_have_count(0)
 
-        admin_page.get_by_label("Status", exact=True).select_option("new")
+        admin_page.locator(
+            'form[data-filter-form] select[name="status"]'
+        ).select_option("new")
         admin_page.get_by_role("button", name="Filter").click()
 
         admin_page.wait_for_url("**/admin/sales/leads?*search=*&status=new*")

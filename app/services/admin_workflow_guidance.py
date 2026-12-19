@@ -322,6 +322,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         notes=(
             "Billing Status shows the account lifecycle. Connectivity Status shows Online in green for a fresh active-service session, Away in amber for a stale open session, Offline in red when active services have no open session, and No active service in gray when none is active.",
             "Open a customer by selecting their name; the list has no per-row action menu.",
+            "Use Choose columns to add or remove approved list fields and arrange their order. Reset restores the administrator's current defaults. Your selection is saved for your staff account in this browser; an administrator may remove fields from the picker for everyone.",
             "If records are similar, stop and compare the billing account and subscription before changing anything.",
             "The customer table and totals load after the filters. If loading fails, use Load the list directly to retry the same filters.",
             "Before a filtered bulk action, confirm the region and status filters still describe the intended customers in the preview.",
@@ -810,6 +811,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Assign an active vendor through the vendor workflow when its work record is active and in draft.",
         "Review the project type, status, priority, team, schedule, and customer before saving. For physical work, open the Fiber or Radio engineering links, publish the approval policy, draft the exact project/task scope and acceptance criteria, obtain review of that revision, then use Issue infrastructure work.",
         notes=(
+            "On the Projects list, use Columns to choose and order approved fields. Reset restores the current Project defaults. Your view is saved for this staff account in this browser; a settings administrator controls which fields are offered. CSV export follows the selected order.",
             "The visible customer label is search text; the selected customer account is the identity saved with the project.",
             "Typing an infrastructure name alone does not select it. Changing the search clears the previous selection; use Clear infrastructure to remove it.",
             "For an older unscoped project, review and save its infrastructure and vendor-enabled template. Do not guess the target from the project name.",
@@ -850,6 +852,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Choose Approve for payment when the estimate is correct, or reject it with a clear reason. Confirm the page shows Approved and the customer notification has been queued.",
         "Send the Quote for review, then use acceptance only after the customer agrees to the commercial terms.",
         notes=(
+            "On the Quotes list, use Columns to select and order approved fields. Reset restores the current defaults. The view is saved for this staff account in this browser; a settings administrator controls the offered fields. Created remains sortable when shown.",
             "A Customer-backed Quote uses the selected Subscriber account directly and does not create a Lead or require a Party binding.",
             "Accepting a Lead-backed Quote converts its reviewed identity and marks that Lead Won; accepting a Customer-backed Quote reuses the existing active Subscriber. Both continue through the same sales-order and implementation workflow.",
             "Typing text alone does not select a recipient. Choose an exact typeahead result; changing the text clears the previous selection.",
@@ -1058,6 +1061,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "After reviewing field outcomes, open Customer confirmation on the ticket and request resolution against the current accepted evidence. Record the customer response through the support workflow; a dispute requires follow-up, and visit feedback remains separate from ticket confirmation.",
         notes=(
             "Tickets track communication and follow-up; they do not own billing or service state changes.",
+            "On the ticket list, use Columns to choose and order approved fields. Reset restores the current Support defaults. The view is saved for your staff account in this browser; a settings administrator controls which fields are offered. Export follows the selected columns.",
             "Automatic ticket actions are configured as Automation Center rules. The separate legacy ticket automation page was retired and no longer changes tickets.",
             "Execution completion is followed by the configured supervisor review, then a separate customer confirmation request. Confirmation and grace closure recheck the current evidence; changed scope or acceptance requires a fresh request. Customer feedback does not replace these decisions or restore service.",
             "Ticket assignment uses the same ticket-update authority as the rest of the edit workflow. Customer tickets use Create Work Order; infrastructure tickets use Create Infrastructure Work Order when their saved origin or configured manual type permits it. One ticket may need zero, one, or many visits; ticket assignment does not assign the attending technician.",
@@ -1229,7 +1233,10 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Open Quotes to prepare and send reviewed commercial terms for a Lead or Customer.",
         "Open Sales Orders to review funding and hand approved work to the service workflow.",
         "Verify the customer or lead identity before changing stage, pricing, or ownership.",
-        route_templates=("/admin/sales",),
+        route_templates=("/admin/sales", "/admin/sales/leads"),
+        notes=(
+            "On the Leads list, use Columns to select and order approved fields. Reset restores the current defaults. The view is saved for this staff account in this browser; a settings administrator chooses which fields are available.",
+        ),
     ),
     _guide(
         "sales-lead-intake",
@@ -1647,6 +1654,23 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
             "Test Connection duration is under Network > Test Connection. Review the default duration, maximum and deadline-enforcement verification before saving.",
             "SMTP and sender actions are under Notifications > Email / SMTP. Branding and company details keep their dedicated editors under System; customer bank accounts are under Billing Setup. The former system settings page and its action routes are retired; use the hub destinations.",
             "The Starter ledger live (D1) switch on the Billing Setup tab is read-only in the general form. Change it only with its own Save switch button; turning it on needs the separate billing:starter_ledger_live:write permission, turning it off needs only system settings write, and every attempt is audited.",
+        ),
+    ),
+    _guide(
+        "table-columns-settings",
+        "Settings",
+        "Configure table columns",
+        "System administrators",
+        "Choose which approved list fields staff can show and which appear by default.",
+        ("/admin/system/table-columns",),
+        "Open Settings Hub > Table Columns and choose the module. Customers, Support Tickets, Projects, Leads, and Quotes each have their own column policy on this page.",
+        "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select defaults up to the module limit in the order you want them to appear.",
+        "Keep the required Customer, Ticket ID, Project and Created, Lead, or Quote fields among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
+        "Open the corresponding list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
+        notes=(
+            "Reading the page requires system settings read permission; saving requires system settings write permission. A stale save is refused so you can reload and review another administrator's change.",
+            "Customer, NAS / Location, Ticket ID, Due Date, Project, Lead, and Contact include grouped facts or indicators. Disabling a separate field does not remove the same fact from a grouped column.",
+            "The setting changes list presentation only. It does not change filters or access permissions. Support ticket and Project exports follow selected, admin-approved columns.",
         ),
     ),
     _guide(
@@ -2836,6 +2860,17 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
         ),
         _action("verify-system-change", "Verify and audit a system change", 3),
     ),
+    "table-columns-settings": (
+        _action("open-table-columns", "Choose a table module", 0),
+        _action(
+            "configure-table-columns",
+            "Set available and default columns",
+            1,
+            2,
+            permission="system:settings:write",
+        ),
+        _action("verify-table-columns", "Verify the saved table view", 3),
+    ),
     "system-users-list": (
         _action("find-system-users", "Find users", 0),
         _action("page-system-users", "Move between user pages", 1),
@@ -3128,6 +3163,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
         "Settings",
         (
             "settings",
+            "table-columns-settings",
             "ncc-report-sla-settings",
             "ticket-settings",
             "walled-garden",

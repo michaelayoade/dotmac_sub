@@ -13,12 +13,27 @@ from starlette.requests import Request
 from app.models.service_team import ServiceTeam, ServiceTeamMember
 from app.models.support import Ticket, TicketAssignee, TicketChannel, TicketStatus
 from app.services import support as support_service
-from app.services import support_ticket_settings, web_support_tickets
+from app.services import support_ticket_settings, table_views, web_support_tickets
 from app.services.list_query import PageMeta
 from app.web.admin import support_tickets as admin_support_tickets
 from tests.staff_identity_fixtures import add_bound_staff_user
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _table_context() -> dict:
+    policy = table_views.default_policy(table_views.SUPPORT_TICKETS)
+    columns = table_views.ordered_columns(table_views.SUPPORT_TICKETS, policy)
+    return {
+        "table_key": table_views.SUPPORT_TICKET_TABLE_KEY,
+        "table_policy": policy,
+        "table_required_columns": tuple(table_views.SUPPORT_TICKETS.required_columns),
+        "table_columns": columns,
+        "picker_columns": [
+            {"key": column.key, "label": column.label} for column in columns
+        ],
+        "table_scope": "test-user",
+    }
 
 
 def _ticket(**overrides) -> Ticket:
@@ -160,7 +175,6 @@ def test_canceled_tickets_require_the_explicit_status_filter_and_align_paging(
         db_session,
         list_query=_query(status="not_closed", page=1, per_page=25),
         actor_id=None,
-        visible_columns_cookie=None,
     )
 
     assert context["status"] == "not_closed"
@@ -255,7 +269,6 @@ def test_unconfigured_status_remains_visible_in_admin_list_filter(db_session):
         db_session,
         list_query=_query(status="pending"),
         actor_id=None,
-        visible_columns_cookie=None,
     )
 
     assert [row.id for row in context["tickets"]] == [ticket.id]
@@ -271,6 +284,7 @@ def test_unconfigured_status_remains_visible_in_admin_list_filter(db_session):
     html = templates.env.get_template("admin/support/tickets/_list.html").render(
         current_user=None,
         support_ticket_bulk_action_contract={"selection_enabled": False},
+        **_table_context(),
         **context,
     )
     assert (
@@ -295,7 +309,6 @@ def test_ticket_context_uses_exact_count_clamps_page_and_aligns_status_links(
         db_session,
         list_query=_query(page=99),
         actor_id=None,
-        visible_columns_cookie=None,
     )
 
     assert context["total"] == 2
@@ -345,7 +358,6 @@ def test_ticket_query_filters_before_paging_and_uses_stable_id_tie_breaker(
         db_session,
         list_query=_query(filters=filters, per_page=10),
         actor_id=None,
-        visible_columns_cookie=None,
     )
 
     assert context["total"] == 2
@@ -368,7 +380,6 @@ def test_ticket_region_filter_aligns_rows_counts_options_and_status_links(
         db_session,
         list_query=_query(region="north"),
         actor_id=None,
-        visible_columns_cookie=None,
     )
 
     assert context["region"] == "north"
@@ -473,7 +484,6 @@ def test_assigned_to_me_expands_roles_and_direct_active_team_without_duplicates(
         db_session,
         list_query=query,
         actor_id=str(user.id),
-        visible_columns_cookie=None,
     )
     expected_ids = {
         primary.id,
@@ -513,7 +523,6 @@ def test_assigned_to_me_fails_closed_when_staff_identity_is_unavailable(db_sessi
         db_session,
         list_query=_query(assigned_to_me=True),
         actor_id=str(uuid4()),
-        visible_columns_cookie=None,
     )
 
     assert context["total"] == 0
@@ -633,19 +642,10 @@ def test_ticket_full_and_htmx_views_share_canonical_accessible_partials():
     assert "this.persistCurrentState()" in page
     assert 'x-data="ticketListControls()"' in list_partial
     assert 'data-current-user-id="{{' in list_partial
-    assert 'x-bind:aria-expanded="open.toString()"' in list_partial
-    assert 'id="ticket-column-toggle"' in list_partial
-    assert 'aria-labelledby="ticket-column-toggle"' in list_partial
-    assert "document.addEventListener('click', this.closeOnOutsideClick, true);" in page
-    assert (
-        "document.removeEventListener('click', this.closeOnOutsideClick, true);" in page
-    )
-    assert (
-        '@click.window.capture="if (!$el.contains($event.target)) open = false"'
-        not in list_partial
-    )
-    assert '@keydown.escape.window="open = false"' in list_partial
-    assert "@click.outside" not in list_partial
+    assert 'data-table-view="{{ table_key }}"' in table
+    assert "components/ui/table_column_picker.html" in table
+    assert "ticket_columns" in table
+    assert "ticket-column-toggle" not in list_partial
     assert 'name="region" data-auto-submit' in list_partial
     assert "All Regions" in list_partial
     assert "{% for option in region_options %}" in list_partial
@@ -653,7 +653,6 @@ def test_ticket_full_and_htmx_views_share_canonical_accessible_partials():
     assert ">Not closed</option>" in list_partial
     assert "{% for s in filter_statuses %}" in list_partial
     assert 'id="ticket-filter-apply"' in list_partial
-    assert '@click="open = false"' in list_partial
     assert 'aria-label="Apply ticket filters"' in list_partial
     assert 'aria-label="Clear ticket filters"' in list_partial
     assert 'hx-include="#ticket-filter-form"' in list_partial
@@ -702,7 +701,9 @@ def test_ticket_table_contract_renders_with_empty_results():
         status_presentations={},
         staff_lookup={},
         subscriber_lookup={},
+        service_team_lookup={},
         sla_states={},
+        **_table_context(),
     )
 
     assert "No tickets found for the current filters." in html

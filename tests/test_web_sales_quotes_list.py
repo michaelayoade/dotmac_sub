@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 from app.db import get_db
 from app.models.party import Party
 from app.models.sales import Lead, Quote
-from app.services import sales, web_sales
+from app.services import sales, table_views, web_sales
 from app.web.admin.sales import router
 
 
@@ -275,6 +276,52 @@ def test_quote_list_http_preserves_visible_filter_sort_and_pagination_state(
     assert "date_from=2026-01-01" in response.text
     assert "date_to=2026-12-31" in response.text
     assert 'href="/admin/sales/quotes"' in response.text
+    assert 'data-column-key="created_at"' in response.text
+    assert "Sort quotes by created" in response.text
+
+
+def test_quote_list_omits_admin_disabled_fields(db_session):
+    lead = _lead(db_session, title="Policy bounded Quote Lead")
+    quote = Quote(lead_id=lead.id, status="draft", total=Decimal("98765.43"))
+    db_session.add(quote)
+    db_session.commit()
+    policy = table_views.TablePolicy(
+        allowed_columns=("quote", "status"),
+        default_columns=("quote", "status"),
+    )
+    client = _client(db_session)
+    with (
+        patch("app.web.admin.get_current_user", return_value=None),
+        patch("app.web.admin.get_sidebar_stats", return_value={}),
+        patch("app.services.table_views.resolve_policy", return_value=policy),
+    ):
+        response = client.get("/admin/sales/quotes", follow_redirects=True)
+
+    assert response.status_code == 200
+    assert 'data-table-picker="admin-sales-quotes"' in response.text
+    assert 'data-column-key="total"' not in response.text
+    assert "98,765.43" not in response.text
+    assert 'data-column-key="created_at"' not in response.text
+    assert str(quote.id) in response.text
+
+
+def test_quote_list_resolves_a_visible_quote_lead_outside_filter_options(db_session):
+    lead = _lead(db_session, title="Older linked lead")
+    db_session.add(Quote(lead_id=lead.id, status="draft"))
+    db_session.commit()
+
+    with patch("app.services.web_sales.sales_service.leads.list", return_value=[]):
+        context = web_sales.build_quotes_list_context(
+            db_session,
+            status=None,
+            lead_id=None,
+            search=None,
+            page=1,
+            per_page=25,
+        )
+
+    assert context["leads"] == []
+    assert context["lead_map"][str(lead.id)].title == "Older linked lead"
 
 
 def test_invalid_and_stale_quote_filters_redirect_to_canonical_state(db_session):

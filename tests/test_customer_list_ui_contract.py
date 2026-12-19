@@ -15,6 +15,7 @@ from jinja2 import (
     StrictUndefined,
 )
 
+from app.services import table_views
 from app.services.list_query import PageMeta
 from app.services.network.radius_sessions import SubscriptionSessionState
 from app.services.status_presentation import (
@@ -24,6 +25,15 @@ from app.services.status_presentation import (
 from app.services.web_customer_lists import build_customer_list_query
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _customer_table_source() -> str:
+    return "\n".join(
+        (PROJECT_ROOT / "templates/admin/customers" / filename).read_text(
+            encoding="utf-8"
+        )
+        for filename in ("_table.html", "_table_columns.html")
+    )
 
 
 class _FirstTagParser(HTMLParser):
@@ -86,7 +96,14 @@ def test_customer_shell_renders_without_customer_rows_or_summary() -> None:
     env = Environment(
         loader=ChoiceLoader(
             [
-                DictLoader({"layouts/admin.html": "{% block content %}{% endblock %}"}),
+                DictLoader(
+                    {
+                        "layouts/admin.html": (
+                            "{% block content %}{% endblock %}"
+                            "{% block scripts %}{% endblock %}"
+                        )
+                    }
+                ),
                 FileSystemLoader(PROJECT_ROOT / "templates"),
             ]
         ),
@@ -126,9 +143,7 @@ def test_customer_shell_renders_without_customer_rows_or_summary() -> None:
 
 
 def test_customer_table_consumes_contract_urls_and_accessibility_state():
-    template = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
-        encoding="utf-8"
-    )
+    template = _customer_table_source()
 
     assert "list_query.url('/admin/customers'" in template
     assert 'aria-sort="' in template
@@ -146,7 +161,7 @@ def test_customer_table_consumes_contract_urls_and_accessibility_state():
     assert "customer.name_presentation.display_text" in template
     assert "customer.name_presentation.full_text" in template
     assert "customer.name_presentation.is_truncated" in template
-    assert "max-w-[188px]" in template
+    assert "max-w-56" in template
     assert 'aria-label="{{ customer.name }}"' in template
     assert 'aria-label="Select {{ customer.name }}"' in template
     assert "data-customer-row-actions" not in template
@@ -343,9 +358,7 @@ def test_customer_bulk_actions_use_server_contract_and_explicit_selection_scope(
     page = (PROJECT_ROOT / "templates/admin/customers/index.html").read_text(
         encoding="utf-8"
     )
-    table = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
-        encoding="utf-8"
-    )
+    table = _customer_table_source()
 
     assert "build_customer_bulk_action_contract" in route
     assert "customer_bulk_action_contract.actions" in page
@@ -420,6 +433,15 @@ def test_customer_table_contract_renders_with_empty_results():
         list_query=list_query,
         page_meta=page_meta,
         search=list_query.search,
+        table_key=table_views.CUSTOMER_TABLE_KEY,
+        table_scope="system_user:example",
+        table_policy=table_views.default_policy(table_views.CUSTOMERS),
+        table_required_columns=["customer"],
+        table_columns=table_views.CUSTOMERS.columns,
+        picker_columns=[
+            {"key": item.key, "label": item.label}
+            for item in table_views.CUSTOMERS.columns
+        ],
     )
 
     assert "No customers match the current search and filters." in html
@@ -446,6 +468,15 @@ def test_direct_customer_list_pagination_keeps_the_eager_fallback():
             page_meta=page_meta,
             search=list_query.search,
             eager=True,
+            table_key=table_views.CUSTOMER_TABLE_KEY,
+            table_scope="system_user:example",
+            table_policy=table_views.default_policy(table_views.CUSTOMERS),
+            table_required_columns=["customer"],
+            table_columns=table_views.CUSTOMERS.columns,
+            picker_columns=[
+                {"key": item.key, "label": item.label}
+                for item in table_views.CUSTOMERS.columns
+            ],
         )
     )
     next_url = list_query.url("/admin/customers", page=2)
@@ -559,9 +590,7 @@ def test_customer_connectivity_indicators_have_accessible_icons_without_time():
         assert "<svg" in html
         assert "last seen" not in html.lower()
 
-    table = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
-        encoding="utf-8"
-    )
+    table = _customer_table_source()
     page = (PROJECT_ROOT / "templates/admin/customers/index.html").read_text(
         encoding="utf-8"
     )

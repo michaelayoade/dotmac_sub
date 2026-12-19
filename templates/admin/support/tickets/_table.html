@@ -10,8 +10,15 @@
     <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
         Showing tickets {{ page_meta.start_item }} to {{ page_meta.end_item }} of {{ page_meta.total_items }}.
     </p>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-1 pb-3 dark:border-slate-700">
+        <p class="text-sm text-slate-600 dark:text-slate-300">Choose the fields and order for your support ticket list.</p>
+        {% set picker_label = 'Support ticket columns' %}
+        {% set table_export_cookie = 'ticket_columns' %}
+        {% include "components/ui/table_column_picker.html" %}
+    </div>
     <div class="overflow-x-auto rounded-lg border border-slate-200/70 dark:border-slate-700/70">
-        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700"
+               data-table-view="{{ table_key }}" data-selection-enabled="{{ 'true' if selection_enabled else 'false' }}">
             <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900">
                 <tr>
                     {% if selection_enabled %}
@@ -25,29 +32,15 @@
                                class="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700">
                     </th>
                     {% endif %}
-                    {% set number_dir = 'desc' if list_query.sort_by == 'number' and list_query.sort_dir == 'asc' else 'asc' %}
-                    <th data-column="number" scope="col" aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == 'number' else 'none' }}" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        <a href="{{ list_query.url('/admin/support/tickets', sort_by='number', sort_dir=number_dir) }}" hx-get="{{ list_query.url('/admin/support/tickets', sort_by='number', sort_dir=number_dir) }}" hx-target="#tickets-table" hx-push-url="true" class="hover:text-primary-600">Ticket</a>
-                    </th>
-                    <th data-column="ticket_type" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Type</th>
-                    {% for sort_key, label, column_key in [('priority', 'Priority', 'priority'), ('status', 'Status', 'status')] %}
-                    {% set next_dir = 'desc' if list_query.sort_by == sort_key and list_query.sort_dir == 'asc' else 'asc' %}
-                    <th data-column="{{ column_key }}" scope="col" aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == sort_key else 'none' }}" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        <a href="{{ list_query.url('/admin/support/tickets', sort_by=sort_key, sort_dir=next_dir) }}" hx-get="{{ list_query.url('/admin/support/tickets', sort_by=sort_key, sort_dir=next_dir) }}" hx-target="#tickets-table" hx-push-url="true" class="hover:text-primary-600">{{ label }}</a>
-                    </th>
-                    {% endfor %}
-                    <th data-column="customer" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Customer</th>
-                    <th data-column="customer_id" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Customer ID</th>
-                    <th data-column="subscriber" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Subscriber</th>
-                    <th data-column="region" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Region</th>
-                    <th data-column="technician" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Technician</th>
-                    <th data-column="project_manager" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Project Manager</th>
-                    <th data-column="site_coordinator" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Site Coordinator</th>
-                    <th data-column="channel" scope="col" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Channel</th>
-                    {% for sort_key, label, column_key in [('due_at', 'Due', 'due_at'), ('created_at', 'Opened', 'created_at')] %}
-                    {% set next_dir = 'desc' if list_query.sort_by == sort_key and list_query.sort_dir == 'asc' else 'asc' %}
-                    <th data-column="{{ column_key }}" scope="col" aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == sort_key else 'none' }}" class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        <a href="{{ list_query.url('/admin/support/tickets', sort_by=sort_key, sort_dir=next_dir) }}" hx-get="{{ list_query.url('/admin/support/tickets', sort_by=sort_key, sort_dir=next_dir) }}" hx-target="#tickets-table" hx-push-url="true" class="hover:text-primary-600">{{ label }}</a>
+                    {% for column in table_columns %}
+                    {% set key = column.key %}
+                    {% set sortable = key in ['number', 'priority', 'status', 'due_at', 'created_at'] %}
+                    {% set next_dir = 'desc' if list_query.sort_by == key and list_query.sort_dir == 'asc' else 'asc' %}
+                    <th data-column-key="{{ key }}" scope="col" {% if key not in table_policy.default_columns %}style="display:none"{% endif %}
+                        {% if sortable %}aria-sort="{{ list_query.sort_dir ~ 'ending' if list_query.sort_by == key else 'none' }}"{% endif %}
+                        class="whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        {% if sortable %}<a href="{{ list_query.url('/admin/support/tickets', sort_by=key, sort_dir=next_dir) }}" hx-get="{{ list_query.url('/admin/support/tickets', sort_by=key, sort_dir=next_dir) }}" hx-target="#tickets-table" hx-push-url="true" class="hover:text-primary-600">{{ {'number': 'Ticket', 'due_at': 'Due', 'created_at': 'Opened'}.get(key, column.label) }}</a>
+                        {% else %}{{ column.label }}{% endif %}
                     </th>
                     {% endfor %}
                 </tr>
@@ -67,30 +60,46 @@
                                class="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700">
                     </td>
                     {% endif %}
-                    <td data-column="number" class="px-3 py-2.5">
-                        <a class="font-semibold text-primary-700 hover:underline dark:text-primary-400" href="/admin/support/tickets/{{ ticket.id }}">{{ ticket.number or ticket.id }}</a>
-                        <p class="mt-0.5 max-w-xs truncate text-xs text-slate-500 dark:text-slate-400">{{ ticket.title }}</p>
+                    {% for column in table_columns %}
+                    <td data-column-key="{{ column.key }}" {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                        class="px-3 py-2.5 text-slate-700 dark:text-slate-300 {% if column.key in ['created_at', 'updated_at', 'resolved_at', 'closed_at', 'ticket_id'] %}text-xs{% endif %}">
+                        {% if column.key == 'number' %}
+                            <a class="font-semibold text-primary-700 hover:underline dark:text-primary-400" href="/admin/support/tickets/{{ ticket.id }}">{{ ticket.number or ticket.id }}</a>
+                            <p class="mt-0.5 max-w-xs truncate text-xs text-slate-500 dark:text-slate-400">{{ ticket.title }}</p>
+                        {% elif column.key == 'ticket_type' %}{{ ticket.ticket_type or '-' }}
+                        {% elif column.key == 'priority' %}{{ ticket_priority_badge(ticket.priority) }}
+                        {% elif column.key == 'status' %}{{ ticket_status_badge(status_presentations.get(ticket.display_status)) }}
+                        {% elif column.key == 'customer' %}{{ subscriber_lookup.get(ticket.customer_person_id|string, ticket.customer_person_id or '-') }}
+                        {% elif column.key == 'customer_id' %}{{ subscriber_lookup.get(ticket.customer_account_id|string, ticket.customer_account_id or '-') }}
+                        {% elif column.key == 'subscriber' %}{{ subscriber_lookup.get(ticket.subscriber_id|string, ticket.subscriber_id or '-') }}
+                        {% elif column.key == 'region' %}{{ ticket.region or '-' }}
+                        {% elif column.key == 'technician' %}{{ staff_lookup.get(ticket.technician_person_id|string, ticket.technician_person_id or '-') }}
+                        {% elif column.key == 'project_manager' %}{{ staff_lookup.get(ticket.ticket_manager_person_id|string, ticket.ticket_manager_person_id or '-') }}
+                        {% elif column.key == 'site_coordinator' %}{{ staff_lookup.get(ticket.site_coordinator_person_id|string, ticket.site_coordinator_person_id or '-') }}
+                        {% elif column.key == 'assigned_to' %}{{ staff_lookup.get(ticket.assigned_to_person_id|string, ticket.assigned_to_person_id or '-') }}
+                        {% elif column.key == 'service_team' %}{{ service_team_lookup.get(ticket.service_team_id|string, ticket.service_team_id or '-') }}
+                        {% elif column.key == 'channel' %}{{ ticket.channel.value if ticket.channel else '-' }}
+                        {% elif column.key == 'due_at' %}
+                            <span class="{% if sla_states.get(ticket.id|string, {}).get('breached') %}status-foreground status-tone-negative{% endif %}">{{ ticket.due_at | app_datetime('%Y-%m-%d %H:%M', '-') }}</span>
+                            {% if sla_states.get(ticket.id|string, {}).get('breached') %}<span class="status-tone status-tone-negative ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase">breached</span>{% endif %}
+                        {% elif column.key == 'created_at' %}{{ ticket.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'title' %}{{ ticket.title }}
+                        {% elif column.key == 'updated_at' %}{{ ticket.updated_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'resolved_at' %}{{ ticket.resolved_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'closed_at' %}{{ ticket.closed_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                        {% elif column.key == 'external_system' %}{{ ticket.external_system or '-' }}
+                        {% elif column.key == 'external_reference' %}{{ ticket.external_reference or '-' }}
+                        {% elif column.key == 'ncc_category' %}{{ ticket.ncc_category or '-' }}
+                        {% elif column.key == 'ncc_subcategory' %}{{ ticket.ncc_subcategory or '-' }}
+                        {% elif column.key == 'tags' %}{{ (ticket.tags or []) | join(', ') or '-' }}
+                        {% elif column.key == 'ticket_id' %}<span class="font-mono">{{ ticket.id }}</span>
+                        {% endif %}
                     </td>
-                    <td data-column="ticket_type" class="px-3 py-2.5 text-slate-700 dark:text-slate-300">{{ ticket.ticket_type or '-' }}</td>
-                    <td data-column="priority" class="px-3 py-2.5">{{ ticket_priority_badge(ticket.priority) }}</td>
-                    <td data-column="status" class="px-3 py-2.5">{{ ticket_status_badge(status_presentations.get(ticket.display_status)) }}</td>
-                    <td data-column="customer" class="px-3 py-2.5 font-medium text-slate-800 dark:text-slate-100">{{ subscriber_lookup.get(ticket.customer_person_id|string, ticket.customer_person_id or '-') if subscriber_lookup is defined else (ticket.customer_person_id or '-') }}</td>
-                    <td data-column="customer_id" class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ subscriber_lookup.get(ticket.customer_account_id|string, ticket.customer_account_id or '-') if subscriber_lookup is defined else (ticket.customer_account_id or '-') }}</td>
-                    <td data-column="subscriber" class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ subscriber_lookup.get(ticket.subscriber_id|string, ticket.subscriber_id or '-') if subscriber_lookup is defined else (ticket.subscriber_id or '-') }}</td>
-                    <td data-column="region" class="px-3 py-2.5 text-slate-700 dark:text-slate-300">{{ ticket.region or '-' }}</td>
-                    <td data-column="technician" class="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300">{{ staff_lookup.get(ticket.technician_person_id|string, ticket.technician_person_id or '-') if staff_lookup is defined else (ticket.technician_person_id or '-') }}</td>
-                    <td data-column="project_manager" class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ staff_lookup.get(ticket.ticket_manager_person_id|string, ticket.ticket_manager_person_id or '-') if staff_lookup is defined else (ticket.ticket_manager_person_id or '-') }}</td>
-                    <td data-column="site_coordinator" class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ staff_lookup.get(ticket.site_coordinator_person_id|string, ticket.site_coordinator_person_id or '-') if staff_lookup is defined else (ticket.site_coordinator_person_id or '-') }}</td>
-                    <td data-column="channel" class="px-3 py-2.5 text-slate-700 dark:text-slate-300">{{ ticket.channel.value if ticket.channel else '-' }}</td>
-                    <td data-column="due_at" class="px-3 py-2.5 text-xs font-medium {% if sla_states.get(ticket.id|string, {}).get('breached') %}status-foreground status-tone-negative{% else %}text-slate-700 dark:text-slate-200{% endif %}">
-                        {{ ticket.due_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
-                        {% if sla_states.get(ticket.id|string, {}).get('breached') %}<span class="status-tone status-tone-negative ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase">breached</span>{% endif %}
-                    </td>
-                    <td data-column="created_at" class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ ticket.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}</td>
+                    {% endfor %}
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="{{ 15 if selection_enabled else 14 }}" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No tickets found for the current filters.</td>
+                    <td data-table-empty colspan="{{ table_policy.default_columns|length + (1 if selection_enabled else 0) }}" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No tickets found for the current filters.</td>
                 </tr>
                 {% endfor %}
             </tbody>

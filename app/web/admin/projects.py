@@ -30,7 +30,7 @@ from app.schemas.infrastructure import (
     InfrastructureSearch,
     InfrastructureType,
 )
-from app.services import infrastructure_catalogue
+from app.services import infrastructure_catalogue, table_views
 from app.services import web_custom_fields as web_custom_fields_service
 from app.services import web_projects as projects_web_service
 from app.services.auth_dependencies import (
@@ -169,6 +169,11 @@ def projects_list(
             per_page=per_page,
         )
     )
+    auth = getattr(request.state, "auth", None) or {}
+    principal_id = auth.get("principal_id")
+    context["table_scope"] = (
+        f"{auth.get('principal_type', 'staff')}:{principal_id}" if principal_id else ""
+    )
     if request.headers.get("HX-Request"):
         return templates.TemplateResponse("admin/projects/_table.html", context)
     return templates.TemplateResponse("admin/projects/index.html", context)
@@ -179,6 +184,7 @@ def projects_list(
     dependencies=[Depends(require_permission("project:read"))],
 )
 def projects_export_csv(
+    request: Request,
     search: str | None = Query(default=None),
     status: str | None = Query(default=None),
     project_type: str | None = Query(default=None),
@@ -200,7 +206,10 @@ def projects_export_csv(
         filters=filters,
         order_by=order_by,
         order_dir=order_dir,
-        columns=columns,
+        columns=columns or request.cookies.get("project_columns"),
+        table_policy=table_views.resolve_policy(
+            db, table_key=table_views.PROJECT_TABLE_KEY
+        ),
     )
     return StreamingResponse(
         iter([content]),

@@ -9,9 +9,9 @@ def test_customer_list_does_not_read_radius_tables_or_decide_freshness():
     source = (PROJECT_ROOT / "app/services/web_customer_lists.py").read_text(
         encoding="utf-8"
     )
-    template = (PROJECT_ROOT / "templates/admin/customers/_table.html").read_text(
-        encoding="utf-8"
-    )
+    template = (
+        PROJECT_ROOT / "templates/admin/customers/_table_columns.html"
+    ).read_text(encoding="utf-8")
 
     assert "subscription_session_snapshots(db, active_subscriptions)" in source
     assert "RadiusActiveSession" not in source
