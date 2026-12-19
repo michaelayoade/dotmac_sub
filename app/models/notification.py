@@ -638,6 +638,8 @@ class CommunicationSuppression(Base):
     """
 
     __tablename__ = "communication_suppressions"
+
+    review_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     __table_args__ = (
         UniqueConstraint(
             "channel", "address", name="uq_communication_suppressions_channel_address"

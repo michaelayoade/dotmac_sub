@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_suppression_audit_actor
 from app.db import get_db
 from app.models.notification import NotificationChannel, SuppressionScope
 from app.schemas.common import ListResponse
@@ -39,6 +40,8 @@ from app.schemas.notification import (
 )
 from app.services import communication_eligibility, communication_intents
 from app.services import notification as notification_service
+from app.services.audit_adapter import AuditActor
+from app.services.db_session_adapter import db_session_adapter
 from app.services.response import list_response
 
 router = APIRouter()
@@ -179,21 +182,38 @@ def list_communication_suppressions(
 )
 def create_communication_suppression(
     payload: CommunicationSuppressionCreate,
-    db: Session = Depends(get_db),
-):
-    return communication_eligibility.suppress_committed(db, **payload.model_dump())
+    actor: AuditActor = Depends(require_suppression_audit_actor),
+) -> CommunicationSuppressionRead:
+    try:
+        with db_session_adapter.owner_command_session() as db:
+            return communication_eligibility.suppress_committed(
+                db=db,
+                channel=payload.channel,
+                address=payload.address,
+                scope=payload.scope,
+                reason=payload.reason,
+                subscriber_id=payload.subscriber_id,
+                note=payload.note,
+                audit_actor=actor,
+            )
+    except communication_eligibility.InvalidSuppressionAddress as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.delete(
     "/communication-suppressions/{suppression_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
     tags=["notifications"],
 )
 def deactivate_communication_suppression(
     suppression_id: UUID,
-    db: Session = Depends(get_db),
-):
-    communication_eligibility.unsuppress_by_id_committed(db, suppression_id)
+    actor: AuditActor = Depends(require_suppression_audit_actor),
+) -> None:
+    with db_session_adapter.owner_command_session() as db:
+        communication_eligibility.unsuppress_by_id_committed(
+            db=db, suppression_id=suppression_id, audit_actor=actor
+        )
 
 
 @router.post(

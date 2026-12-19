@@ -40,8 +40,7 @@
 #
 #
 #
-# --- app: 239 files ---
-app/api/campaigns.py
+# --- app: 238 files ---
 app/api/crm.py
 app/api/crm_referrals.py
 app/api/crm_sales.py

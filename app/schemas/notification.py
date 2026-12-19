@@ -179,6 +179,7 @@ class CommunicationSuppressionCreate(BaseModel):
 
 
 class CommunicationSuppressionRead(BaseModel):
+    review_version: int = 0
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

@@ -21,6 +21,83 @@ from app.services.sot_manifest import (
 
 SERVICES: tuple[SOTService, ...] = (
     SOTService(
+        name="sales.fiber_campaign_source",
+        module="app.services.sales.fiber_campaign_source",
+        owns=("signed fibre enquiry audience facts",),
+        depends_on=(
+            "sales.lead_lifecycle",
+            "sales.service",
+            "communications.team_inbox_observations",
+            "communications.conversation_lead_relationships",
+        ),
+        contract=ServiceContract(
+            concerns=(
+                ConcernContract(
+                    name="signed fibre enquiry audience facts",
+                    role=OwnerRole.RESOLVER,
+                    input_names=(
+                        "enquiry origin",
+                        "sales state",
+                        "signed enquiry",
+                        "lead link",
+                    ),
+                ),
+            ),
+            authoritative_inputs=(
+                AuthorityInput(
+                    "enquiry origin",
+                    "sales.lead_lifecycle",
+                    AuthorityKind.AUTHORITATIVE_RECORD,
+                    "Lead and immutable website origin",
+                ),
+                AuthorityInput(
+                    "sales state",
+                    "sales.service",
+                    AuthorityKind.AUTHORITATIVE_RECORD,
+                    "Lead status and quote evidence",
+                ),
+                AuthorityInput(
+                    "signed enquiry",
+                    "communications.team_inbox_observations",
+                    AuthorityKind.OBSERVATION,
+                    "Processed website observation and explicit email follow-up choice",
+                ),
+                AuthorityInput(
+                    "lead link",
+                    "communications.conversation_lead_relationships",
+                    AuthorityKind.AUTHORITATIVE_RECORD,
+                    "Active conversation link for the same lead and Party",
+                ),
+            ),
+            transaction=TransactionContract(
+                mode=TransactionMode.READ_ONLY,
+                boundary="Resolve the signed observation and lead without writes.",
+                locking="Read-only rehearsal. It confers no delivery authority.",
+                idempotency="One signed source fact for the same lead and observation.",
+                retries="Re-read the signed enquiry, active link and current quote state.",
+            ),
+            errors=ErrorContract(
+                domain_codes=(
+                    "unresolved_subject",
+                    "source_excluded",
+                ),
+                mapping_owner="communications.campaign_journeys",
+                fail_closed_on=(
+                    "ambiguous correlation",
+                    "missing consent",
+                    "unresolved identity",
+                ),
+            ),
+            migration=MigrationContract(
+                state=AuthorityMigrationState.NATIVE,
+                new_owner="sales.fiber_campaign_source",
+            ),
+            steward="sales operations",
+            design_refs=("docs/designs/CAMPAIGNS_MODULE_ADOPTION.md",),
+            test_refs=("tests/test_fiber_campaign.py",),
+        ),
+    ),
+    SOTService(
         name="sales.crm_quote_retirement",
         module="app.services.quote_retirement",
         owns=("retired CRM quote execution and action availability",),

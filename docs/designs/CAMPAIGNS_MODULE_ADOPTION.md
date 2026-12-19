@@ -5,25 +5,75 @@ paths remain active until an approved cutover.
 
 ## Published Starter behavior
 
-`dotmac-campaigns 0.1.0a1` was published from Starter commit `ae5369c0`.
-[The released service](https://github.com/michaelayoade/dotmac_starter_mt/blob/ae5369c0/packages/dotmac-campaigns/src/dotmac_campaigns/service.py)
-records replies and conversion correlation as observations. Its final
-`authorize_delivery` check evaluates consent and whole-campaign cancellation.
-It has no recipient stop to apply after an intent has been queued. Cancelling
-the whole campaign would also stop unrelated recipients. Keep reply and quote
-request distinct from marketing unsubscribe.
+Sub pins `dotmac-campaigns 0.1.0a2` with the recipient stop from
+[Starter PR #1230](https://github.com/michaelayoade/dotmac_starter_mt/pull/1230).
+[Release verification](https://github.com/michaelayoade/dotmac_starter_mt/actions/runs/50081527595)
+and the composed `ca_0003_recipient_stop` lineage establish the dependency.
+Sub still owns existing subscriber campaigns. The Campaigns manifest declares `core=False` and a separate migration branch.
+Products can opt into this package with tenant scope, module database roles,
+idempotency and an outbox relay. Sub explicitly installs the package.
+The configuration editor and audit history are local to Sub. Starter owns
+the public sequence, audience and recipient stop contracts. No shared
+package release is required to author a journey using registered capabilities.
 
-Starter must provide a typed recipient stop in a verified release before Sub
-enables this journey. [Starter PR #1230](https://github.com/michaelayoade/dotmac_starter_mt/pull/1230)
-is the proposed source change. Record the stop against the tenant, campaign enrollment,
-and recipient with a typed reason and source event identity. Repeating an
-identical event must converge on the original result. The shared owner must
-apply the stop both when due work is accepted and immediately before transport.
-Synchronize stopping with those two decisions and retain sent history.
-Prove that a stop committed before final admission wins. An email already
-admitted to transport cannot be recalled.
+## Composition and consent
 
-## First journey
+The signed fibre form accepts an optional boolean `fiber_follow_up_opt_in`.
+The website must present a separate, unchecked choice that covers the first
+email and a single reminder. Send true only for an affirmative choice on a
+new connection enquiry with an email address. The signed receipt and Inbox
+observation preserve the choice. Missing, null and false all exclude the lead.
+A changed choice under the same delivery ID is a receipt conflict. Never take
+a lead, account, quote, inbound message or general notification preference as
+consent. The choice is scoped to the enquiry and does not change Subscriber
+marketing preferences or remove an address suppression.
+
+## Author and rehearse a journey
+
+Open **Sales → Campaigns → Journeys**. Start with a blank definition or copy
+a preset. Select a registered trigger, channel, exits and one to ten ordered
+steps. Each step references a template by slug. The first step is immediate.
+For subsequent steps choose the predecessor outcome and delay. A trigger
+binds the authoritative audience and purpose policy together. Administrators
+cannot override consent by choosing a different source for the same event.
+
+| Trigger | Automation Center capability | Eligibility and constraints |
+| --- | --- | --- |
+| Account creation | `customer.account.created` | Active subscriber, marketing opt-in and current email or WhatsApp policy |
+| Marketing opt-in | `customer.account.updated` | Same subscriber policy. Simulate a transition to opted in. A current opt-in alone cannot prove a historical transition |
+| Fibre enquiry | `sales.lead.created` | Signed origin, processed observation, active conversation, no subscriber link or quote, explicit permission and suppression check. Email only, up to two steps, delivery required for the reminder, both exits mandatory |
+
+`communications.campaign_journey_drafts` saves each revision and its staff
+audit in one transaction. A repeated command returns the original revision.
+Conflicting input or a stale revision requires review. Reload before editing.
+Migration 717 adds a separate append-only table. No backfill is needed and
+existing campaign jobs cannot consume these rows.
+
+`communications.campaign_journeys` checks capability registration and binds
+current evidence to the proposed sequence. Only the binding layer imports Sub
+storage. The compiler accepts typed sources and policies, creates Starter
+values and checks exit correlation. Identity uses operator, trigger, journey
+code and subject. The evidence includes the exact definition and revision.
+A new source or consent purpose needs a reviewed adapter. Combining the
+registered options requires no code changes.
+
+Enter a subject UUID to preview the saved revision or rehearse the same
+revision from an authorized test environment.
+
+```sh
+python -m scripts.campaign_preflight --code "$JOURNEY_CODE" --revision 1 --subject-id "$SUBJECT_ID"
+```
+
+Exit 1 reports an exclusion. Exit 0 prints proposed steps and exits without
+contact data. Preview simulates the event and checks present eligibility.
+It does not verify a published Starter revision, render a template, enroll,
+schedule or send. Activation requires verified published templates, sender
+and reply routing, durable event identity and correlation, and the gates
+below. For an opt-in trigger require authoritative evidence of the actual
+change before admitting work. An ambiguous match cannot stop a recipient.
+A correlated exit leaves unrelated recipients and marketing consent unchanged.
+
+## Fibre preset
 
 Sub Sales supplies eligible fiber enquiries and their canonical lead identity
 through a typed audience adapter. Require a usable destination and affirmative

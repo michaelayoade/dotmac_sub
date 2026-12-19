@@ -104,6 +104,7 @@ class FiberInquiryRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     email: EmailStr | None = None
     interest: FiberInquiryInterest
+    fiber_follow_up_opt_in: bool | None = None
     message: str | None = Field(default=None, max_length=4000)
     submitted_at: datetime
     attribution: FiberAttribution | None = None
@@ -126,6 +127,12 @@ class FiberInquiryRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_version_contract(self) -> FiberInquiryRequest:
+        if self.fiber_follow_up_opt_in and (
+            self.interest != FiberInquiryInterest.new_connection or not self.email
+        ):
+            raise ValueError(
+                "Fibre follow-up requires a new connection enquiry with email"
+            )
         if self.form_version == "fiber-contact-v1":
             if self.email is None:
                 raise ValueError("email is required for fiber-contact-v1")

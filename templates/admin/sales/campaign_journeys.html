@@ -1,0 +1,63 @@
+{% extends "layouts/admin.html" %}
+{% import "components/ui/macros.html" as ui %}
+{% block title %}Campaign journeys - Admin{% endblock %}
+{% block content %}
+{% set control = "min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white" %}
+{% set panel = "space-y-4 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800" %}
+<div class="space-y-5">
+  <nav aria-label="Breadcrumb"><a class="text-cyan-700 underline dark:text-cyan-300" href="{{ base }}">Sales campaigns</a> / Journeys</nav>
+  {{ ui.page_header("Campaign journeys", "Build and preview reusable journey drafts. Saving does not enroll recipients or send messages.", color="cyan") }}
+  {% if error %}<p role="alert" class="status-panel status-tone-negative rounded-lg border p-4">{{ error }}</p>{% endif %}
+  {% if request.query_params.get('notice') %}<p role="status">{{ request.query_params.get('notice') }}</p>{% endif %}
+  {% if preview_status %}<p role="status" class="{{ panel }}">{{ preview_status }}</p>{% endif %}
+  <section class="{{ panel }}" aria-label="Saved journeys">
+    <h2 class="text-lg font-semibold">Saved journeys</h2>
+    <ul class="space-y-2">{% for draft in drafts %}<li><a class="text-cyan-700 underline dark:text-cyan-300" href="{{ base }}/journeys?code={{ draft.definition.code|urlencode }}">{{ draft.definition.name }} — revision {{ draft.revision }}</a></li>{% else %}<li>No journeys saved yet. Create a journey below.</li>{% endfor %}</ul>
+    <a class="text-cyan-700 underline dark:text-cyan-300" href="{{ base }}/journeys">Create a new journey</a>
+  </section>
+  <section class="{{ panel }}" aria-label="Journey presets">
+    <h2 class="text-lg font-semibold">Start from a preset</h2>
+    <ul>{% for preset in presets %}<li><a class="text-cyan-700 underline dark:text-cyan-300" href="{{ base }}/journeys?preset={{ preset.code|urlencode }}">{{ preset.name }}</a></li>{% endfor %}</ul>
+  </section>
+  <form method="post" action="{{ base }}/journeys" class="{{ panel }}"
+        x-data='{ trigger: {{ values.trigger|tojson }}, count: {{ values.step_count|int }}, choices: {{ trigger_choices|tojson }} }'>
+    {% include "components/forms/csrf_input.html" %}
+    <input type="hidden" name="command_id" value="{{ values.command_id }}">
+    <input type="hidden" name="expected_revision" value="{{ values.expected_revision }}">
+    <h2 class="text-lg font-semibold">{{ 'Save a new revision' if values.expected_revision != '0' else 'Create journey' }}</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label>Journey code<input class="{{ control }}" name="code" value="{{ values.code }}" required pattern="[a-z][a-z0-9\-]{1,79}" {% if values.expected_revision != '0' %}readonly{% endif %}></label>
+      <label>Name<input class="{{ control }}" name="name" value="{{ values.name }}" required></label>
+      <label>Trigger, source and consent purpose<select class="{{ control }}" name="trigger" x-model="trigger" @change="count = Math.min(count, choices[trigger].max_steps); $refs.channel.value = choices[trigger].channels[0]">{% for trigger in triggers %}<option value="{{ trigger.key }}" {% if trigger.key == values.trigger %}selected{% endif %}>{{ trigger.label }} — {{ trigger.purpose }}</option>{% endfor %}</select></label>
+      <label>Channel<select class="{{ control }}" name="channel" x-ref="channel">{% for channel in journey_channels %}<option value="{{ channel }}" :disabled="!choices[trigger].channels.includes('{{ channel }}')" {% if values.channel == channel %}selected{% endif %}>{{ channel|title }}</option>{% endfor %}</select></label>
+      <fieldset><legend>Stop when</legend>{% for exit in journey_exits %}<label class="mr-3 inline-flex min-h-10 items-center gap-2"><input type="checkbox" name="exits" value="{{ exit }}" :disabled="!choices[trigger].exits.includes('{{ exit }}')" :required="choices[trigger].required_exits.includes('{{ exit }}')" {% if exit in values.exits.split(',') %}checked{% endif %}>{{ exit|replace('_', ' ')|title }}</label>{% endfor %}</fieldset>
+      <label>Number of ordered steps<select class="{{ control }}" name="step_count" x-model.number="count">{% for count in range(1,11) %}<option value="{{ count }}" :disabled="{{ count }} > choices[trigger].max_steps" {% if values.step_count == count|string %}selected{% endif %}>{{ count }}</option>{% endfor %}</select></label>
+    </div>
+    <details><summary class="cursor-pointer font-semibold">Registered trigger requirements</summary><ul class="space-y-2">{% for trigger in triggers %}<li>{{ trigger.label }}: {{ trigger.channels|join(', ') }}; up to {{ trigger.max_steps }} steps. Required exits: {{ trigger.required_exits|join(', ') or 'none' }}.</li>{% endfor %}</ul></details>
+    <p>Configure the first selected number of steps below. Additional steps are ignored. The first delay must be zero; later delays are seconds after the previous step.</p>
+    {% for index in range(10) %}
+    <details x-show="{{ index }} < count" class="rounded-lg border border-slate-200 p-3 dark:border-slate-700" {% if index < values.step_count|int %}open{% endif %}>
+      <summary class="cursor-pointer font-semibold">Step {{ index + 1 }}</summary>
+      <div class="mt-3 grid gap-3 sm:grid-cols-3">
+        <label>Template slug<input class="{{ control }}" name="step_{{ index }}_template_slug" value="{{ values.get('step_' ~ index ~ '_template_slug', '') }}"></label>
+        <label>Delay in seconds<input class="{{ control }}" type="number" min="0" max="31536000" name="step_{{ index }}_delay_seconds" value="{{ values.get('step_' ~ index ~ '_delay_seconds', '0') }}"></label>
+        {% if index > 0 %}
+        <label>Advance after<select class="{{ control }}" name="step_{{ index }}_advance_on">{% for outcome in journey_outcomes %}<option value="{{ outcome }}" :disabled="!choices[trigger].outcomes.includes('{{ outcome }}')" {% if values.get('step_' ~ index ~ '_advance_on') == outcome %}selected{% endif %}>{{ outcome|title }}</option>{% endfor %}</select></label>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+    <button class="min-h-10 rounded-lg bg-cyan-700 px-4 py-2 font-semibold text-white" type="submit">Save journey revision</button>
+  </form>
+  {% if values.expected_revision != '0' and not error %}
+  <form method="post" action="{{ base }}/journeys/preview" class="{{ panel }}">
+    {% include "components/forms/csrf_input.html" %}
+    <h2 class="text-lg font-semibold">Preview saved revision {{ values.expected_revision }}</h2>
+    <p>Checks eligibility using the saved steps shown above. Unsaved changes are excluded. No messages are sent.</p>
+    <input type="hidden" name="code" value="{{ values.code }}">
+    <input type="hidden" name="revision" value="{{ values.expected_revision }}">
+    <label class="block">Subject UUID<input class="{{ control }}" name="subject_id" required></label>
+    <button class="min-h-10 rounded-lg bg-cyan-700 px-4 py-2 font-semibold text-white" type="submit">Preview eligibility</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

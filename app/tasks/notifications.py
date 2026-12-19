@@ -24,6 +24,7 @@ from app.models.notification import (
 )
 from app.services import (
     ai_conversation_ownership,
+    comms_campaigns,
     communication_attachments,
     communication_eligibility,
     team_inbox_commands,
@@ -639,6 +640,9 @@ def _deliver_notification_queue_stats(
         # unsubscribe must never stop an invoice. `may_send` owns that rule.
         if (
             notification.status is NotificationStatus.canceled
+            or not comms_campaigns.campaign_delivery_allowed(
+                db=db, notification=notification
+            )
             or not communication_eligibility.may_send(
                 db,
                 channel=notification.channel,

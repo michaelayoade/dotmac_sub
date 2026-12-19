@@ -1210,6 +1210,85 @@ DOMAIN = DomainSOT(
                 "recipient suppression ledger",
                 "transactional versus marketing send eligibility",
             ),
+            depends_on=("observability.audit_log",),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="recipient suppression ledger",
+                        role=OwnerRole.AUTHORITATIVE_RECORD,
+                        input_names=("suppression scope and destination",),
+                        canonical_writer="communications.eligibility",
+                    ),
+                    ConcernContract(
+                        name="transactional versus marketing send eligibility",
+                        role=OwnerRole.POLICY,
+                        input_names=("suppression scope and destination",),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="suppression scope and destination",
+                        owner="communications.eligibility",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Typed channel, normalized destination and stored suppression scope.",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary=(
+                        "Public suppression commands enter execute_owner_command once; "
+                        "unsubscribe and delivery participants remain flush-only."
+                    ),
+                    locking=(
+                        "Existing entries use row locks and the channel/destination "
+                        "unique constraint arbitrates competing first records."
+                    ),
+                    idempotency=(
+                        "The normalized channel and destination identify one suppression. "
+                        "Replay preserves stronger scope and removal is safe to repeat."
+                    ),
+                    retries=(
+                        "Retry a conflicting first record only from a fresh transaction "
+                        "after database rollback."
+                    ),
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "communications.eligibility.invalid_address",
+                        *owner_command_boundary_error_codes(
+                            "communications.eligibility"
+                        ),
+                    ),
+                    mapping_owner="Campaign and notification API adapters",
+                    fail_closed_on=(
+                        "empty normalized destination",
+                        "missing staff identity",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=(
+                        "communication_suppression.suppress",
+                        "communication_suppression.remove_suppression",
+                    ),
+                    schema_version=1,
+                    delivery_owner="observability.audit_log",
+                    compatibility="Local canonical AuditEvent records the authenticated actor and suppression UUID.",
+                    replay="Suppression state is authoritative and audit rows preserve the operator action.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.eligibility",
+                ),
+                steward="customer communications",
+                design_refs=(
+                    "docs/SOT_RELATIONSHIP_MAP.md",
+                    "docs/designs/CAMPAIGNS_ADMIN_UI.md",
+                ),
+                test_refs=(
+                    "tests/test_communication_eligibility.py",
+                    "tests/architecture/test_communication_eligibility_ownership.py",
+                ),
+            ),
         ),
         SOTService(
             name="communications.intents",
@@ -2654,6 +2733,189 @@ DOMAIN = DomainSOT(
             ),
         ),
         SOTService(
+            name="communications.campaign_journeys",
+            module="app.services.campaign_journey",
+            implementation_modules=("app.services.campaign_journey_bindings",),
+            owns=("campaign journey validation and read-only preview",),
+            depends_on=(
+                "automation.capability_registry",
+                "sales.fiber_campaign_source",
+                "communications.campaigns",
+                "communications.eligibility",
+                "communications.customer_policy",
+                "tenancy.operator_tenant",
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="campaign journey validation and read-only preview",
+                        role=OwnerRole.POLICY,
+                        input_names=(
+                            "registered events",
+                            "enquiry facts",
+                            "account facts",
+                            "address exclusions",
+                            "customer decisions",
+                            "operator scope",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        "registered events",
+                        "automation.capability_registry",
+                        AuthorityKind.CONTROL_INPUT,
+                        "Automation Center event capabilities",
+                    ),
+                    AuthorityInput(
+                        "enquiry facts",
+                        "sales.fiber_campaign_source",
+                        AuthorityKind.OBSERVATION,
+                        "Signed enquiry, opt-in and lead state",
+                    ),
+                    AuthorityInput(
+                        "account facts",
+                        "communications.campaigns",
+                        AuthorityKind.AUTHORITATIVE_RECORD,
+                        "Current campaign population, account choice and destination",
+                    ),
+                    AuthorityInput(
+                        "address exclusions",
+                        "communications.eligibility",
+                        AuthorityKind.CONTROL_INPUT,
+                        "Marketing suppression ledger",
+                    ),
+                    AuthorityInput(
+                        "customer decisions",
+                        "communications.customer_policy",
+                        AuthorityKind.CONTROL_INPUT,
+                        "Bulk category and channel policy",
+                    ),
+                    AuthorityInput(
+                        "operator scope",
+                        "tenancy.operator_tenant",
+                        AuthorityKind.AUTHORITATIVE_RECORD,
+                        "Operator tenant identity",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="Compile a hypothetical event to Starter inputs in memory only.",
+                    locking="Read current subject facts without reserving delivery.",
+                    idempotency="Stable enrollment per tenant, trigger, journey and subject.",
+                    retries="Recheck capabilities and consent against current evidence.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "unresolved_subject",
+                        "no_explicit_consent",
+                        "suppressed",
+                        "source_excluded",
+                        "invalid_definition",
+                    ),
+                    mapping_owner="Campaign journey admin and preflight adapters",
+                    fail_closed_on=(
+                        "ambiguous subject",
+                        "unknown capability",
+                        "missing permission",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.campaign_journeys",
+                ),
+                steward="customer communications",
+                design_refs=("docs/designs/CAMPAIGNS_MODULE_ADOPTION.md",),
+                test_refs=("tests/test_campaign_journey.py",),
+            ),
+        ),
+        SOTService(
+            name="communications.campaign_journey_drafts",
+            module="app.services.campaign_journey_drafts",
+            owns=("immutable preview journey draft revisions",),
+            depends_on=(
+                "communications.campaign_journeys",
+                "tenancy.operator_tenant",
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="immutable preview journey draft revisions",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=(
+                            "journey definition",
+                            "operator scope",
+                            "prior revision",
+                        ),
+                        canonical_writer="communications.campaign_journey_drafts",
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        "journey definition",
+                        "communications.campaign_journeys",
+                        AuthorityKind.CONTROL_INPUT,
+                        "Validated trigger, purpose, exits and ordered Starter step inputs",
+                    ),
+                    AuthorityInput(
+                        "operator scope",
+                        "tenancy.operator_tenant",
+                        AuthorityKind.AUTHORITATIVE_RECORD,
+                        "Operator tenant identity",
+                    ),
+                    AuthorityInput(
+                        "prior revision",
+                        "communications.campaign_journey_drafts",
+                        AuthorityKind.AUTHORITATIVE_RECORD,
+                        "Latest saved revision and immutable command receipts",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary="Save the definition and audit in one owner command. No runtime event.",
+                    locking="Unique operator, code and revision plus unique operator command ID.",
+                    idempotency="Replay the same actor and payload by command ID.",
+                    retries="Retry contention with the same command. Reload after a stale revision.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "communications.campaign_journey_drafts.invalid_command",
+                        "communications.campaign_journey_drafts.unauthenticated_actor",
+                        "communications.campaign_journey_drafts.invalid_definition",
+                        "communications.campaign_journey_drafts.stale_revision",
+                        "communications.campaign_journey_drafts.command_reused",
+                        "communications.campaign_journey_drafts.concurrent_write",
+                        *owner_command_boundary_error_codes(
+                            "communications.campaign_journey_drafts"
+                        ),
+                    ),
+                    retryable_codes=(
+                        "communications.campaign_journey_drafts.concurrent_write",
+                    ),
+                    mapping_owner="Campaign journey admin and preflight adapters",
+                    fail_closed_on=(
+                        "stale revision",
+                        "actor mismatch",
+                        "unregistered capability",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=("campaign_journey_draft_saved",),
+                    schema_version=1,
+                    delivery_owner="observability.audit_log",
+                    compatibility="Staff audit evidence only. No campaign admission or delivery.",
+                    replay="The same command returns the original revision without a second audit.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.campaign_journey_drafts",
+                ),
+                steward="customer communications",
+                design_refs=("docs/designs/CAMPAIGNS_MODULE_ADOPTION.md",),
+                test_refs=("tests/test_campaign_journey_drafts.py",),
+            ),
+        ),
+        SOTService(
             name="communications.campaigns",
             module="app.services.comms_campaigns",
             owns=(
@@ -2661,13 +2923,138 @@ DOMAIN = DomainSOT(
                 "periodic campaign admission decision",
                 "campaign sender and sequence lifecycle",
                 "campaign audience and recipient delivery state",
+                "committed staff campaign send receipts",
             ),
             depends_on=(
                 "communications.eligibility",
+                "communications.customer_policy",
                 "communications.intents",
                 "communications.team_inbox_campaigns",
             ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="native communication campaign lifecycle",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign",),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="periodic campaign admission decision",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign", "staff review"),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="campaign sender and sequence lifecycle",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=("stored campaign",),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="campaign audience and recipient delivery state",
+                        role=OwnerRole.COMMAND_WRITER,
+                        input_names=(
+                            "stored campaign",
+                            "delivery eligibility",
+                            "staff review",
+                        ),
+                        canonical_writer="communications.campaigns",
+                    ),
+                    ConcernContract(
+                        name="committed staff campaign send receipts",
+                        role=OwnerRole.AUTHORITATIVE_RECORD,
+                        input_names=("stored campaign", "staff review"),
+                        canonical_writer="communications.campaigns",
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="stored campaign",
+                        owner="communications.campaigns",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Campaign, sender, sequence and recipient rows.",
+                    ),
+                    AuthorityInput(
+                        name="delivery eligibility",
+                        owner="communications.eligibility",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Current subscriber opt-in, normalized destination and marketing suppression scope.",
+                    ),
+                    AuthorityInput(
+                        name="staff review",
+                        owner="communications.campaigns",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Owner-signed impact preview bound to staff identity, action, scope and expiry.",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.OWNER_MANAGED,
+                    boundary=(
+                        "Staff send and schedule each enter execute_owner_command once. "
+                        "Receipt, campaign changes and audit evidence commit together; "
+                        "delivery participants only flush. Existing maintenance and "
+                        "worker entry points retain their transaction boundaries."
+                    ),
+                    locking=(
+                        "Actor and request key serialize receipt lookup on PostgreSQL; "
+                        "the campaign row serializes staff scope, cancellation and final transport admission."
+                    ),
+                    idempotency=(
+                        "An exact staff retry with a supplied key returns the stored outcome. "
+                        "Changed input for that key conflicts. Recipient intent keys deduplicate queueing."
+                    ),
+                    retries=(
+                        "Retry after rollback with the same key. A stale confirmation "
+                        "requires a new preview and request key."
+                    ),
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "campaign_create_requires_draft",
+                        "campaign_preview_changed",
+                        "campaign_edit_unavailable",
+                        "campaign_transition_unavailable",
+                        "campaign_idempotency_invalid",
+                        "campaign_idempotency_conflict",
+                        "communications.campaigns.detail_not_found",
+                        "communications.campaigns.reference_not_found",
+                        "communications.campaigns.invalid_input",
+                        "communications.campaigns.state_conflict",
+                        "communications.campaigns.staff_identity_required",
+                        *owner_command_boundary_error_codes("communications.campaigns"),
+                    ),
+                    mapping_owner="Campaign API and admin workspace adapters",
+                    fail_closed_on=(
+                        "stale impact",
+                        "missing staff identity",
+                        "changed replay inputs",
+                    ),
+                ),
+                events=EventContract(
+                    event_types=(
+                        "campaign.send",
+                        "campaign.queue",
+                        "campaign.scheduled",
+                    ),
+                    schema_version=1,
+                    delivery_owner="communications.intents",
+                    compatibility=(
+                        "Campaign intents keep their existing recipient dedupe key. "
+                        "Staff queue and schedule evidence remains in the canonical audit ledger."
+                    ),
+                    replay="An exact staff replay stages neither audit nor delivery again.",
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="communications.campaigns",
+                ),
+                steward="customer communications",
+                design_refs=("docs/designs/CAMPAIGNS_ADMIN_UI.md",),
+                test_refs=("tests/integration/test_campaign_command_retries.py",),
+            ),
             notes=(
+                "Reports aggregate subscriber reach from account consent and delivery policy. "
                 "Owns Sub outbound communication campaigns, not external "
                 "advertising campaigns. External provider campaign IDs are "
                 "lead-origin provenance owned by sales.lead_lifecycle. The "

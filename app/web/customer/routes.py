@@ -4,6 +4,7 @@ import logging
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Annotated
 from urllib.parse import quote_plus, urlsplit
 from uuid import UUID, uuid4
 
@@ -1985,6 +1986,7 @@ def customer_update_profile(
     account_notifications: bool = Form(False),
     usage_notifications: bool = Form(False),
     general_notifications: bool = Form(False),
+    marketing_opt_in: Annotated[bool | None, Form()] = None,
     locale: str | None = Form(None),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -2051,6 +2053,7 @@ def customer_update_profile(
                     account_notifications=account_notifications,
                     usage_notifications=usage_notifications,
                     general_notifications=general_notifications,
+                    marketing_opt_in=marketing_opt_in,
                     locale=locale,
                     enforce_biodata=enforce_biodata,
                 ),

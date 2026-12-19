@@ -342,6 +342,7 @@ def process_provider_observation(
             if row.channel_type == InboxChannelType.website_fiber.value:
                 data = row.normalized_payload
                 request_data: dict[str, object] = {
+                    "fiber_follow_up_opt_in": data.get("fiber_follow_up_opt_in"),
                     "form_version": str(data.get("form_version") or ""),
                     "full_name": str(data.get("full_name") or ""),
                     "phone": str(data["phone"]) if data.get("phone") else None,

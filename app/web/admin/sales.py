@@ -49,8 +49,10 @@ from app.services.file_storage import build_content_disposition
 from app.services.owner_commands import CommandContext
 from app.services.sales import quote_delivery, quote_documents, quote_payment_review
 from app.services.sales import service as sales_service
+from app.web.admin.sales_campaigns import router as campaigns_router
 
 router = APIRouter(prefix="/sales", tags=["web-admin-sales"])
+router.include_router(campaigns_router)
 templates = Jinja2Templates(directory="templates")
 logger = logging.getLogger(__name__)
 
