@@ -1270,6 +1270,11 @@ def quotes_list(
         )
     context = _ctx(request, db, "sales-quotes")
     context.update(state)
+    auth = getattr(request.state, "auth", None) or {}
+    principal_id = auth.get("principal_id")
+    context["table_scope"] = (
+        f"{auth.get('principal_type', 'staff')}:{principal_id}" if principal_id else ""
+    )
     return templates.TemplateResponse("admin/sales/quotes/index.html", context)
 
 

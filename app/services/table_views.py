@@ -25,6 +25,9 @@ PROJECT_POLICY_DOMAIN = SettingDomain.projects
 LEAD_TABLE_KEY = "admin-sales-leads"
 LEAD_POLICY_KEY = "lead_table_columns"
 LEAD_POLICY_DOMAIN = SettingDomain("sales")
+QUOTE_TABLE_KEY = "admin-sales-quotes"
+QUOTE_POLICY_KEY = "quote_table_columns"
+QUOTE_POLICY_DOMAIN = SettingDomain("sales")
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,11 +261,60 @@ LEADS = TableDefinition(
     max_default_columns=30,
 )
 
+QUOTES = TableDefinition(
+    key=QUOTE_TABLE_KEY,
+    module_key="quotes",
+    module_label="Quotes",
+    setting_domain=QUOTE_POLICY_DOMAIN,
+    setting_key=QUOTE_POLICY_KEY,
+    columns=(
+        TableColumn("quote", "Quote"),
+        TableColumn("subscriber", "Subscriber"),
+        TableColumn("lead", "Lead"),
+        TableColumn("status", "Status"),
+        TableColumn("total", "Total"),
+        TableColumn("expires_at", "Expires"),
+        TableColumn("created_at", "Created"),
+        TableColumn("subtotal", "Subtotal"),
+        TableColumn("discount_amount", "Discount Amount"),
+        TableColumn("tax_total", "Tax Total"),
+        TableColumn("currency", "Currency"),
+        TableColumn("project_type", "Project Type"),
+        TableColumn("owner_person_id", "Owner UUID"),
+        TableColumn("sent_at", "Sent At"),
+        TableColumn("updated_at", "Last Updated"),
+        TableColumn("payment_review_status", "Payment Review Status"),
+        TableColumn("payment_reviewed_at", "Payment Reviewed At"),
+        TableColumn("discount_type", "Discount Type"),
+        TableColumn("discount_value", "Discount Value"),
+        TableColumn("discount_applied_at", "Discount Applied At"),
+        TableColumn("tax_rate", "Tax Rate"),
+        TableColumn("is_active", "Active"),
+        TableColumn("quote_id", "Quote UUID"),
+        TableColumn("subscriber_id", "Subscriber UUID"),
+        TableColumn("lead_id", "Lead UUID"),
+        TableColumn("discount_revision", "Discount Revision"),
+        TableColumn("payment_review_revision", "Payment Review Revision"),
+    ),
+    default_columns=(
+        "quote",
+        "subscriber",
+        "lead",
+        "status",
+        "total",
+        "expires_at",
+        "created_at",
+    ),
+    required_columns=frozenset({"quote"}),
+    max_default_columns=27,
+)
+
 TABLES: Mapping[str, TableDefinition] = {
     CUSTOMERS.key: CUSTOMERS,
     SUPPORT_TICKETS.key: SUPPORT_TICKETS,
     PROJECTS.key: PROJECTS,
     LEADS.key: LEADS,
+    QUOTES.key: QUOTES,
 }
 TABLE_MODULES: Mapping[str, TableDefinition] = {
     table.module_key: table for table in TABLES.values()
@@ -341,6 +393,10 @@ def project_policy_error(value: object) -> str | None:
 
 def lead_policy_error(value: object) -> str | None:
     return policy_error(LEADS, value)
+
+
+def quote_policy_error(value: object) -> str | None:
+    return policy_error(QUOTES, value)
 
 
 def policy_from_value(table: TableDefinition, value: object) -> TablePolicy:

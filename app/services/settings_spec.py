@@ -6970,6 +6970,17 @@ SETTINGS_SPECS.append(
         owner_command_only=True,
     )
 )
+SETTINGS_SPECS.append(
+    SettingSpec(
+        domain=SettingDomain("sales"),
+        key="quote_table_columns",
+        env_var=None,
+        value_type=SettingValueType.json,
+        default=table_views.default_policy(table_views.QUOTES).as_setting(),
+        label="Quote list columns",
+        owner_command_only=True,
+    )
+)
 
 # Tombstone historical aliases whose decisions moved to canonical optional
 # feature controls. Core customer-financial lifecycle settings are deleted from
@@ -7076,6 +7087,10 @@ TYPED_JSON_SETTING_VALIDATORS: dict[
         table_views.LEAD_POLICY_DOMAIN,
         table_views.LEAD_POLICY_KEY,
     ): table_views.lead_policy_error,
+    (
+        table_views.QUOTE_POLICY_DOMAIN,
+        table_views.QUOTE_POLICY_KEY,
+    ): table_views.quote_policy_error,
     (SettingDomain("reporting"), "ncc_resolution_sla_rules"): ncc_sla_setting_error,
     (
         SettingDomain.radius,

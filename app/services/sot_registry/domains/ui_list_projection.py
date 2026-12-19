@@ -68,7 +68,7 @@ DOMAIN = DomainSOT(
                 "sales.service",
             ),
             notes=(
-                "Customer, Support ticket, Project, and Lead fields are explicitly registered "
+                "Customer, Support ticket, Project, Lead, and Quote fields are explicitly registered "
                 "from their bounded row projections. Each module's typed setting chooses "
                 "available fields and ordered defaults. Browser choices intersect "
                 "the effective admin policy and never authorize data access."
@@ -83,6 +83,7 @@ DOMAIN = DomainSOT(
                             "supported support ticket list projection",
                             "supported project list projection",
                             "supported lead list data",
+                            "supported quote list data",
                         ),
                     ),
                     ConcernContract(
@@ -93,6 +94,7 @@ DOMAIN = DomainSOT(
                             "supported support ticket list projection",
                             "supported project list projection",
                             "supported lead list data",
+                            "supported quote list data",
                             "audited admin column setting",
                         ),
                     ),
@@ -129,6 +131,15 @@ DOMAIN = DomainSOT(
                         ),
                     ),
                     AuthorityInput(
+                        name="supported quote list data",
+                        owner="sales.service",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "bounded Quote rows, batched subscriber and lead labels, "
+                            "and explicit template cell renderers"
+                        ),
+                    ),
+                    AuthorityInput(
                         name="audited admin column setting",
                         owner="control.settings_spec",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
@@ -136,7 +147,8 @@ DOMAIN = DomainSOT(
                             "subscriber.customer_table_columns and "
                             "support.ticket_table_columns and "
                             "projects.project_table_columns and "
-                            "sales.lead_table_columns typed JSON settings"
+                            "sales.lead_table_columns and "
+                            "sales.quote_table_columns typed JSON settings"
                         ),
                     ),
                 ),
@@ -166,6 +178,7 @@ DOMAIN = DomainSOT(
                     "docs/designs/SUPPORT_TABLE_COLUMNS.md",
                     "docs/designs/PROJECT_TABLE_COLUMNS.md",
                     "docs/designs/LEAD_TABLE_COLUMNS.md",
+                    "docs/designs/QUOTE_TABLE_COLUMNS.md",
                     "docs/SOT_RELATIONSHIP_MAP.md",
                     "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
                 ),
@@ -174,6 +187,7 @@ DOMAIN = DomainSOT(
                     "tests/test_support_ticket_list_ui_contract.py",
                     "tests/test_web_admin_projects_render.py",
                     "tests/playwright/e2e/test_sales_leads.py",
+                    "tests/playwright/e2e/test_sales_quotes.py",
                 ),
             ),
         ),

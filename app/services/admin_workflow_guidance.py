@@ -852,6 +852,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Choose Approve for payment when the estimate is correct, or reject it with a clear reason. Confirm the page shows Approved and the customer notification has been queued.",
         "Send the Quote for review, then use acceptance only after the customer agrees to the commercial terms.",
         notes=(
+            "On the Quotes list, use Columns to select and order approved fields. Reset restores the current defaults. The view is saved for this staff account in this browser; a settings administrator controls the offered fields. Created remains sortable when shown.",
             "A Customer-backed Quote uses the selected Subscriber account directly and does not create a Lead or require a Party binding.",
             "Accepting a Lead-backed Quote converts its reviewed identity and marks that Lead Won; accepting a Customer-backed Quote reuses the existing active Subscriber. Both continue through the same sales-order and implementation workflow.",
             "Typing text alone does not select a recipient. Choose an exact typeahead result; changing the text clears the previous selection.",
@@ -1646,9 +1647,9 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "System administrators",
         "Choose which approved list fields staff can show and which appear by default.",
         ("/admin/system/table-columns",),
-        "Open Settings Hub > Table Columns and choose the module. Customers, Support Tickets, Projects, and Leads each have their own column policy on this page.",
+        "Open Settings Hub > Table Columns and choose the module. Customers, Support Tickets, Projects, Leads, and Quotes each have their own column policy on this page.",
         "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select defaults up to the module limit in the order you want them to appear.",
-        "Keep the required Customer, Ticket ID, Project and Created, or Lead fields among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
+        "Keep the required Customer, Ticket ID, Project and Created, Lead, or Quote fields among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
         "Open the corresponding list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
         notes=(
             "Reading the page requires system settings read permission; saving requires system settings write permission. A stale save is refused so you can reload and review another administrator's change.",

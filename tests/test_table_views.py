@@ -66,6 +66,15 @@ def test_every_lead_column_has_an_explicit_cell_renderer() -> None:
     assert 'data-table-fixed-end class="px-4 py-3"' in template
 
 
+def test_every_quote_column_has_an_explicit_cell_renderer() -> None:
+    template = (ROOT / "templates/admin/sales/quotes/index.html").read_text(
+        encoding="utf-8"
+    )
+    rendered = set(re.findall(r"column\.key == '([^']+)'", template))
+    assert {column.key for column in table_views.QUOTES.columns} <= rendered
+    assert "column_key='created_at'" in template
+
+
 def test_shared_settings_routes_are_registered() -> None:
     routes = {
         (route.path, method)
@@ -297,6 +306,57 @@ def test_lead_policy_preserves_seven_defaults_and_uses_shared_editor() -> None:
             column_order=",".join(keys),
             enabled_columns=("lead", "private_notes"),
             default_columns=("lead",),
+        )
+
+
+def test_quote_policy_preserves_seven_defaults_and_uses_shared_editor() -> None:
+    table = table_views.QUOTES
+    keys = [column.key for column in table.columns]
+    assert table_views.module_definition("quotes") is table
+    assert len(keys) == 27
+    assert len(set(keys)) == len(keys)
+    assert table.default_columns == (
+        "quote",
+        "subscriber",
+        "lead",
+        "status",
+        "total",
+        "expires_at",
+        "created_at",
+    )
+    assert table.required_columns == {"quote"}
+    assert table.max_default_columns == len(keys)
+    assert (
+        setting_section(domain="sales", key="quote_table_columns").url
+        == "/admin/system/table-columns"
+    )
+    assert (
+        table_views.policy_error(
+            table, {"allowed_columns": keys, "default_columns": keys}
+        )
+        is None
+    )
+    policy = table_views.policy_from_form(
+        table,
+        column_order=",".join(keys[::-1]),
+        enabled_columns=("quote", "total", "discount_amount"),
+        default_columns=("quote", "total"),
+    )
+    assert policy.allowed_columns == ("discount_amount", "total", "quote")
+    assert policy.default_columns == ("total", "quote")
+    with pytest.raises(ValueError, match="Required columns"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("quote", "total"),
+            default_columns=("total",),
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("quote", "payment_review_reason"),
+            default_columns=("quote",),
         )
 
 

@@ -12,11 +12,13 @@
    For plain full-page navigation, omit hx_target. Pass hx_target (e.g.
    '#referrals-table') to swap the table in place via HTMX where the page wires
    it up. #}
-{% macro sort_header(list_query, base_url, key, label, entity='items', th_class='px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400', hx_target=None) %}
+{% macro sort_header(list_query, base_url, key, label, entity='items', th_class='px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400', hx_target=None, column_key=None, hidden=False) %}
 {% set _active = list_query.sort_by == key %}
 {% set _dir = 'desc' if _active and list_query.sort_dir == 'asc' else 'asc' %}
 {% set _url = list_query.url(base_url, page=1, sort_by=key, sort_dir=_dir) %}
 <th scope="col"
+    {% if column_key %}data-column-key="{{ column_key }}"{% endif %}
+    {% if hidden %}style="display:none"{% endif %}
     aria-sort="{% if _active %}{{ 'ascending' if list_query.sort_dir == 'asc' else 'descending' }}{% else %}none{% endif %}"
     class="{{ th_class }}">
     <a class="group inline-flex items-center gap-1.5 rounded-sm hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:hover:text-slate-200 dark:focus-visible:ring-offset-slate-900"

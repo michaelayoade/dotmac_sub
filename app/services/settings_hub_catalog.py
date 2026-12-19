@@ -178,6 +178,8 @@ def setting_section(*, domain: str, key: str) -> SettingsSection:
         section_id = "table-columns"
     elif domain == "sales" and key == "lead_table_columns":
         section_id = "table-columns"
+    elif domain == "sales" and key == "quote_table_columns":
+        section_id = "table-columns"
     elif domain == "radius" and key.startswith("test_connection_"):
         section_id = "test-connection"
     elif domain == "network":
