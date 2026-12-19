@@ -1600,14 +1600,18 @@ def oncall_rotation_member_delete(
     )
 
 
-def _bulk_history_actor(request: Request) -> UUID:
+def _require_bulk_history_staff(request: Request) -> None:
     auth = getattr(request.state, "auth", {})
-    principal_id = auth.get("principal_id") if isinstance(auth, Mapping) else None
+    if not isinstance(auth, Mapping) or auth.get("principal_type") != "system_user":
+        raise HTTPException(
+            status_code=401, detail="Sign in as staff to view bulk sends."
+        )
+    principal_id = auth.get("principal_id")
     try:
-        return UUID(str(principal_id))
+        UUID(str(principal_id))
     except (TypeError, ValueError) as exc:
         raise HTTPException(
-            status_code=401, detail="Sign in to view your bulk sends."
+            status_code=401, detail="Sign in as staff to view bulk sends."
         ) from exc
 
 
@@ -1632,7 +1636,7 @@ def notification_bulk_history(
 ) -> HTMLResponse:
     from app.web.admin import get_current_user, get_sidebar_stats
 
-    actor_id = _bulk_history_actor(request)
+    _require_bulk_history_staff(request)
     try:
         list_query = customer_bulk_messages.build_history_query(
             search=search,
@@ -1646,7 +1650,6 @@ def notification_bulk_history(
         result = customer_bulk_messages.history(
             db=db,
             query=customer_bulk_messages.BulkHistoryQuery(
-                actor_id=actor_id,
                 list_query=list_query,
             ),
         )
@@ -1687,13 +1690,12 @@ def notification_bulk_history_detail(
 ) -> HTMLResponse:
     from app.web.admin import get_current_user, get_sidebar_stats
 
-    actor_id = _bulk_history_actor(request)
+    _require_bulk_history_staff(request)
     try:
         detail = customer_bulk_messages.history_detail(
             db=db,
             query=customer_bulk_messages.BulkHistoryDetailQuery(
                 request_id=request_id,
-                actor_id=actor_id,
                 list_query=customer_bulk_messages.build_recipient_query(
                     search=search,
                     status=status or None,

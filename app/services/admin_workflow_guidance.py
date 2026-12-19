@@ -1108,6 +1108,22 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         ),
     ),
     _guide(
+        "ncc-regulatory-pack",
+        "Reports",
+        "Review NCC annual financials",
+        "Finance and compliance staff",
+        "Review the ERP figures for Section F of the annual NCC return.",
+        (),
+        "Open Reports, choose NCC Regulatory Pack, then select Financial Report. Choose a reporting year and select View report. The default is the last completed calendar year.",
+        "Confirm the period and the financial position date. Expand the tables for profit or loss, assets, liabilities, equity, and expenses.",
+        "Review missing amounts or balance warnings against the source report in ERP. Confirm the account categories against NCC requirements before filing.",
+        "Use Print / Save PDF for a copy of the financial report, or View JSON for the pack data for the selected year.",
+        route_templates=("/admin/reports/ncc-pack",),
+        notes=(
+            "The Overview shows availability for all returns. The financial report can load when another return is unavailable.",
+        ),
+    ),
+    _guide(
         "support-csat-report",
         "Support",
         "Review support CSAT",
@@ -1501,7 +1517,7 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Before a controlled payment email adoption, review the receipt and invoice-paid comparison report, including both template IDs, purpose, conditions, and active state.",
         "An authorized operator can copy both reviewed payment email templates once, then rerun the comparison. Resolve conflicts before retrying; customer delivery uses the current templates until the separate cutover.",
         notes=(
-            "Bulk history shows sends initiated by your signed-in staff account. Initiated at is when the system accepted the send request; provider acceptance is not confirmed delivery. Filter by template or reference, channel, status, and UTC request dates.",
+            "Bulk history shows receipt-backed sends from all staff members. Each row names the initiating staff member from their account when available. Initiated at is when the system accepted the send request; provider acceptance is not confirmed delivery. Filter by template or reference, channel, status, and UTC request dates.",
             "An Incomplete evidence row means receipt metadata or linked delivery evidence is missing. Unknown totals are not zero deliveries. Other sends remain accessible; contact an administrator to reconcile the evidence without resending messages.",
             "Open Details for recipient outcomes. Search recipients or filter their delivery status, then use Previous, Next, and the Rows selector below the table. Filters apply before pagination; the summary totals always cover the complete send. Suppressed and skipped totals are separate from delivery failures.",
             "After the reviewed payment email cutover, Template Studio's published versions own receipt and invoice-paid email wording. The old email content is sealed; notification purpose, conditions, and active routing remain in Sub.",
@@ -2435,6 +2451,16 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             permission="reports:ncc:export",
         ),
     ),
+    "ncc-regulatory-pack": (
+        _action("select-financial-year", "Select a reporting year", 0),
+        _action("review-ncc-financials", "Review the annual financial figures", 1, 2),
+        _action(
+            "export-ncc-financials",
+            "Print the financial report or view JSON",
+            3,
+            permission="reports:ncc:export",
+        ),
+    ),
     "support-csat-report": (
         _action("filter-csat", "Filter CSAT evidence", 0),
         _action("investigate-csat", "Investigate a CSAT response", 1),
@@ -3098,6 +3124,7 @@ HELP_NAVIGATION: tuple[AdminHelpNavigationSection, ...] = (
             "regional-performance-report",
             "ticket-sla-report",
             "ncc-complaints-report",
+            "ncc-regulatory-pack",
             "support-csat-report",
         ),
         any_permissions=(
@@ -3181,6 +3208,7 @@ HELP_GUIDE_VIEW_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "customer-retention-report": ("reports:billing:read",),
     "regional-performance-report": ("reports:billing:read",),
     "ncc-complaints-report": ("reports:ncc:read",),
+    "ncc-regulatory-pack": ("reports:ncc:read",),
     "support-csat-report": ("reports:support:read",),
     "customer-regions": ("gis:map:view",),
 }

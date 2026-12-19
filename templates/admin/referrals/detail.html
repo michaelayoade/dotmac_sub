@@ -130,7 +130,7 @@
 
                 {% if row.can_issue %}
                 <form method="post" action="/admin/referrals/{{ row.id }}/issue-reward"
-                      onsubmit="return confirm('Issue {{ row.reward }} to {{ row.referrer }} as an account credit? This creates auditable credit-note and ledger evidence and cannot double-credit.');">
+                      onsubmit="return confirm({{ ('Issue ' ~ row.reward ~ ' to ' ~ row.referrer ~ ' as an account credit? This creates auditable credit-note and ledger evidence and cannot double-credit.') | tojson | forceescape }});">
                     {% include "components/forms/csrf_input.html" %}
                     <button type="submit"
                             class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-emerald-700 transition-colors">

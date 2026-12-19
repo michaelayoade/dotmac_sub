@@ -37,6 +37,7 @@ from app.services import crm_reporting as crm_reporting_service
 from app.services import (
     display_format,
     ncc_filing,
+    ncc_financial_report,
     ncc_workbook,
     team_inbox_assignment,
     team_inbox_outbound,
@@ -3475,8 +3476,31 @@ def reports_ncc_pack_page(
     as_of: str | None = None,
     year: int | None = None,
     db: Session = Depends(get_db),
+    tab: str | None = None,
 ):
     from app.web.admin import get_current_user, get_sidebar_stats
+
+    if tab == "financials":
+        try:
+            report = ncc_financial_report.query_report(
+                db=db,
+                query=ncc_financial_report.FinancialReportQuery(
+                    year=year, date_from=date_from, date_to=date_to, as_of=as_of
+                ),
+            )
+        except ncc_financial_report.FinancialReportError as exc:
+            raise HTTPException(status_code=422, detail=exc.message) from exc
+        return templates.TemplateResponse(
+            "admin/reports/ncc_financials.html",
+            {
+                "request": request,
+                "active_page": "reports-ncc-pack",
+                "active_menu": "reports",
+                "current_user": get_current_user(request),
+                "sidebar_stats": get_sidebar_stats(db),
+                "report": report,
+            },
+        )
 
     start, end = _ncc_pack_window(date_from, date_to)
     pack = ncc_pack_service.build_regulatory_pack(

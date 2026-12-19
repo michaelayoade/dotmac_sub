@@ -6,7 +6,7 @@ not an admission decision: the permanent drain retries accepted work.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -14,7 +14,7 @@ from typing import Literal, cast, get_args
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import bindparam, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
@@ -59,6 +59,86 @@ OWNER = "communications.customer_bulk_messages"
 CONCERN = "durable customer bulk message admission and materialization"
 LEASE = timedelta(minutes=15)
 MAX_ATTEMPTS = 3
+
+
+@dataclass(frozen=True)
+class BulkNotificationActorsQuery:
+    notification_ids: tuple[UUID, ...]
+
+
+def actor_ids_for_notifications(
+    db: Session, *, query: BulkNotificationActorsQuery
+) -> dict[UUID, UUID]:
+    """Resolve exact notification membership from durable bulk-send receipts."""
+    if not query.notification_ids:
+        return {}
+    wanted = set(query.notification_ids)
+    evidence: dict[UUID, set[UUID]] = {}
+    candidates: Iterable[tuple[object, object, object]]
+    if db.get_bind().dialect.name == "postgresql":
+        statement = text(
+            """
+            SELECT member.value AS notification_id, j.owner_actor_id AS actor_id,
+                   j.payload_json->>'actor_id' AS receipt_actor_id
+            FROM system_jobs j
+            CROSS JOIN LATERAL json_array_elements_text(
+                CASE WHEN json_typeof(j.payload_json->'counts'->'notification_ids') = 'array'
+                     THEN j.payload_json->'counts'->'notification_ids'
+                     ELSE CAST('[]' AS json) END
+            ) member(value)
+            WHERE j.job_type = :job_type AND member.value IN :notification_ids
+            """
+        ).bindparams(bindparam("notification_ids", expanding=True))
+        rows = db.execute(
+            statement,
+            {
+                "job_type": JOB_TYPE,
+                "notification_ids": [str(item) for item in wanted],
+            },
+        ).mappings()
+        candidates = (
+            (
+                row["notification_id"],
+                row["actor_id"],
+                row["receipt_actor_id"],
+            )
+            for row in rows
+        )
+    else:
+        # SQLite is the non-authoritative fast unit lane.
+        jobs = db.query(SystemJob).filter(SystemJob.job_type == JOB_TYPE).all()
+        parsed: list[tuple[str, str | None, object]] = []
+        for job in jobs:
+            payload = job.payload_json
+            if not isinstance(payload, dict):
+                continue
+            counts = payload.get("counts")
+            if not isinstance(counts, dict):
+                continue
+            notification_ids = counts.get("notification_ids")
+            if not isinstance(notification_ids, list):
+                continue
+            parsed.extend(
+                (notification_id, job.owner_actor_id, payload.get("actor_id"))
+                for notification_id in notification_ids
+                if isinstance(notification_id, str)
+            )
+        candidates = iter(parsed)
+    for raw_notification_id, raw_actor_id, receipt_actor_id in candidates:
+        if not raw_actor_id or raw_actor_id != receipt_actor_id:
+            continue
+        try:
+            notification_id = UUID(str(raw_notification_id))
+            actor_id = UUID(str(raw_actor_id))
+        except (TypeError, ValueError):
+            continue
+        if notification_id in wanted:
+            evidence.setdefault(notification_id, set()).add(actor_id)
+    return {
+        notification_id: next(iter(actor_ids))
+        for notification_id, actor_ids in evidence.items()
+        if len(actor_ids) == 1
+    }
 
 
 @dataclass(frozen=True)
@@ -457,7 +537,6 @@ BULK_HISTORY_LIST = ListDefinition(
 
 @dataclass(frozen=True)
 class BulkHistoryQuery:
-    actor_id: UUID
     list_query: ListQuery
 
 
@@ -525,7 +604,6 @@ def build_recipient_query(
 @dataclass(frozen=True)
 class BulkHistoryDetailQuery:
     request_id: UUID
-    actor_id: UUID
     list_query: ListQuery = field(default_factory=build_recipient_query)
 
 
@@ -543,7 +621,9 @@ class BulkHistoryDetailPage:
 _HISTORY_SCOPE_SQL = """
 WITH scoped AS (
     SELECT j.id AS record_id, j.job_id AS request_id, j.payload_json AS payload,
-           j.created_at, t.name AS template_name,
+           j.created_at, t.name AS template_name, j.owner_actor_id AS sender_ref,
+           COALESCE(NULLIF(btrim(u.display_name), ''),
+                    NULLIF(btrim(concat_ws(' ', u.first_name, u.last_name)), '')) AS sender_name,
            substring(COALESCE(j.payload_json->>'accepted_at',''),1,19) || '.' ||
            rpad(COALESCE(substring(j.payload_json->>'accepted_at' FROM '[.]([0-9]+)'),''),6,'0') AS initiated_key,
            COALESCE(
@@ -558,7 +638,9 @@ WITH scoped AS (
     LEFT JOIN notification_templates t ON t.id = CASE
       WHEN j.payload_json->'spec'->>'template_id' ~ :uuid_pattern
       THEN CAST(j.payload_json->'spec'->>'template_id' AS uuid) END
-    WHERE j.job_type = :job_type AND j.owner_actor_id = :actor_id
+    LEFT JOIN system_users u ON u.id = CASE
+      WHEN j.owner_actor_id ~ :uuid_pattern THEN CAST(j.owner_actor_id AS uuid) END
+    WHERE j.job_type = :job_type
       AND (:request_id = '' OR j.job_id = :request_id OR j.id = CAST(NULLIF(:request_id,'') AS uuid))
       AND (:channel = '' OR j.payload_json->'spec'->>'channel' = :channel)
       AND (:date_from = '' OR substring(j.payload_json->>'accepted_at',1,10) >= :date_from)
@@ -634,7 +716,8 @@ _RECIPIENT_EVIDENCE_SQL = """
 )
 """
 _SUMMARY_COLUMNS_SQL = """
-SELECT p.record_id, p.request_id, p.created_at, p.template_name, p.basic_valid,
+SELECT p.record_id, p.request_id, p.created_at, p.template_name,
+       p.sender_ref, p.sender_name, p.basic_valid,
        p.missing, p.delivered, p.failed, p.pending, p.canceled, p.first_sent_at,
        p.initiated_key,
        json_build_object(
@@ -667,11 +750,10 @@ _UUID_PATTERN = (
 
 
 def _history_params(
-    *, actor_id: UUID, query: ListQuery, request_id: UUID | None = None
+    *, query: ListQuery, request_id: UUID | None = None
 ) -> dict[str, str | int]:
     return {
         "job_type": JOB_TYPE,
-        "actor_id": str(actor_id),
         "request_id": str(request_id) if request_id else "",
         "uuid_pattern": _UUID_PATTERN,
         "search": query.search or "",
@@ -695,6 +777,17 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
         reference = UUID(str(record["request_id"]))
     except ValueError:
         reference = UUID(str(record["record_id"]))
+    sender_ref = record.get("sender_ref")
+    try:
+        sender_id = UUID(str(sender_ref)) if sender_ref else None
+    except ValueError:
+        sender_id = None
+    sender_name = record.get("sender_name")
+    canonical_sender_name = (
+        sender_name.strip()
+        if isinstance(sender_name, str) and sender_name.strip()
+        else None
+    )
     try:
         receipt = BulkHistoryReceiptEvidence.model_validate(record["receipt_evidence"])
     except ValidationError:
@@ -704,6 +797,8 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
         )
         return BulkHistoryRow(
             request_id=reference,
+            sender_id=sender_id,
+            sender_name=canonical_sender_name,
             template_id=None,
             template_name="Invalid bulk-send receipt",
             channel=None,
@@ -736,6 +831,8 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
         )
     return BulkHistoryRow(
         request_id=reference,
+        sender_id=sender_id,
+        sender_name=canonical_sender_name,
         template_id=receipt.template_id,
         template_name=str(record["template_name"] or "Unavailable template"),
         channel=receipt.channel,
@@ -769,7 +866,7 @@ def history(db: Session, *, query: BulkHistoryQuery) -> BulkHistoryPage:
     list_query = query.list_query
     if list_query.definition != BULK_HISTORY_LIST:
         raise _error("invalid_command", "Invalid bulk history list definition.")
-    params = _history_params(actor_id=query.actor_id, query=list_query)
+    params = _history_params(query=list_query)
     status_filter = bool(list_query.filter_value("status"))
     count_sql = _sql_join(
         _HISTORY_SCOPE_SQL,
@@ -825,7 +922,6 @@ def history_detail(
     if list_query.definition != BULK_RECIPIENT_LIST:
         raise _error("invalid_command", "Invalid bulk recipient list definition.")
     params = _history_params(
-        actor_id=query.actor_id,
         query=build_history_query(),
         request_id=query.request_id,
     )

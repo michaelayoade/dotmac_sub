@@ -126,6 +126,11 @@
     <script>
     var gisMap, markerGroup, areaGroup, overlayControl, overlayMaps = {}, allMarkers = [];
     var overlayAlertBox, overlayAlertList;
+    function escapeHtml(value) {
+        var node = document.createElement('span');
+        node.textContent = value == null ? '' : String(value);
+        return node.innerHTML;
+    }
     var MARKER_COLORS = {pop: '#f59e0b', address: '#3b82f6', customer: '#10b981', asset: '#8b5cf6', site: '#ef4444', custom: '#6b7280'};
     var AREA_COLORS = {coverage: '#10b981', service_area: '#0ea5e9', region: '#8b5cf6', custom: '#64748b'};
     document.addEventListener('DOMContentLoaded', function() {
@@ -150,7 +155,7 @@
                 iconAnchor: [8, 8]
             });
             var marker = L.marker([m.lat, m.lon], {icon: icon})
-                .bindPopup('<strong>' + (m.name || 'Unnamed') + '</strong><br><span style="color:' + color + '">' + m.type + '</span><br><a href="/admin/gis/locations/' + m.id + '/edit" style="color:#3b82f6">Edit</a>');
+                .bindPopup('<strong>' + escapeHtml(m.name || 'Unnamed') + '</strong><br><span style="color:' + color + '">' + escapeHtml(m.type) + '</span><br><a href="/admin/gis/locations/' + m.id + '/edit" style="color:#3b82f6">Edit</a>');
             marker._gisType = m.type;
             allMarkers.push(marker);
             markerGroup.addLayer(marker);
@@ -165,8 +170,8 @@
                 onEachFeature: function(f, layer) {
                     var props = f.properties || {};
                     layer.bindPopup(
-                        '<strong>' + (props.name || 'Unnamed area') + '</strong><br>' +
-                        '<span style="color:' + color + '">' + areaType.replace('_', ' ') + '</span><br>' +
+                        '<strong>' + escapeHtml(props.name || 'Unnamed area') + '</strong><br>' +
+                        '<span style="color:' + color + '">' + escapeHtml(areaType.replace('_', ' ')) + '</span><br>' +
                         '<a href="/admin/gis/areas/' + props.id + '/edit" style="color:#3b82f6">Edit</a>'
                     );
                 }
@@ -236,16 +241,16 @@
                     },
                     onEachFeature: function(feature, layer) {
                         var props = feature.properties || {};
-                        var lines = ['<strong>' + (props.name || layerMeta.name) + '</strong>'];
-                        if (props.location_type) lines.push('Type: ' + props.location_type);
-                        if (props.area_type) lines.push('Area: ' + props.area_type.replace('_', ' '));
+                        var lines = ['<strong>' + escapeHtml(props.name || layerMeta.name) + '</strong>'];
+                        if (props.location_type) lines.push('Type: ' + escapeHtml(props.location_type));
+                        if (props.area_type) lines.push('Area: ' + escapeHtml(props.area_type.replace('_', ' ')));
                         layer.bindPopup(lines.join('<br>'));
                     }
                 });
-                overlayMaps[layerMeta.name] = overlay;
+                overlayMaps[escapeHtml(layerMeta.name)] = overlay;
                 overlay.addTo(gisMap);
                 if (overlayControl) {
-                    overlayControl.addOverlay(overlay, layerMeta.name);
+                    overlayControl.addOverlay(overlay, escapeHtml(layerMeta.name));
                 }
                 fitAllMapData();
             })
