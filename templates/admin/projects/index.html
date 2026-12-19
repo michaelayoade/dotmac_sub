@@ -355,3 +355,8 @@ function projectsGantt() {
 }
 </script>
 {% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="/static/js/table-views.js" defer></script>
+{% endblock %}

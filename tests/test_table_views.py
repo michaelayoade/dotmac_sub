@@ -17,6 +17,7 @@ from app.services.settings_hub_catalog import setting_section
 from app.services.status_presentation import (
     account_status_presentation,
     customer_connectivity_status_presentation,
+    project_status_presentation,
     ticket_status_presentation,
 )
 from app.services.web_customer_lists import build_customer_list_query
@@ -46,6 +47,14 @@ def test_every_support_column_has_an_explicit_cell_and_csv_renderer() -> None:
     rendered = set(re.findall(r"column\.key == '([^']+)'", template))
     assert {column.key for column in table_views.SUPPORT_TICKETS.columns} <= rendered
     assert "def _ticket_csv_value(" in service
+
+
+def test_every_project_column_has_an_explicit_cell_renderer() -> None:
+    template = (ROOT / "templates/admin/projects/_table.html").read_text(
+        encoding="utf-8"
+    )
+    rendered = set(re.findall(r"column\.key == '([^']+)'", template))
+    assert {column.key for column in table_views.PROJECTS.columns} <= rendered
 
 
 def test_shared_settings_routes_are_registered() -> None:
@@ -149,8 +158,8 @@ def test_support_policy_preserves_eight_defaults_and_uses_shared_editor() -> Non
     )
     assert policy.allowed_columns == (
         "external_reference",
-        "status",
         "title",
+        "status",
         "number",
     )
     with pytest.raises(ValueError, match="Required columns"):
@@ -169,6 +178,68 @@ def test_support_policy_preserves_eight_defaults_and_uses_shared_editor() -> Non
         )
 
 
+def test_project_policy_preserves_nine_defaults_and_uses_shared_editor() -> None:
+    table = table_views.PROJECTS
+    keys = [column.key for column in table.columns]
+    assert table_views.module_definition("projects") is table
+    assert len(keys) == 31
+    assert len(set(keys)) == len(keys)
+    assert table.default_columns == (
+        "project",
+        "customer",
+        "type",
+        "region",
+        "status",
+        "priority",
+        "manager",
+        "due_at",
+        "created",
+    )
+    assert table.max_default_columns == len(keys)
+    assert (
+        table_views.policy_error(
+            table,
+            {
+                "allowed_columns": keys,
+                "default_columns": keys,
+            },
+        )
+        is None
+    )
+    assert table.required_columns == {"project", "created"}
+    assert (
+        setting_section(domain="projects", key="project_table_columns").url
+        == "/admin/system/table-columns"
+    )
+    policy = table_views.policy_from_form(
+        table,
+        column_order=",".join(keys[::-1]),
+        enabled_columns=("project", "created", "customer", "external_reference"),
+        default_columns=("project", "created"),
+    )
+    assert policy.allowed_columns == (
+        "external_reference",
+        "created",
+        "customer",
+        "project",
+    )
+    assert policy.default_columns == ("created", "project")
+    with pytest.raises(ValueError, match="Required columns"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("project", "created"),
+            default_columns=("project",),
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        table_views.policy_from_form(
+            table,
+            column_order=",".join(keys),
+            enabled_columns=("project", "created", "description"),
+            default_columns=("project", "created"),
+        )
+
+
 def test_customer_table_renders_only_admin_approved_fields() -> None:
     policy = table_views.TablePolicy(
         allowed_columns=("customer", "billing_status", "account", "region"),
@@ -178,7 +249,9 @@ def test_customer_table_renders_only_admin_approved_fields() -> None:
         search=None, status=None, customer_type=None, nas_id=None, pop_site_id=None
     )
     templates = Jinja2Templates(directory=str(ROOT / "templates"))
-    templates.env.filters["local_datetime"] = lambda value: str(value)
+    templates.env.filters["app_datetime"] = lambda value, _format, fallback: (
+        str(value) if value else fallback
+    )
     customer = {
         "id": "customer-example",
         "type": "person",
@@ -289,3 +362,47 @@ def test_support_table_omits_admin_disabled_cells() -> None:
     assert 'data-column-key="external_reference"' not in html
     assert "PRIVATE-REFERENCE" not in html
     assert 'aria-label="Select all tickets on this page"' in html
+
+
+def test_project_table_omits_admin_disabled_cells() -> None:
+    policy = table_views.TablePolicy(
+        allowed_columns=("project", "created", "status"),
+        default_columns=("project", "created"),
+    )
+    templates = Jinja2Templates(directory=str(ROOT / "templates"))
+    templates.env.globals["project_status_presentation"] = project_status_presentation
+    templates.env.filters["app_datetime"] = lambda value, _format, fallback, **_kw: (
+        str(value) if value else fallback
+    )
+    project = SimpleNamespace(
+        id="project-example",
+        number="PRJ-123",
+        code="PRJ-123",
+        name="Example project",
+        status="open",
+        created_at=datetime.now(UTC),
+        external_reference="PRIVATE-REFERENCE",
+    )
+    columns = table_views.ordered_columns(table_views.PROJECTS, policy)
+    html = templates.env.get_template("admin/projects/_table.html").render(
+        projects=[project],
+        page=1,
+        has_next_page=False,
+        previous_page_url="/admin/projects?page=1",
+        next_page_url="/admin/projects?page=2",
+        staff_lookup={},
+        service_team_lookup={},
+        table_key=table_views.PROJECT_TABLE_KEY,
+        table_scope="system_user:test",
+        table_policy=policy,
+        table_required_columns=["project", "created"],
+        table_columns=columns,
+        picker_columns=[
+            {"key": column.key, "label": column.label} for column in columns
+        ],
+    )
+    assert html.count('data-column-key="') == 2 * len(policy.allowed_columns)
+    assert 'data-table-picker="admin-projects"' in html
+    assert 'data-table-export-cookie="project_columns"' in html
+    assert 'data-column-key="external_reference"' not in html
+    assert "PRIVATE-REFERENCE" not in html

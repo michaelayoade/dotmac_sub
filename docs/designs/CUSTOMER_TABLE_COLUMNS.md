@@ -13,7 +13,7 @@ The `subscriber.customer_table_columns` setting, written through the audited
 ordered `default_columns`. Its typed JSON validator requires unique, supported
 keys; default keys must be allowed, and Customer must remain present. The
 Settings Hub's **Table Columns** card opens `/admin/system/table-columns`.
-The page selects a registered module, currently Customers, and uses the same
+The page selects a registered module and uses the same
 editor for each module's policy. It requires `system:settings:read` to view and
 `system:settings:write` to save. It uses the owner's optimistic fingerprint to
 refuse a stale editor submission. The former customer-specific GET URL redirects
@@ -42,8 +42,8 @@ the current picker needs a cell for every allowed field in a page, enabling
 more fields does not reduce list query work. Measure the bounded page as more
 expensive derived fields are proposed.
 
-The catalog registry also serves Support Tickets and can accept another module
-key later, such as Projects. Each module provides its own approved field definitions, typed
+The catalog registry also serves Support Tickets and Projects and can accept another module
+key later. Each module provides its own approved field definitions, typed
 policy setting, permission gate, bounded row projection, and cell renderers.
 It then appears as another section on the same Table Columns page. The shared
 picker and settings editor consume that contract.

@@ -8713,7 +8713,7 @@
         "app/services/sales/service.py:163",
         "app/services/sales/service.py:676",
         "app/services/sot_registry/domains/notifications_communications.py:5728",
-        "app/services/sot_registry/domains/support_operations.py:2172",
+        "app/services/sot_registry/domains/support_operations.py:2173",
         "app/services/sot_registry/domains/support_operations.py:71",
         "app/services/staff_provisioning.py:138",
         "app/services/staff_provisioning.py:435",
@@ -8730,7 +8730,7 @@
         "app/services/support.py:5389",
         "app/services/table_config.py:761",
         "app/services/table_config.py:913",
-        "app/services/table_views.py:74",
+        "app/services/table_views.py:78",
         "app/services/team_inbox_contact_context.py:271",
         "app/services/team_inbox_contact_context.py:282",
         "app/services/team_inbox_contact_links.py:1074",
@@ -16836,6 +16836,31 @@
     },
     {
       "domain": "projects",
+      "key": "project_table_columns",
+      "kind": "registered",
+      "tab": "system",
+      "section": "table-columns",
+      "destination": "/admin/system/table-columns",
+      "source": "app/services/settings_spec.py:6952",
+      "metadata": {
+        "domain": "projects",
+        "key": "project_table_columns",
+        "env_var": "None",
+        "value_type": "json",
+        "default": "table_views.default_policy(table_views.PROJECTS).as_setting()",
+        "label": "Project list columns",
+        "owner_command_only": "True",
+        "setting_domain_owner": "provisioning_operations",
+        "write_owner": "control.settings_form_updates",
+        "previous_editor": "/admin/system/settings?domain=projects"
+      },
+      "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
+      "source_references": [
+        "app/services/table_views.py:23"
+      ]
+    },
+    {
+      "domain": "projects",
       "key": "selfserve_quote_base_fee",
       "kind": "registered",
       "tab": "operations",
@@ -20122,7 +20147,7 @@
         "default": "table_views.default_policy(table_views.SUPPORT_TICKETS).as_setting()",
         "label": "Support ticket list columns",
         "owner_command_only": "True",
-        "setting_domain_owner": "Declared by specialised owner",
+        "setting_domain_owner": "support_operations",
         "write_owner": "control.settings_form_updates",
         "previous_editor": "/admin/system/settings?domain=support"
       },
@@ -35658,9 +35683,9 @@
     "app/services/domain_settings.py": "70b8dd51fdd242f22a690d98c947d5b730dbf2578b83629237b29478ca6c4846",
     "app/services/email.py": "18409e20bd4b2a6b16abce7e4106ced0f43eb02af4c2d3d71b05edba30feb2bb",
     "app/services/module_manager.py": "196470f7bcb7e0379299cfb2949feca7902e08caed30e1f41cf6f86cb059f693",
-    "app/services/settings_hub_catalog.py": "6d84f7bbc58fd9f3f258fb6a3f27aa4d91d6d393a13b75eda1a1deda268098b4",
+    "app/services/settings_hub_catalog.py": "7c4b2b8640d36aaf85a9918dc29e550b7eab041badd8bf4c1f871a80ffdc342b",
     "app/services/settings_seed.py": "9a5b807479b66727e86efbd099363883d5ab00de492261c5694d2deef10d5be9",
-    "app/services/settings_spec.py": "81e79c77f197c0439b77c5531a3237ad83ff6d4c7dc9b0b7de6dd1d8569af99d",
+    "app/services/settings_spec.py": "578dbb180de0daaa7346f108fd6bcd8b9b0ad2711a7afb68c2abf7bfff88ff56",
     "app/services/settings_specs/provisioning.py": "da877ea04ad11ad814570053aa49419f3d5dbad575a72fbabc2e09b2078578fc",
     "app/services/settings_specs/router_health.py": "8cb838c286d346e019539ec6970b3df20c2cb37e262a5e4690a395bc103aec27",
     "app/services/support_ticket_settings.py": "f8e4d97f5952f80610c25c0cc98e83d62dafea86c0f6bfe4c452e00504afc980",
@@ -35838,6 +35863,13 @@
       "old": "/admin/system/settings?domain=projects",
       "new": "/admin/system/settings-hub/edit/projects",
       "tab": "operations",
+      "status": "Old route removed; update caller to the section-specific form"
+    },
+    {
+      "method": "GET/POST",
+      "old": "/admin/system/settings?domain=projects",
+      "new": "/admin/system/table-columns",
+      "tab": "system",
       "status": "Old route removed; update caller to the section-specific form"
     },
     {

@@ -811,6 +811,7 @@ WORKFLOW_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Assign an active vendor through the vendor workflow when its work record is active and in draft.",
         "Review the project type, status, priority, team, schedule, and customer before saving. For physical work, open the Fiber or Radio engineering links, publish the approval policy, draft the exact project/task scope and acceptance criteria, obtain review of that revision, then use Issue infrastructure work.",
         notes=(
+            "On the Projects list, use Columns to choose and order approved fields. Reset restores the current Project defaults. Your view is saved for this staff account in this browser; a settings administrator controls which fields are offered. CSV export follows the selected order.",
             "The visible customer label is search text; the selected customer account is the identity saved with the project.",
             "Typing an infrastructure name alone does not select it. Changing the search clears the previous selection; use Clear infrastructure to remove it.",
             "For an older unscoped project, review and save its infrastructure and vendor-enabled template. Do not guess the target from the project name.",
@@ -1642,14 +1643,14 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "System administrators",
         "Choose which approved list fields staff can show and which appear by default.",
         ("/admin/system/table-columns",),
-        "Open Settings Hub > Table Columns and choose the module. Customers and Support Tickets each have their own column policy on this page.",
-        "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select up to eight defaults in the order you want them to appear.",
-        "Keep the required Customer or Ticket ID field among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
+        "Open Settings Hub > Table Columns and choose the module. Customers, Support Tickets, and Projects each have their own column policy on this page.",
+        "Review the supported fields. Enable the fields staff may choose, drag them into the intended picker order, and select defaults up to the module limit in the order you want them to appear.",
+        "Keep the required Customer, Ticket ID, or Project and Created fields among the module defaults, then save and reopen the module to verify the allowed fields and default order.",
         "Open the corresponding list to check the picker. Existing staff choices keep their order where still allowed; Reset adopts the current defaults.",
         notes=(
             "Reading the page requires system settings read permission; saving requires system settings write permission. A stale save is refused so you can reload and review another administrator's change.",
-            "Customer, NAS / Location, Ticket ID, and Due Date include grouped facts or indicators. Disabling a separate field does not remove the same fact from a grouped column.",
-            "The setting changes list presentation only. It does not change filters or access permissions. Support ticket exports continue to follow selected, admin-approved columns.",
+            "Customer, NAS / Location, Ticket ID, Due Date, and Project include grouped facts or indicators. Disabling a separate field does not remove the same fact from a grouped column.",
+            "The setting changes list presentation only. It does not change filters or access permissions. Support ticket and Project exports follow selected, admin-approved columns.",
         ),
     ),
     _guide(

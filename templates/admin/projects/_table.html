@@ -1,41 +1,71 @@
 {% from "admin/projects/_components.html" import project_status_badge, project_priority_badge, staff_name %}
 
+<div class="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-1 pb-3 dark:border-slate-700">
+    <p class="text-sm text-slate-600 dark:text-slate-300">Choose the fields and order for your project list.</p>
+    {% set picker_label = 'Project list columns' %}
+    {% set table_export_cookie = 'project_columns' %}
+    {% include "components/ui/table_column_picker.html" %}
+</div>
+
 <div class="overflow-x-auto rounded-lg border border-slate-200/70 dark:border-slate-700/70">
-    <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
+    <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-700"
+           data-table-view="{{ table_key }}" data-selection-enabled="false">
         <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900">
             <tr>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Project</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Customer</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Type</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Region</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Status</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Priority</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Manager</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Due</th>
-                <th class="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Created</th>
+                {% for column in table_columns %}
+                <th data-column-key="{{ column.key }}" scope="col"
+                    {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                    class="whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{{ column.label }}</th>
+                {% endfor %}
             </tr>
         </thead>
         <tbody class="divide-y divide-slate-200 bg-white dark:divide-slate-700 dark:bg-slate-800">
             {% for project in projects %}
             <tr class="cursor-pointer transition hover:bg-emerald-50/40 dark:hover:bg-emerald-900/10" onclick="window.location='/admin/projects/{{ project.number or project.id }}'">
-                <td class="px-3 py-2.5">
-                    <a class="font-semibold text-emerald-700 hover:underline dark:text-emerald-400" href="/admin/projects/{{ project.number or project.id }}">{{ project.number or project.code or project.id }}</a>
-                    <p class="mt-0.5 max-w-xs truncate text-xs text-slate-500 dark:text-slate-400">{{ project.name }}</p>
+                {% for column in table_columns %}
+                <td data-column-key="{{ column.key }}"
+                    {% if column.key not in table_policy.default_columns %}style="display:none"{% endif %}
+                    class="px-3 py-2.5 text-slate-700 dark:text-slate-300 {% if column.key in ['created', 'updated_at', 'completed_at', 'project_id'] %}text-xs{% endif %}">
+                    {% if column.key == 'project' %}
+                        <a class="font-semibold text-emerald-700 hover:underline dark:text-emerald-400" href="/admin/projects/{{ project.number or project.id }}">{{ project.number or project.code or project.id }}</a>
+                        <p class="mt-0.5 max-w-xs truncate text-xs text-slate-500 dark:text-slate-400">{{ project.name }}</p>
+                    {% elif column.key == 'customer' %}<span class="font-medium text-slate-800 dark:text-slate-100">{% if project.subscriber %}{{ project.subscriber.display_name or '-' }}{% else %}-{% endif %}</span>
+                    {% elif column.key == 'type' %}{{ (project.project_type or '-')|replace('_', ' ')|title }}
+                    {% elif column.key == 'region' %}{{ project.region or '-' }}
+                    {% elif column.key == 'status' %}{{ project_status_badge(project.status) }}
+                    {% elif column.key == 'priority' %}{{ project_priority_badge(project.priority) }}
+                    {% elif column.key == 'manager' %}{{ staff_name(staff_lookup, project.manager_person_id or project.project_manager_person_id) }}
+                    {% elif column.key == 'due_at' %}{{ project.due_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}
+                    {% elif column.key == 'created' %}{{ project.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                    {% elif column.key == 'code' %}{{ project.code or '-' }}
+                    {% elif column.key == 'owner' %}{{ staff_name(staff_lookup, project.owner_person_id) }}
+                    {% elif column.key == 'project_manager' %}{{ staff_name(staff_lookup, project.project_manager_person_id) }}
+                    {% elif column.key == 'start_at' %}{{ project.start_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}
+                    {% elif column.key == 'name' %}{{ project.name }}
+                    {% elif column.key == 'number' %}{{ project.number or '-' }}
+                    {% elif column.key == 'assistant_manager' %}{{ staff_name(staff_lookup, project.assistant_manager_person_id) }}
+                    {% elif column.key == 'created_by' %}{{ staff_name(staff_lookup, project.created_by_person_id) }}
+                    {% elif column.key == 'service_team' %}{{ service_team_lookup.get(project.service_team_id|string, project.service_team_id or '-') }}
+                    {% elif column.key == 'completed_at' %}{{ project.completed_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                    {% elif column.key == 'updated_at' %}{{ project.updated_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
+                    {% elif column.key == 'external_system' %}{{ project.external_system or '-' }}
+                    {% elif column.key == 'external_reference' %}{{ project.external_reference or '-' }}
+                    {% elif column.key == 'customer_address' %}<span class="block max-w-xs truncate" title="{{ project.customer_address or '' }}">{{ project.customer_address or '-' }}</span>
+                    {% elif column.key == 'subscriber_id' %}{{ project.subscriber_id or '-' }}
+                    {% elif column.key == 'lead_id' %}{{ project.lead_id or '-' }}
+                    {% elif column.key == 'quote_id' %}{{ project.quote_id or '-' }}
+                    {% elif column.key == 'sales_order_id' %}{{ project.sales_order_id or '-' }}
+                    {% elif column.key == 'project_id' %}<span class="font-mono">{{ project.id }}</span>
+                    {% elif column.key == 'tags' %}{{ (project.tags or []) | join(', ') or '-' }}
+                    {% elif column.key == 'template_revision' %}{{ project.applied_template_revision if project.applied_template_revision is not none else '-' }}
+                    {% elif column.key == 'template_id' %}{{ project.project_template_id or '-' }}
+                    {% endif %}
                 </td>
-                <td class="px-3 py-2.5 font-medium text-slate-800 dark:text-slate-100">
-                    {% if project.subscriber %}{{ project.subscriber.display_name or '-' }}{% else %}-{% endif %}
-                </td>
-                <td class="px-3 py-2.5 text-slate-700 dark:text-slate-300">{{ (project.project_type or '-')|replace('_', ' ')|title }}</td>
-                <td class="px-3 py-2.5 text-slate-700 dark:text-slate-300">{{ project.region or '-' }}</td>
-                <td class="px-3 py-2.5">{{ project_status_badge(project.status) }}</td>
-                <td class="px-3 py-2.5">{{ project_priority_badge(project.priority) }}</td>
-                <td class="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300">{{ staff_name(staff_lookup, project.manager_person_id or project.project_manager_person_id) }}</td>
-                <td class="px-3 py-2.5 text-xs text-slate-700 dark:text-slate-200">{{ project.due_at | app_datetime('%Y-%m-%d', '-', include_tz=False) }}</td>
-                <td class="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ project.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}</td>
+                {% endfor %}
             </tr>
             {% else %}
             <tr>
-                <td colspan="9" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No projects found for the current filters.</td>
+                <td data-table-empty colspan="{{ table_policy.default_columns|length }}" class="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">No projects found for the current filters.</td>
             </tr>
             {% endfor %}
         </tbody>

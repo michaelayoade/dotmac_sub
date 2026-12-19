@@ -64,10 +64,11 @@ DOMAIN = DomainSOT(
                 "control.settings_spec",
                 "ui.customer_list_projection",
                 "ui.support_ticket_list_projection",
+                "ui.project_list_projection",
             ),
             notes=(
-                "Customer and Support ticket fields are explicitly registered from "
-                "their bounded row projections. Each module's typed setting chooses "
+                "Customer, Support ticket, and Project fields are explicitly registered "
+                "from their bounded row projections. Each module's typed setting chooses "
                 "available fields and ordered defaults. Browser choices intersect "
                 "the effective admin policy and never authorize data access."
             ),
@@ -79,6 +80,7 @@ DOMAIN = DomainSOT(
                         input_names=(
                             "supported customer list projection",
                             "supported support ticket list projection",
+                            "supported project list projection",
                         ),
                     ),
                     ConcernContract(
@@ -87,6 +89,7 @@ DOMAIN = DomainSOT(
                         input_names=(
                             "supported customer list projection",
                             "supported support ticket list projection",
+                            "supported project list projection",
                             "audited admin column setting",
                         ),
                     ),
@@ -108,12 +111,19 @@ DOMAIN = DomainSOT(
                         source="bounded Ticket rows and explicit template cell renderers",
                     ),
                     AuthorityInput(
+                        name="supported project list projection",
+                        owner="ui.project_list_projection",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="bounded Project rows and explicit template cell renderers",
+                    ),
+                    AuthorityInput(
                         name="audited admin column setting",
                         owner="control.settings_spec",
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source=(
                             "subscriber.customer_table_columns and "
-                            "support.ticket_table_columns typed JSON settings"
+                            "support.ticket_table_columns and "
+                            "projects.project_table_columns typed JSON settings"
                         ),
                     ),
                 ),
@@ -137,16 +147,18 @@ DOMAIN = DomainSOT(
                     state=AuthorityMigrationState.NATIVE,
                     new_owner="ui.table_view_policy",
                 ),
-                steward="customer and support operations UI",
+                steward="customer, support, and project operations UI",
                 design_refs=(
                     "docs/designs/CUSTOMER_TABLE_COLUMNS.md",
                     "docs/designs/SUPPORT_TABLE_COLUMNS.md",
+                    "docs/designs/PROJECT_TABLE_COLUMNS.md",
                     "docs/SOT_RELATIONSHIP_MAP.md",
                     "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
                 ),
                 test_refs=(
                     "tests/test_table_views.py",
                     "tests/test_support_ticket_list_ui_contract.py",
+                    "tests/test_web_admin_projects_render.py",
                 ),
             ),
         ),

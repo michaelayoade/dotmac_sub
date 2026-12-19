@@ -66,6 +66,7 @@ from app.services import (
     project_filters,
     project_mentions,
     project_vendor_delivery,
+    table_views,
     work_order_views,
 )
 from app.services import projects as projects_service
@@ -161,28 +162,11 @@ def _projection_error(code: str, message: str) -> ProjectProjectionError:
 
 PROJECT_EXPORT_LIMIT = 10000
 
-DEFAULT_PROJECT_EXPORT_COLUMNS = (
-    "project",
-    "customer",
-    "status",
-    "priority",
-    "created",
-)
+DEFAULT_PROJECT_EXPORT_COLUMNS = table_views.PROJECTS.default_columns
 REQUIRED_PROJECT_EXPORT_COLUMNS = ("project", "created")
 PROJECT_EXPORT_COLUMNS = [
-    {"key": "project", "label": "Project"},
-    {"key": "customer", "label": "Customer"},
-    {"key": "status", "label": "Status"},
-    {"key": "priority", "label": "Priority"},
-    {"key": "created", "label": "Created"},
-    {"key": "code", "label": "Code"},
-    {"key": "type", "label": "Project Type"},
-    {"key": "region", "label": "Region"},
-    {"key": "owner", "label": "Owner"},
-    {"key": "manager", "label": "Manager"},
-    {"key": "project_manager", "label": "Project Manager"},
-    {"key": "start_at", "label": "Start Date"},
-    {"key": "due_at", "label": "Due Date"},
+    {"key": column.key, "label": column.label}
+    for column in table_views.PROJECTS.columns
 ]
 
 _LIST_ORDER_COLUMNS = {"created_at", "name", "priority"}
@@ -974,15 +958,33 @@ def build_projects_list_context(
                 project.manager_person_id,
                 project.project_manager_person_id,
                 project.assistant_manager_person_id,
+                project.created_by_person_id,
             ]
         )
     staff = staff_options(db, include_ids=_non_empty_ids(assignment_ids))
+    service_teams = support_ticket_settings_service.list_service_teams(db)
     templates = template_options(db)
+    table_policy = table_views.resolve_policy(
+        db, table_key=table_views.PROJECT_TABLE_KEY
+    )
+    table_columns = table_views.ordered_columns(table_views.PROJECTS, table_policy)
     status_options = [item.value for item in ProjectStatus]
     priority_options = [item.value for item in ProjectPriority]
     type_options = [item.value for item in ProjectType]
     return {
         "projects": rows,
+        "table_key": table_views.PROJECT_TABLE_KEY,
+        "table_policy": table_policy,
+        "table_required_columns": [
+            column.key
+            for column in table_views.PROJECTS.columns
+            if column.key in table_views.PROJECTS.required_columns
+        ],
+        "table_columns": table_columns,
+        "picker_columns": [
+            {"key": column.key, "label": column.label} for column in table_columns
+        ],
+        "table_scope": "",
         "search": search or "",
         "status": status or "",
         "project_type": project_type or "",
@@ -1008,6 +1010,7 @@ def build_projects_list_context(
         "region_options": region_options(db),
         "staff_options": staff,
         "staff_lookup": _label_lookup(staff),
+        "service_team_lookup": _label_lookup(service_teams),
         "project_filter_schema": project_filters.serialize_project_filter_schema(
             status_options=status_options,
             priority_options=priority_options,
@@ -1019,22 +1022,29 @@ def build_projects_list_context(
     }
 
 
-def visible_project_columns(raw: str | None) -> list[str]:
-    valid = {item["key"] for item in PROJECT_EXPORT_COLUMNS}
+def visible_project_columns(
+    raw: str | None, *, policy: table_views.TablePolicy | None = None
+) -> list[str]:
+    effective = policy or table_views.default_policy(table_views.PROJECTS)
+    valid = set(effective.allowed_columns)
     parsed: list[str] = []
     for token in (raw or "").split(","):
         key = token.strip()
         if key and key in valid and key not in parsed:
             parsed.append(key)
-    normalized = parsed or list(DEFAULT_PROJECT_EXPORT_COLUMNS)
+    normalized = parsed or list(effective.default_columns)
     for required in REQUIRED_PROJECT_EXPORT_COLUMNS:
-        if required not in normalized:
+        if required in valid and required not in normalized:
             normalized.append(required)
     return normalized
 
 
 def _project_csv_value(
-    project: Project, key: str, *, staff_lookup: dict[str, str]
+    project: Project,
+    key: str,
+    *,
+    staff_lookup: dict[str, str],
+    service_team_lookup: dict[str, str],
 ) -> str:
     def _person(value: object | None) -> str:
         text = str(value) if value else ""
@@ -1042,6 +1052,10 @@ def _project_csv_value(
 
     if key == "project":
         return project.name or ""
+    if key == "name":
+        return project.name or ""
+    if key == "number":
+        return project.number or ""
     if key == "customer":
         return _subscriber_label(project)
     if key == "status":
@@ -1059,13 +1073,46 @@ def _project_csv_value(
     if key == "owner":
         return _person(project.owner_person_id)
     if key == "manager":
-        return _person(project.manager_person_id)
+        return _person(project.manager_person_id or project.project_manager_person_id)
     if key == "project_manager":
         return _person(project.project_manager_person_id)
+    if key == "assistant_manager":
+        return _person(project.assistant_manager_person_id)
+    if key == "created_by":
+        return _person(project.created_by_person_id)
+    if key == "service_team":
+        team_id = str(project.service_team_id) if project.service_team_id else ""
+        return service_team_lookup.get(team_id, team_id)
     if key == "start_at":
         return _fmt_dt_out(project.start_at)
     if key == "due_at":
         return _fmt_dt_out(project.due_at)
+    if key == "completed_at":
+        return _fmt_dt_out(project.completed_at)
+    if key == "updated_at":
+        return _fmt_dt_out(project.updated_at)
+    if key in {"external_system", "external_reference", "customer_address"}:
+        return str(getattr(project, key) or "")
+    if key in {
+        "subscriber_id",
+        "lead_id",
+        "quote_id",
+        "sales_order_id",
+        "project_id",
+        "template_id",
+    }:
+        value = (
+            project.id
+            if key == "project_id"
+            else project.project_template_id
+            if key == "template_id"
+            else getattr(project, key)
+        )
+        return str(value) if value else ""
+    if key == "tags":
+        return ", ".join(tag for tag in (project.tags or []) if isinstance(tag, str))
+    if key == "template_revision":
+        return str(project.applied_template_revision or "")
     return ""
 
 
@@ -1081,6 +1128,7 @@ def render_projects_csv(
     order_by: str,
     order_dir: str,
     columns: str | None,
+    table_policy: table_views.TablePolicy | None = None,
 ) -> str:
     order_by, order_dir = normalize_order(order_by, order_dir)
     filter_clause = _build_project_filter_clause(filters)
@@ -1110,12 +1158,19 @@ def render_projects_csv(
                 project.owner_person_id,
                 project.manager_person_id,
                 project.project_manager_person_id,
+                project.assistant_manager_person_id,
+                project.created_by_person_id,
             ]
         )
     staff_lookup = _label_lookup(
         staff_options(db, include_ids=_non_empty_ids(assignment_ids))
     )
-    export_columns = visible_project_columns(columns)
+    export_columns = visible_project_columns(columns, policy=table_policy)
+    service_team_lookup = (
+        _label_lookup(support_ticket_settings_service.list_service_teams(db))
+        if "service_team" in export_columns
+        else {}
+    )
     labels = {item["key"]: item["label"] for item in PROJECT_EXPORT_COLUMNS}
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -1123,7 +1178,12 @@ def render_projects_csv(
     for project in rows:
         writer.writerow(
             [
-                _project_csv_value(project, key, staff_lookup=staff_lookup)
+                _project_csv_value(
+                    project,
+                    key,
+                    staff_lookup=staff_lookup,
+                    service_team_lookup=service_team_lookup,
+                )
                 for key in export_columns
             ]
         )

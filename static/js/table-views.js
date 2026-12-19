@@ -70,8 +70,8 @@
       var empty = table.querySelector('[data-table-empty]');
       if (empty) empty.colSpan = selection.length +
         (table.getAttribute('data-selection-enabled') === 'true' ? 1 : 0);
-      if (exportCookie === 'ticket_columns') {
-        document.cookie = 'ticket_columns=' + selection.join(',') +
+      if (exportCookie === 'ticket_columns' || exportCookie === 'project_columns') {
+        document.cookie = exportCookie + '=' + selection.join(',') +
           '; path=/; max-age=31536000; SameSite=Lax';
       }
     }

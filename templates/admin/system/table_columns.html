@@ -21,7 +21,7 @@
 
     <div>
         <h2 class="text-lg font-semibold text-slate-900 dark:text-white">{{ table_definition.module_label }}</h2>
-        <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose which columns staff can add to this table, set the default view, and arrange the picker order.</p>
+        <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose which columns staff can add to this table, select up to {{ table_definition.max_default_columns }} defaults, and arrange the picker order.</p>
     </div>
 
     {% if saved %}<p role="status" class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{{ table_definition.module_label }} table columns saved.</p>{% endif %}

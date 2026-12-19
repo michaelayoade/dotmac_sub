@@ -19,6 +19,9 @@ CUSTOMER_POLICY_DOMAIN = SettingDomain.subscriber
 SUPPORT_TICKET_TABLE_KEY = "admin-support-tickets"
 SUPPORT_POLICY_KEY = "ticket_table_columns"
 SUPPORT_POLICY_DOMAIN = SettingDomain("support")
+PROJECT_TABLE_KEY = "admin-projects"
+PROJECT_POLICY_KEY = "project_table_columns"
+PROJECT_POLICY_DOMAIN = SettingDomain.projects
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,7 @@ class TableDefinition:
     columns: tuple[TableColumn, ...]
     default_columns: tuple[str, ...]
     required_columns: frozenset[str]
+    max_default_columns: int = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,9 +148,64 @@ SUPPORT_TICKETS = TableDefinition(
     required_columns=frozenset({"number"}),
 )
 
+PROJECTS = TableDefinition(
+    key=PROJECT_TABLE_KEY,
+    module_key="projects",
+    module_label="Projects",
+    setting_domain=PROJECT_POLICY_DOMAIN,
+    setting_key=PROJECT_POLICY_KEY,
+    columns=(
+        TableColumn("project", "Project", "Includes the project name."),
+        TableColumn("customer", "Customer"),
+        TableColumn("type", "Project Type"),
+        TableColumn("region", "Region"),
+        TableColumn("status", "Status"),
+        TableColumn("priority", "Priority"),
+        TableColumn("manager", "Manager"),
+        TableColumn("due_at", "Due Date"),
+        TableColumn("created", "Created"),
+        TableColumn("code", "Code"),
+        TableColumn("owner", "Owner"),
+        TableColumn("project_manager", "Project Manager"),
+        TableColumn("start_at", "Start Date"),
+        TableColumn("name", "Project Name"),
+        TableColumn("number", "Project Number"),
+        TableColumn("assistant_manager", "Site Project Coordinator"),
+        TableColumn("created_by", "Created By"),
+        TableColumn("service_team", "Service Team"),
+        TableColumn("completed_at", "Completed At"),
+        TableColumn("updated_at", "Last Updated"),
+        TableColumn("external_system", "External System"),
+        TableColumn("external_reference", "External Reference"),
+        TableColumn("customer_address", "Customer Address"),
+        TableColumn("subscriber_id", "Customer UUID"),
+        TableColumn("lead_id", "Lead UUID"),
+        TableColumn("quote_id", "Quote UUID"),
+        TableColumn("sales_order_id", "Sales Order UUID"),
+        TableColumn("project_id", "Project UUID"),
+        TableColumn("tags", "Tags"),
+        TableColumn("template_revision", "Template Revision"),
+        TableColumn("template_id", "Template UUID"),
+    ),
+    default_columns=(
+        "project",
+        "customer",
+        "type",
+        "region",
+        "status",
+        "priority",
+        "manager",
+        "due_at",
+        "created",
+    ),
+    required_columns=frozenset({"project", "created"}),
+    max_default_columns=31,
+)
+
 TABLES: Mapping[str, TableDefinition] = {
     CUSTOMERS.key: CUSTOMERS,
     SUPPORT_TICKETS.key: SUPPORT_TICKETS,
+    PROJECTS.key: PROJECTS,
 }
 TABLE_MODULES: Mapping[str, TableDefinition] = {
     table.module_key: table for table in TABLES.values()
@@ -198,8 +257,12 @@ def policy_error(table: TableDefinition, value: object) -> str | None:
         return "Table column keys must be text."
     if not allowed or len(allowed) > len(keys) or len(set(allowed)) != len(allowed):
         return "Choose at least one unique available column."
-    if not defaults or len(defaults) > 8 or len(set(defaults)) != len(defaults):
-        return "Choose one to eight unique default columns."
+    if (
+        not defaults
+        or len(defaults) > table.max_default_columns
+        or len(set(defaults)) != len(defaults)
+    ):
+        return f"Choose one to {table.max_default_columns} unique default columns."
     if not set(allowed) <= keys or not set(defaults) <= set(allowed):
         return "Choose columns from the supported fields."
     if not table.required_columns <= set(defaults):
@@ -213,6 +276,10 @@ def customer_policy_error(value: object) -> str | None:
 
 def support_policy_error(value: object) -> str | None:
     return policy_error(SUPPORT_TICKETS, value)
+
+
+def project_policy_error(value: object) -> str | None:
+    return policy_error(PROJECTS, value)
 
 
 def policy_from_value(table: TableDefinition, value: object) -> TablePolicy:

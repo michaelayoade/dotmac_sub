@@ -92,7 +92,7 @@
                     {% elif column.key == 'suspended_services' %}{{ customer.suspended_subscription_count }}
                     {% elif column.key == 'business_name' %}{{ customer.business_name or '—' }}
                     {% elif column.key == 'is_active' %}{{ 'Enabled' if customer.is_active else 'Disabled' }}
-                    {% elif column.key == 'created_at' %}{{ customer.created_at | local_datetime }}
+                    {% elif column.key == 'created_at' %}{{ customer.created_at | app_datetime('%Y-%m-%d %H:%M', '-') }}
                     {% elif column.key == 'customer_id' %}<span class="font-mono text-xs">{{ customer.id }}</span>
                     {% endif %}
                 </td>
