@@ -228,6 +228,9 @@ heuristic reconstructs historic sends. Notification state owns current outcomes;
 active confirmed delivery observations supply timestamps. Provider-submitted
 messages remain awaiting confirmation; retryable failures remain pending. Missing
 linked notification evidence fails closed rather than suggesting completion.
+The history Accepted count includes only receipt-linked recipients whose current
+notification status is submitted after provider acceptance; queued, sending,
+and retrying recipients are excluded. Delivered remains a separate confirmed count.
 
 Each send is one row. Intended recipients use receipt matched_count. Outcome
 counts deduplicate audience/subscriber identity (falling back to normalized address)

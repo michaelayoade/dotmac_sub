@@ -109,6 +109,15 @@ def test_history_has_no_python_receipt_scan_or_orm_recipient_hydration() -> None
     assert "row_number() OVER" in source
 
 
+def test_accepted_history_count_only_uses_submitted_outcomes() -> None:
+    source = (ROOT / "app/services/customer_bulk_messages.py").read_text(
+        encoding="utf-8"
+    )
+    assert "outcome='awaiting_confirmation') AS accepted" in source
+    assert "p.accepted" in source
+    assert "accepted=None if incomplete" in source
+
+
 def test_admin_history_keeps_staff_sender_and_global_receipt_scope() -> None:
     source = (ROOT / "app/services/customer_bulk_messages.py").read_text(
         encoding="utf-8"

@@ -28,7 +28,7 @@
             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Recipients</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.recipients if summary.recipients is not none else 'Unknown' }}</dd></div>
             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Delivered</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.delivered if summary.delivered is not none else 'Unknown' }}</dd></div>
             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Failed</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.failed if summary.failed is not none else 'Unknown' }}</dd></div>
-            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pending</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.pending if summary.pending is not none else 'Unknown' }}</dd></div>
+            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Accepted</dt><dd class="mt-1 font-semibold tabular-nums text-slate-900 dark:text-white">{{ summary.accepted if summary.accepted is not none else 'Unknown' }}</dd></div>
         </dl>
         <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
             <span>Channel: <strong class="text-slate-900 dark:text-white">{{ summary.channel | title if summary.channel else 'Unknown' }}</strong></span>

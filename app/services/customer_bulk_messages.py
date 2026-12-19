@@ -691,8 +691,7 @@ _RECIPIENT_EVIDENCE_SQL = """
            count(*) FILTER (WHERE notification_id IS NULL) AS missing,
            count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='delivered') AS delivered,
            count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='failed') AS failed,
-           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome IN
-             ('queued','sending','retrying','awaiting_confirmation')) AS pending,
+           count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='awaiting_confirmation') AS accepted,
            count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='canceled') AS canceled,
            count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome IN ('sending','retrying')) AS active,
            count(*) FILTER (WHERE notification_id IS NOT NULL AND outcome='queued') AS queued,
@@ -702,7 +701,7 @@ _RECIPIENT_EVIDENCE_SQL = """
 ), summaries AS (
     SELECT s.*, COALESCE(a.missing,0) AS missing,
            COALESCE(a.delivered,0) AS delivered, COALESCE(a.failed,0) AS failed,
-           COALESCE(a.pending,0) AS pending, COALESCE(a.canceled,0) AS canceled,
+           COALESCE(a.accepted,0) AS accepted, COALESCE(a.canceled,0) AS canceled,
            a.first_sent_at,
            CASE WHEN NOT s.basic_valid OR COALESCE(a.missing,0)>0 THEN 'incomplete_evidence'
                 WHEN s.payload->>'state'='failed' THEN 'failed'
@@ -718,7 +717,7 @@ _RECIPIENT_EVIDENCE_SQL = """
 _SUMMARY_COLUMNS_SQL = """
 SELECT p.record_id, p.request_id, p.created_at, p.template_name,
        p.sender_ref, p.sender_name, p.basic_valid,
-       p.missing, p.delivered, p.failed, p.pending, p.canceled, p.first_sent_at,
+       p.missing, p.delivered, p.failed, p.accepted, p.canceled, p.first_sent_at,
        p.initiated_key,
        json_build_object(
           'request_id',p.payload->>'request_id',
@@ -807,7 +806,7 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
             recipients=None,
             delivered=None,
             failed=None,
-            pending=None,
+            accepted=None,
             suppressed=None,
             skipped=None,
             canceled=None,
@@ -843,7 +842,7 @@ def _history_summary(record: Mapping[str, object]) -> BulkHistoryRow:
         recipients=receipt.matched_count,
         delivered=None if incomplete else int(cast(int, record["delivered"])),
         failed=None if incomplete else int(cast(int, record["failed"])),
-        pending=None if incomplete else int(cast(int, record["pending"])),
+        accepted=None if incomplete else int(cast(int, record["accepted"])),
         canceled=None if incomplete else int(cast(int, record["canceled"])),
         suppressed=receipt.suppressed_count,
         skipped=receipt.skipped_count,
