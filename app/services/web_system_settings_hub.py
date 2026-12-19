@@ -53,7 +53,7 @@ SETTINGS_CATEGORIES: list[dict] = [
             {
                 "name": "Table Columns",
                 "url": "/admin/system/table-columns",
-                "description": "Set customer and future module table columns and defaults",
+                "description": "Configure main table columns and defaults by module",
                 "permission": "system:settings:read",
             },
             {
