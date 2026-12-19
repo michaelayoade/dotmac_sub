@@ -1631,12 +1631,14 @@ def notification_bulk_history(
     date_from: date | Literal[""] = "",
     date_to: date | Literal[""] = "",
     page: int = Query(1, ge=1),
-    per_page: Literal[10, 25, 50, 100] = 25,
+    per_page: int = Query(25, ge=1),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     from app.web.admin import get_current_user, get_sidebar_stats
 
     _require_bulk_history_staff(request)
+    if per_page not in customer_bulk_messages.BULK_HISTORY_LIST.per_page_options:
+        raise HTTPException(status_code=400, detail="Unsupported page size.")
     try:
         list_query = customer_bulk_messages.build_history_query(
             search=search,
@@ -1685,12 +1687,14 @@ def notification_bulk_history_detail(
     search: str | None = None,
     status: BulkRecipientStatus | Literal[""] = "",
     page: int = Query(1, ge=1),
-    per_page: Literal[10, 25, 50, 100] = 25,
+    per_page: int = Query(25, ge=1),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     from app.web.admin import get_current_user, get_sidebar_stats
 
     _require_bulk_history_staff(request)
+    if per_page not in customer_bulk_messages.BULK_RECIPIENT_LIST.per_page_options:
+        raise HTTPException(status_code=400, detail="Unsupported page size.")
     try:
         detail = customer_bulk_messages.history_detail(
             db=db,
