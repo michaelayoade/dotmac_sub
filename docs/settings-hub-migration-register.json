@@ -2396,7 +2396,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/api/me.py:987",
+        "app/api/me.py:992",
         "app/services/reseller_portal_billing.py:94",
         "app/services/topup_intents.py:401",
         "app/services/topup_intents.py:61",
@@ -8540,7 +8540,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/api/integrations.py:58",
-        "app/api/me.py:225",
+        "app/api/me.py:230",
         "app/migration_source/snapshot.py:716",
         "app/migration_source/snapshot.py:823",
         "app/migration_source/snapshot.py:932",
@@ -8727,8 +8727,8 @@
         "app/services/subscriber_summary.py:154",
         "app/services/subscriber_summary.py:281",
         "app/services/support.py:1303",
-        "app/services/support.py:5371",
-        "app/services/support.py:5389",
+        "app/services/support.py:5374",
+        "app/services/support.py:5392",
         "app/services/table_config.py:761",
         "app/services/table_config.py:913",
         "app/services/table_views.py:84",

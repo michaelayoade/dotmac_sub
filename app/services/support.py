@@ -1473,6 +1473,7 @@ class TicketComments:
         ticket_id: str,
         limit: int = 100,
         offset: int = 0,
+        include_internal: bool = True,
     ) -> list[TicketComment]:
         query = (
             db.query(TicketComment)
@@ -1480,6 +1481,8 @@ class TicketComments:
             .filter(TicketComment.ticket_id == ticket_id)
             .order_by(TicketComment.created_at.asc())
         )
+        if not include_internal:
+            query = query.filter(TicketComment.is_internal.is_(False))
         return apply_pagination(query, limit, offset).all()
 
     @staticmethod

@@ -76,6 +76,13 @@ from app.schemas.customer_device_commands import (
     CustomerDeviceCommandOutcomeRead,
     CustomerWifiUpdateRequest,
 )
+from app.schemas.customer_support import (
+    CustomerTicketCommentRead,
+    CustomerTicketRead,
+    customer_ticket,
+    customer_ticket_comment,
+    customer_ticket_list,
+)
 from app.schemas.gis import (
     MyLocationRead,
     MyLocationRequestCreate,
@@ -126,9 +133,7 @@ from app.schemas.support import (
     MySupportCommentCreate,
     MySupportTicketCreate,
     TicketCommentCreate,
-    TicketCommentRead,
     TicketCreate,
-    TicketRead,
     TicketResolutionDisputeRequest,
     TicketSatisfactionRequest,
 )
@@ -1903,7 +1908,7 @@ def _owned_ticket(db: Session, subscriber_id: str, ticket_id: str):
     return ticket
 
 
-@router.get("/support/tickets", response_model=ListResponse[TicketRead])
+@router.get("/support/tickets", response_model=ListResponse[CustomerTicketRead])
 def my_tickets(
     status: str | None = None,
     order_by: str = Query(default="created_at"),
@@ -1915,24 +1920,26 @@ def my_tickets(
 ):
     """The caller's own support tickets, newest first."""
     subscriber_id = _subscriber_id(principal)
-    return support_service.tickets.list_response(
-        db,
-        status=status,
-        subscriber_id=subscriber_id,
-        order_by=order_by,
-        order_dir=order_dir,
-        limit=limit,
-        offset=offset,
+    return customer_ticket_list(
+        support_service.tickets.list_response(
+            db,
+            status=status,
+            subscriber_id=subscriber_id,
+            order_by=order_by,
+            order_dir=order_dir,
+            limit=limit,
+            offset=offset,
+        )
     )
 
 
-@router.get("/support/tickets/{ticket_id}", response_model=TicketRead)
+@router.get("/support/tickets/{ticket_id}", response_model=CustomerTicketRead)
 def my_ticket(
     ticket_id: str,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ):
-    return _owned_ticket(db, _subscriber_id(principal), ticket_id)
+    return customer_ticket(_owned_ticket(db, _subscriber_id(principal), ticket_id))
 
 
 MAX_TICKET_ATTACHMENTS = 5
@@ -1951,7 +1958,7 @@ def _validate_attachment_count(attachments: list[UploadFile]) -> list[UploadFile
     return files
 
 
-@router.post("/support/tickets", response_model=TicketRead, status_code=201)
+@router.post("/support/tickets", response_model=CustomerTicketRead, status_code=201)
 def my_create_ticket(
     request: Request,
     title: str = Form(..., min_length=1, max_length=255),
@@ -2016,12 +2023,12 @@ def my_create_ticket(
             ) from exc
         support_service.tickets.add_attachments(db, str(ticket.id), uploaded)
         db.refresh(ticket)
-    return ticket
+    return customer_ticket(ticket)
 
 
 @router.get(
     "/support/tickets/{ticket_id}/comments",
-    response_model=ListResponse[TicketCommentRead],
+    response_model=ListResponse[CustomerTicketCommentRead],
 )
 def my_ticket_comments(
     ticket_id: str,
@@ -2033,18 +2040,17 @@ def my_ticket_comments(
     """Replies on the caller's own ticket. Staff-internal notes are stripped."""
     _owned_ticket(db, _subscriber_id(principal), ticket_id)
     items = [
-        c
+        customer_ticket_comment(c)
         for c in support_service.ticket_comments.list(
-            db, ticket_id, limit=limit, offset=offset
+            db, ticket_id, limit=limit, offset=offset, include_internal=False
         )
-        if not c.is_internal
     ]
     return {"items": items, "count": len(items), "limit": limit, "offset": offset}
 
 
 @router.post(
     "/support/tickets/{ticket_id}/comments",
-    response_model=TicketCommentRead,
+    response_model=CustomerTicketCommentRead,
     status_code=201,
 )
 def my_add_ticket_comment(
@@ -2106,10 +2112,10 @@ def my_add_ticket_comment(
         actor_id=subscriber_id,
         request=request,
     )
-    return comment
+    return customer_ticket_comment(comment)
 
 
-@router.post("/support/tickets/{ticket_id}/rate", response_model=TicketRead)
+@router.post("/support/tickets/{ticket_id}/rate", response_model=CustomerTicketRead)
 def my_rate_ticket(
     ticket_id: str,
     payload: TicketSatisfactionRequest,
@@ -2119,13 +2125,15 @@ def my_rate_ticket(
     """Rate the caller's own closed ticket once for the current CSAT cycle."""
     ticket = _owned_ticket(db, _subscriber_id(principal), ticket_id)
     db_session_adapter.release_read_transaction(db)
-    return support_service.tickets.set_satisfaction(
-        db, ticket, rating=payload.rating, comment=payload.comment
+    return customer_ticket(
+        support_service.tickets.set_satisfaction(
+            db, ticket, rating=payload.rating, comment=payload.comment
+        )
     )
 
 
 @router.post(
-    "/support/tickets/{ticket_id}/confirm-resolution", response_model=TicketRead
+    "/support/tickets/{ticket_id}/confirm-resolution", response_model=CustomerTicketRead
 )
 def my_confirm_ticket_resolution(
     ticket_id: str,
@@ -2135,16 +2143,18 @@ def my_confirm_ticket_resolution(
     """Confirm that the owner-resolved incident is fixed."""
     ticket = _owned_ticket(db, _subscriber_id(principal), ticket_id)
     db_session_adapter.release_read_transaction(db)
-    return support_service.tickets.respond_to_resolution_for_customer(
-        db,
-        ticket,
-        confirm=True,
-        expected_subscriber_ids=(UUID(_subscriber_id(principal)),),
+    return customer_ticket(
+        support_service.tickets.respond_to_resolution_for_customer(
+            db,
+            ticket,
+            confirm=True,
+            expected_subscriber_ids=(UUID(_subscriber_id(principal)),),
+        )
     )
 
 
 @router.post(
-    "/support/tickets/{ticket_id}/dispute-resolution", response_model=TicketRead
+    "/support/tickets/{ticket_id}/dispute-resolution", response_model=CustomerTicketRead
 )
 def my_dispute_ticket_resolution(
     ticket_id: str,
@@ -2155,12 +2165,14 @@ def my_dispute_ticket_resolution(
     """Reopen the incident when the reported resolution did not fix it."""
     ticket = _owned_ticket(db, _subscriber_id(principal), ticket_id)
     db_session_adapter.release_read_transaction(db)
-    return support_service.tickets.respond_to_resolution_for_customer(
-        db,
-        ticket,
-        confirm=False,
-        reason=payload.reason,
-        expected_subscriber_ids=(UUID(_subscriber_id(principal)),),
+    return customer_ticket(
+        support_service.tickets.respond_to_resolution_for_customer(
+            db,
+            ticket,
+            confirm=False,
+            reason=payload.reason,
+            expected_subscriber_ids=(UUID(_subscriber_id(principal)),),
+        )
     )
 
 

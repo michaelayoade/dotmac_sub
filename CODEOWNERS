@@ -1,3 +1,8 @@
+# Every change to main needs Michael's review (decided 2026-12-20). The later,
+# narrower entries name the surfaces that must keep this owner even if the
+# default below is ever widened.
+* @michaelayoade
+
 # Thin-client guard surface. Billing code is owned by
 # Michael (decided 2026-10-13); the guard itself must not be weakened
 # without his review. Takes effect once branch protection requires

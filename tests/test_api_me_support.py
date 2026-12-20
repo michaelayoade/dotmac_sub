@@ -16,6 +16,41 @@ from app.api import me as me_api
 from app.models.support import TicketChannel, TicketCommentAuthorType
 
 
+def _orm_ticket(subscriber_id):
+    from datetime import UTC, datetime
+
+    from app.models.support import Ticket
+
+    now = datetime.now(UTC)
+    return Ticket(
+        id=uuid.uuid4(),
+        subscriber_id=uuid.UUID(str(subscriber_id)),
+        title="t",
+        description_is_internal=True,
+        status="open",
+        priority="normal",
+        channel="web",
+        is_active=True,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _orm_comment(*, is_internal, body):
+    from datetime import UTC, datetime
+
+    from app.models.support import TicketComment
+
+    return TicketComment(
+        id=uuid.uuid4(),
+        ticket_id=uuid.uuid4(),
+        author_type="staff",
+        body=body,
+        is_internal=is_internal,
+        created_at=datetime.now(UTC),
+    )
+
+
 def _subscriber_principal():
     return {"principal_type": "subscriber", "subscriber_id": str(uuid.uuid4())}
 
@@ -64,10 +99,11 @@ def test_my_tickets_403_for_non_subscriber():
 
 def test_my_ticket_returns_own_ticket(monkeypatch):
     principal = _subscriber_principal()
-    ticket = types.SimpleNamespace(subscriber_id=principal["subscriber_id"])
+    ticket = _orm_ticket(principal["subscriber_id"])
     monkeypatch.setattr(me_api.support_service.tickets, "get", lambda db, tid: ticket)
 
-    assert me_api.my_ticket(ticket_id="t1", db=None, principal=principal) is ticket
+    result = me_api.my_ticket(ticket_id="t1", db=None, principal=principal)
+    assert result.id == ticket.id
 
 
 def test_my_ticket_404_for_other_subscribers_ticket(monkeypatch):
@@ -88,7 +124,7 @@ def test_my_create_ticket_forces_caller_scope(monkeypatch):
     def fake_create(db, payload, actor_id=None, request=None):
         captured["payload"] = payload
         captured["actor_id"] = actor_id
-        return payload
+        return _orm_ticket(str(payload.subscriber_id))
 
     monkeypatch.setattr(me_api.support_service.tickets, "create", fake_create)
     monkeypatch.setattr(
@@ -120,9 +156,13 @@ def test_my_ticket_comments_hide_internal_notes(monkeypatch):
     monkeypatch.setattr(
         me_api.support_service.ticket_comments,
         "list",
-        lambda db, tid, limit=100, offset=0: [
-            types.SimpleNamespace(is_internal=False, body="public reply"),
-            types.SimpleNamespace(is_internal=True, body="staff-only note"),
+        lambda db, tid, limit=100, offset=0, include_internal=True: [
+            c
+            for c in (
+                _orm_comment(is_internal=False, body="public reply"),
+                _orm_comment(is_internal=True, body="staff-only note"),
+            )
+            if include_internal or not c.is_internal
         ],
     )
 
@@ -141,7 +181,7 @@ def test_my_add_ticket_comment_forces_public(monkeypatch):
 
     def fake_create_comment(db, ticket_id, payload, actor_id=None, request=None):
         captured["payload"] = payload
-        return payload
+        return _orm_comment(is_internal=False, body=payload.body)
 
     monkeypatch.setattr(
         me_api.support_service.tickets, "create_comment", fake_create_comment
