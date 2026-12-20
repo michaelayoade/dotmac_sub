@@ -6331,7 +6331,7 @@
    ],
    "request": null,
    "responses": {
-    "200": "35387a700470",
+    "200": "e828a59aae25",
     "422": "a11c9d9b2af8"
    }
   },
@@ -6343,7 +6343,7 @@
    ],
    "request": null,
    "responses": {
-    "200": "37f595626388",
+    "200": "44e748d280c7",
     "422": "a11c9d9b2af8"
    }
   },
@@ -6370,7 +6370,7 @@
    ],
    "request": null,
    "responses": {
-    "200": "93dd90909424",
+    "200": "6847176c19b5",
     "422": "a11c9d9b2af8"
    }
   },
@@ -16463,7 +16463,7 @@
    ],
    "request": "73b0ca45c40d",
    "responses": {
-    "201": "37f595626388",
+    "201": "44e748d280c7",
     "422": "a11c9d9b2af8"
    }
   },
@@ -16475,7 +16475,7 @@
    ],
    "request": "dacd6750483a",
    "responses": {
-    "201": "14ce480176cb",
+    "201": "75a40eb0bd15",
     "422": "a11c9d9b2af8"
    }
   },
@@ -16487,7 +16487,7 @@
    ],
    "request": null,
    "responses": {
-    "200": "37f595626388",
+    "200": "44e748d280c7",
     "422": "a11c9d9b2af8"
    }
   },
@@ -16499,7 +16499,7 @@
    ],
    "request": "9457f2ec2bec",
    "responses": {
-    "200": "37f595626388",
+    "200": "44e748d280c7",
     "422": "a11c9d9b2af8"
    }
   },
@@ -16511,7 +16511,7 @@
    ],
    "request": "4d427516e8ec",
    "responses": {
-    "200": "37f595626388",
+    "200": "44e748d280c7",
     "422": "a11c9d9b2af8"
    }
   },
@@ -20309,6 +20309,8 @@
   "CustomerProvisioningReference": "af0a9d585b7d",
   "CustomerSearchItem": "4c18d2fd0e9a",
   "CustomerSelfCareAction": "e02758717c77",
+  "CustomerTicketCommentRead": "f031c184faba",
+  "CustomerTicketRead": "e0ab9ecf97e7",
   "CustomerTicketReference": "81fc82df5eef",
   "CustomerWifiUpdateRequest": "8fa603b0384d",
   "CustomerWorkOrderReference": "84bade5f8a00",
@@ -20775,6 +20777,8 @@
   "ListResponse_CustomerInboxNotificationRead_": "47301a988fae",
   "ListResponse_CustomerNotificationRead_": "1cfbd45f9844",
   "ListResponse_CustomerSearchItem_": "3fcb6abf57e3",
+  "ListResponse_CustomerTicketCommentRead_": "eda9806c0c1c",
+  "ListResponse_CustomerTicketRead_": "728b70646747",
   "ListResponse_DeviceInterfaceRead_": "ac73a8d7fffd",
   "ListResponse_DeviceMetricRead_": "1b7292eb7690",
   "ListResponse_DeviceTokenRead_": "1f09f0f1bff9",

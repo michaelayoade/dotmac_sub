@@ -24,7 +24,7 @@ APP_COMMENT_KEYS = {
 }  # fmt: skip
 
 STAFF_ID = str(uuid.uuid4())
-SECRET_MARKERS = (
+STAFF_VALUES = (
     "internal-only-text",
     "internal-file.pdf",
     "internal-storage-key",
@@ -95,9 +95,9 @@ def _wire(model):
     return json.loads(json.dumps(jsonable_encoder(model)))
 
 
-def _no_leaks(payload):
+def _only_customer_fields(payload):
     text = json.dumps(payload)
-    for marker in SECRET_MARKERS:
+    for marker in STAFF_VALUES:
         assert marker not in text, marker
 
 
@@ -118,7 +118,7 @@ def test_detail_hides_internal_description_and_staff_fields(patched):
     ticket = _ticket(principal["subscriber_id"])
     _serve_ticket(patched, ticket)
     data = _wire(me_api.my_ticket("t", db=None, principal=principal))
-    _no_leaks(data)
+    _only_customer_fields(data)
     assert data["description"] is None
     assert data["attachments"] == []
     assert data["tags"] == []
@@ -153,7 +153,7 @@ def test_list_uses_customer_response(patched):
         offset=0, db=None, principal=principal,
     )  # fmt: skip
     data = _wire(out)
-    _no_leaks(data)
+    _only_customer_fields(data)
     assert data["count"] == 1
     assert APP_TICKET_KEYS <= data["items"][0].keys()
 
@@ -199,7 +199,7 @@ def test_resolution_routes_use_customer_response(patched, route):
             db=None, principal=principal,
         )  # fmt: skip
     data = _wire(out)
-    _no_leaks(data)
+    _only_customer_fields(data)
     assert APP_TICKET_KEYS <= data.keys()
 
 
@@ -220,7 +220,7 @@ def test_comment_list_and_create_hide_staff_fields(patched):
     )
     data = _wire(out)
     assert seen["include_internal"] is False
-    _no_leaks(data)
+    _only_customer_fields(data)
     item = data["items"][0]
     assert APP_COMMENT_KEYS <= item.keys()
     assert item["author_person_id"] is None
@@ -236,7 +236,7 @@ def test_comment_list_and_create_hide_staff_fields(patched):
             "t", request=None, body="x", attachments=[], db=None, principal=principal
         )
     )
-    _no_leaks(created)
+    _only_customer_fields(created)
     assert APP_COMMENT_KEYS <= created.keys()
 
 
