@@ -172,7 +172,7 @@ class BulkHistoryRow(BaseModel):
     recipients: int | None
     delivered: int | None
     failed: int | None
-    pending: int | None
+    accepted: int | None
     suppressed: int | None
     skipped: int | None
     canceled: int | None

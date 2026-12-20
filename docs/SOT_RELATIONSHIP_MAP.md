@@ -186,6 +186,8 @@ the canonical staff account name and recorded sender ID for each receipt. Receip
 metadata filters and aggregates execute in PostgreSQL; damaged receipts expose
 unknown totals without hiding healthy sends. Migration 715 owns the read indexes. The notification owner retains delivery and
 repair authority. See the bulk history contract in LIFECYCLE_COMMUNICATIONS_SOT.
+The Accepted history count includes only recipients whose notification is currently
+submitted; queued, sending, and retrying recipients are not counted as accepted.
 The owner also resolves a bounded set of notification IDs to the authenticated
 staff principal recorded by their exact receipt membership. The customer
 Communications projection resolves that principal's display name through

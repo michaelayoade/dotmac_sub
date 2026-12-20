@@ -109,8 +109,8 @@ def test_mixed_outcomes_keep_retryable_failures_pending(db_session: Session) -> 
     assert (
         result.summary.delivered,
         result.summary.failed,
-        result.summary.pending,
-    ) == (1, 1, 3)
+        result.summary.accepted,
+    ) == (1, 1, 1)
     assert result.summary.status == BulkHistoryState.sending
     assert result.summary.last_delivered_at is None
     assert result.recipients[1].status == "retrying"
@@ -250,7 +250,7 @@ def test_missing_linked_delivery_isolated_to_its_receipt(db_session: Session) ->
     }
     bad = next(row for row in page.rows if row.request_id == damaged.request_id)
     assert bad.status == BulkHistoryState.incomplete_evidence
-    assert bad.delivered is None and bad.failed is None and bad.pending is None
+    assert bad.delivered is None and bad.failed is None and bad.accepted is None
     detail = owner.history_detail(
         db=db_session,
         query=owner.BulkHistoryDetailQuery(request_id=damaged.request_id),
@@ -297,8 +297,8 @@ def test_recipient_filters_paginate_without_changing_send_totals(
     assert (
         first.summary.recipients,
         first.summary.delivered,
-        first.summary.pending,
-    ) == (27, 10, 17)
+        first.summary.accepted,
+    ) == (27, 10, 0)
     assert first.page_meta.total_items == second.page_meta.total_items == 17
     assert len(first.recipients) == 10
     assert len(second.recipients) == 7
