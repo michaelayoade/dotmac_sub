@@ -42,7 +42,7 @@ def rig(db_session, subscriber):
         subscriber_id=subscriber.id,
         region=STAFF,
         tags=[STAFF],
-        metadata_={"n": STAFF, "crm_id": STAFF},
+        metadata_={"n": STAFF, "ext_id": STAFF},
         ncc_category=STAFF,
         assigned_to_person_id=staff,
         service_team_id=staff,

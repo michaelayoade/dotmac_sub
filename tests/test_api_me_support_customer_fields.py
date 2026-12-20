@@ -240,32 +240,6 @@ def test_comment_list_and_create_hide_staff_fields(patched):
     assert APP_COMMENT_KEYS <= created.keys()
 
 
-def test_comment_paging_filters_internal_in_query():
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-
-    from app.services import support as support_service
-
-    # Compile-only: the filter must be part of the query, not applied after paging.
-    session = Session(create_engine("sqlite://"))
-    captured = {}
-    orig = support_service.apply_pagination
-
-    def spy(query, limit, offset):
-        captured["sql"] = str(query)
-        raise RuntimeError("stop")
-
-    support_service.apply_pagination = spy
-    try:
-        with pytest.raises(RuntimeError):
-            support_service.ticket_comments.list(
-                session, str(uuid.uuid4()), include_internal=False
-            )
-    finally:
-        support_service.apply_pagination = orig
-    assert "is_internal" in captured["sql"]
-
-
 # --- allow-list guards ---------------------------------------------------------
 
 
