@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ from app.models.sales import Lead
 from app.services.integrations.connectors.lead_capture_http import (
     LEAD_CAPTURE_CAPABILITY,
 )
+from app.services.sales import capture
 from tests.integration_platform_helpers import enable_capability
 
 SIGNING_SECRET = "test-lead-capture-signing-secret"
@@ -149,3 +151,20 @@ def test_identity_collision_persists_installation_quarantine(
     assert binding.installation.state_reason == "provider_event_identity_collision"
     assert db_session.query(IntegrationInbox).count() == 1
     assert db_session.query(Lead).count() == 1
+
+
+def test_signed_generic_receipt_cannot_qualify_as_fibre_enquiry(
+    db_session, monkeypatch
+) -> None:
+    binding = _binding(db_session, monkeypatch)
+    delivery_id = "generic-website-intake"
+    payload = _payload(delivery_id)
+    payload["origin"]["capture_source"] = capture.FIBER_WEBSITE_INQUIRY_SOURCE
+    payload["origin"]["submitted_at"] = "2026-12-17T12:00:00Z"
+
+    with TestClient(_app(db_session)) as client:
+        response = _post(client, binding.id, payload, delivery_id)
+
+    assert response.status_code == 200
+    lead_id = UUID(response.json()["lead_id"])
+    assert capture.get_fiber_enquiry_origin(db=db_session, lead_id=lead_id) is None

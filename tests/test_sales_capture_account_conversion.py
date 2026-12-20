@@ -49,6 +49,9 @@ def test_capture_is_party_first_and_exact_replay_is_idempotent(db_session):
     assert replay.origin.id == first.origin.id
     assert db_session.query(Subscriber).count() == 0
     assert first.origin.source_interaction_id == "landing-delivery-1"
+    assert (
+        capture.get_fiber_enquiry_origin(db=db_session, lead_id=first.lead.id) is None
+    )
     role = db_session.query(PartyRole).one()
     assert role.role_type == PartyRoleType.prospect.value
     assert role.status == PartyRoleStatus.active.value

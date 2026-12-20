@@ -267,7 +267,7 @@ def capture_fiber_prospect(
                     else payload.submitted_at
                 ),
                 submitted_at=payload.submitted_at,
-                capture_source="fiber.website_inquiry",
+                capture_source=capture.FIBER_WEBSITE_INQUIRY_SOURCE,
                 capture_reason="Signed fiber.dotmac.ng contact form submission",
             ),
             region=payload.location.area if payload.location else None,
