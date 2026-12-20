@@ -353,7 +353,30 @@
                 idempotencyKey: '',
                 previewRequestId: 0,
                 subscriptionId: '{{ subscription.id }}',
-                csrfToken: document.querySelector('meta[name="csrf-token"]')?.content || decodeURIComponent((document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/) || [])[1] || ''),
+                currentCsrfToken() {
+                    const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+                    return match && match[1] ? decodeURIComponent(match[1]) : '';
+                },
+                async lifecycleResponse(resp) {
+                    const contentType = resp.headers.get('content-type') || '';
+                    if (!contentType.includes('application/json') && !contentType.includes('+json')) {
+                        if (resp.status === 401 || resp.status === 403) {
+                            throw new Error('Your session expired. Refresh the page and try again.');
+                        }
+                        throw new Error(`The lifecycle request failed (HTTP ${resp.status}). Refresh the page and check the subscription status before trying again.`);
+                    }
+                    let data;
+                    try {
+                        data = await resp.json();
+                    } catch (_) {
+                        throw new Error('The server returned an unreadable response. Refresh the page and check the subscription status before trying again.');
+                    }
+                    if (resp.status === 401 || data.code === 'csrf_validation_failed') {
+                        throw new Error('Your session expired. Refresh the page and try again.');
+                    }
+                    if (!resp.ok) throw new Error(data.message || data.detail || `HTTP ${resp.status}`);
+                    return data;
+                },
                 openLifecycle(kind) {
                     this.previewRequestId += 1;
                     this.kind = kind;
@@ -408,12 +431,12 @@
                     const access = this.preview.access_impact;
                     return `${this.humanize(access.current_state || 'none')} to ${this.humanize(access.proposed_state || 'none')}`;
                 },
-                commandBody() {
+                commandBody(csrfToken) {
                     const body = new URLSearchParams({
                         kind: this.kind,
                         effective_timing: this.effectiveTiming,
                         reason: this.reason,
-                        _csrf_token: this.csrfToken,
+                        _csrf_token: csrfToken,
                     });
                     if (this.targetOfferId) body.set('target_offer_id', this.targetOfferId);
                     if (this.effectiveTiming === 'scheduled' && this.effectiveAt) body.set('effective_at', new Date(this.effectiveAt).toISOString());
@@ -429,14 +452,15 @@
                     if (this.effectiveTiming === 'scheduled' && !this.effectiveAt) return;
                     this.previewLoading = true;
                     try {
+                        const csrfToken = this.currentCsrfToken();
+                        if (!csrfToken) throw new Error('Your session expired. Refresh the page and try again.');
                         const resp = await fetch(`/admin/catalog/subscriptions/${this.subscriptionId}/lifecycle/preview`, {
                             method: 'POST',
-                            headers: { 'X-CSRF-Token': this.csrfToken },
-                            body: this.commandBody(),
+                            headers: { 'Accept': 'application/json', 'X-CSRF-Token': csrfToken },
+                            body: this.commandBody(csrfToken),
                         });
-                        const data = await resp.json();
+                        const data = await this.lifecycleResponse(resp);
                         if (requestId !== this.previewRequestId) return;
-                        if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
                         this.preview = data;
                         this.idempotencyKey = window.crypto?.randomUUID?.() || `${Date.now()}-${this.kind}`;
                     } catch (err) {
@@ -451,7 +475,9 @@
                     this.busy = true;
                     this.errorMessage = '';
                     try {
-                        const body = this.commandBody();
+                        const csrfToken = this.currentCsrfToken();
+                        if (!csrfToken) throw new Error('Your session expired. Refresh the page and try again.');
+                        const body = this.commandBody(csrfToken);
                         body.set('expected_head', this.preview.expected_head);
                         if (this.kind === 'change_plan' && this.effectiveTiming === 'immediate') {
                             body.set('preview_fingerprint', this.billingQuote().preview_fingerprint);
@@ -460,13 +486,13 @@
                         const resp = await fetch(`/admin/catalog/subscriptions/${this.subscriptionId}/lifecycle/execute`, {
                             method: 'POST',
                             headers: {
-                                'X-CSRF-Token': this.csrfToken,
+                                'Accept': 'application/json',
+                                'X-CSRF-Token': csrfToken,
                                 'Idempotency-Key': this.idempotencyKey,
                             },
                             body,
                         });
-                        const data = await resp.json();
-                        if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+                        await this.lifecycleResponse(resp);
                         window.location.reload();
                     } catch (err) {
                         this.errorMessage = err.message || 'The lifecycle change failed.';
