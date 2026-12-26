@@ -17,14 +17,12 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.models.catalog import (
     CatalogOffer,
     OfferPrice,
-    OfferStatus,
     PriceType,
     Subscription,
     SubscriptionStatus,
@@ -43,6 +41,15 @@ from app.models.subscription_pause import (
 )
 from app.services.access_resolution import resolve_customer_access
 from app.services.common import coerce_uuid, round_money
+from app.services.plan_change_policy import (
+    PlanChangePolicyQuery,
+    PlanChangePolicyRejected,
+    PlanChangeViolation,
+    PlanChangeViolationCode,
+    ordered_plan_change_violations,
+    plan_change_violation,
+    resolve_plan_change_policy,
+)
 from app.services.subscription_lifecycle_policy import (
     BILLING_COLLECTIBLE_SERVICE_STATUSES,
     MRR_COUNTABLE_SERVICE_STATUSES,
@@ -572,6 +579,7 @@ class SubscriptionLifecyclePreview:
     delivery_mode: ServiceChangeDeliveryMode | None = None
     field_delivery_quote: FieldDeliveryQuote | None = None
     requires_confirmation: bool = True
+    policy_violations: tuple[PlanChangeViolation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -584,6 +592,7 @@ class SubscriptionCommandOutcome:
     artifact_ids: tuple[str, ...] = ()
     error_code: str | None = None
     replayed: bool = False
+    policy_violations: tuple[PlanChangeViolation, ...] = ()
 
 
 def assert_subscription_transition(
@@ -686,6 +695,7 @@ def preview_subscription_command(
     *,
     now: datetime | None = None,
     current_balance: Decimal | None = None,
+    self_service: bool = False,
 ) -> SubscriptionLifecyclePreview:
     effective_now = _aware_utc(now) or datetime.now(UTC)
     current = resolve_subscription_lifecycle(db, command.subscription_id)
@@ -704,7 +714,7 @@ def preview_subscription_command(
         if target_offer is not None and target_address is not None and address_changed
         else None
     )
-    reasons = _eligibility_reasons(
+    reasons, policy_violations = _eligibility_reasons(
         db,
         subscription,
         command,
@@ -712,6 +722,7 @@ def preview_subscription_command(
         address_changed=address_changed,
         field_delivery_quote=field_delivery_quote,
         now=effective_now,
+        self_service=self_service,
     )
     proposed_status = _proposed_status(subscription.status, command.kind)
     proposed_offer = target_offer or subscription.offer
@@ -723,7 +734,6 @@ def preview_subscription_command(
     )
     effective_at = _effective_at(current, command, now=effective_now)
     if command.kind in {
-        SubscriptionCommandKind.change_plan,
         SubscriptionCommandKind.cancel,
         SubscriptionCommandKind.expire,
     }:
@@ -742,18 +752,68 @@ def preview_subscription_command(
             and effective_at < purchased.protected_until
         ):
             reasons.append("purchased_periods_require_funded_tail_or_reviewed_refund")
-    billing_impact, financial_reason = _billing_impact(
-        db,
-        subscription,
-        command,
-        current=current,
-        proposed=proposed,
-        target_offer=target_offer,
-        effective_at=effective_at,
-        current_balance=current_balance,
+    from app.services.prepaid_funding_reconstruction import (
+        PrepaidFundingBaselineMissingError,
     )
-    if financial_reason:
-        reasons.append(financial_reason)
+
+    try:
+        billing_impact, financial_violations = _billing_impact(
+            db,
+            subscription,
+            command,
+            current=current,
+            proposed=proposed,
+            target_offer=(
+                None
+                if any(
+                    v.code
+                    in {
+                        PlanChangeViolationCode.missing_offer,
+                        PlanChangeViolationCode.inactive_offer,
+                        PlanChangeViolationCode.service_class,
+                        PlanChangeViolationCode.billing_mode,
+                        PlanChangeViolationCode.region,
+                        PlanChangeViolationCode.portal_visibility,
+                        PlanChangeViolationCode.recurring_price,
+                        PlanChangeViolationCode.plan_family,
+                        PlanChangeViolationCode.allowed_target,
+                    }
+                    for v in policy_violations
+                )
+                else target_offer
+            ),
+            effective_at=effective_at,
+            current_balance=current_balance,
+        )
+    except PrepaidFundingBaselineMissingError:
+        if command.kind is not SubscriptionCommandKind.change_plan:
+            raise
+        billing_impact = SubscriptionBillingImpact(
+            action="financial_review_required",
+            collectible_before=current.state.billing_collectible,
+            collectible_after=proposed.billing_collectible,
+        )
+        financial_violations = (
+            plan_change_violation(PlanChangeViolationCode.financial_unavailable),
+        )
+    policy_violations += financial_violations
+    reasons.extend(v.code.value for v in financial_violations)
+    if command.kind is SubscriptionCommandKind.change_plan:
+        policy_codes = {v.code.value for v in policy_violations}
+        policy_violations = ordered_plan_change_violations(
+            policy_violations
+            + tuple(
+                plan_change_violation(
+                    PlanChangeViolationCode.status
+                    if reason.startswith("status_")
+                    and reason.endswith("_not_eligible_for_change_plan")
+                    else reason
+                )
+                for reason in reasons
+                if reason not in policy_codes
+            )
+        )
+        reasons = [violation.code.value for violation in policy_violations]
     access_impact = SubscriptionAccessImpact(
         current_state=current.state.radius_access_state,
         proposed_state=proposed.radius_access_state,
@@ -780,6 +840,7 @@ def preview_subscription_command(
         effective_at=effective_at,
         eligible=not reasons,
         eligibility_reasons=tuple(dict.fromkeys(reasons)),
+        policy_violations=policy_violations,
         billing_impact=billing_impact,
         access_impact=access_impact,
         delivery_mode=delivery_mode,
@@ -803,10 +864,16 @@ def _target_service_address(
 ) -> Address | None:
     if not command.target_service_address_id:
         return None
-    address = db.get(Address, coerce_uuid(command.target_service_address_id))
+    try:
+        address_id = coerce_uuid(command.target_service_address_id)
+    except ValueError as exc:
+        raise PlanChangePolicyRejected(
+            (plan_change_violation(PlanChangeViolationCode.address),)
+        ) from exc
+    address = db.get(Address, address_id)
     if address is None or str(address.subscriber_id) != str(subscription.subscriber_id):
-        raise SubscriptionLifecycleError(
-            "Target service address does not belong to this customer"
+        raise PlanChangePolicyRejected(
+            (plan_change_violation(PlanChangeViolationCode.address),)
         )
     return address
 
@@ -940,7 +1007,8 @@ def _eligibility_reasons(
     address_changed: bool,
     field_delivery_quote: FieldDeliveryQuote | None,
     now: datetime,
-) -> list[str]:
+    self_service: bool,
+) -> tuple[list[str], tuple[PlanChangeViolation, ...]]:
     status = subscription.status
     reasons: list[str] = []
     allowed_statuses = {
@@ -1032,46 +1100,33 @@ def _eligibility_reasons(
     ):
         reasons.append("cancel_pending_plan_change_first")
     if command.kind != SubscriptionCommandKind.change_plan:
-        return reasons
-    if target_offer is None:
-        reasons.append("target_offer_not_found")
-        return reasons
-    if str(target_offer.id) == str(subscription.offer_id) and not address_changed:
+        return reasons, ()
+    plan_decision = resolve_plan_change_policy(
+        db,
+        PlanChangePolicyQuery(
+            subscription_id=subscription.id,
+            target_offer_id=coerce_uuid(command.target_offer_id),
+            effective_at=(
+                _aware_utc(command.effective_at) or subscription.next_billing_at or now
+                if command.effective_timing is SubscriptionEffectiveTiming.next_cycle
+                else _aware_utc(command.effective_at) or now
+            ),
+            include_outstanding_request=True,
+            self_service=self_service,
+        ),
+    )
+    reasons.extend(violation.code.value for violation in plan_decision.violations)
+    if (
+        target_offer is not None
+        and str(target_offer.id) == str(subscription.offer_id)
+        and not address_changed
+    ):
         reasons.append("already_on_target_offer")
-        return reasons
-    if not target_offer.is_active or target_offer.status != OfferStatus.active:
-        reasons.append("target_offer_inactive")
-        return reasons
-    if str(target_offer.id) != str(subscription.offer_id):
-        try:
-            from app.services.catalog.subscriptions import _validate_plan_change
-
-            _validate_plan_change(
-                db,
-                subscription,
-                str(target_offer.id),
-                effective_at=(
-                    _aware_utc(command.effective_at) or subscription.next_billing_at
-                    if command.effective_timing
-                    is SubscriptionEffectiveTiming.next_cycle
-                    else _aware_utc(command.effective_at) or now
-                ),
-            )
-        except HTTPException as exc:
-            detail = exc.detail
-            code = (
-                str(detail.get("code"))
-                if isinstance(detail, dict) and detail.get("code")
-                else "plan_change_policy_rejected"
-            )
-            reasons.append(code)
-    if _active_change_request(db, subscription.id) is not None:
-        reasons.append("outstanding_plan_change_exists")
     if field_delivery_quote is not None and not field_delivery_quote.eligible:
         reasons.append(
             field_delivery_quote.blocking_reason or "field_delivery_not_eligible"
         )
-    return reasons
+    return reasons, plan_decision.violations
 
 
 def _active_change_request(
@@ -1104,7 +1159,7 @@ def _billing_impact(
     target_offer: CatalogOffer | None,
     effective_at: datetime,
     current_balance: Decimal | None,
-) -> tuple[SubscriptionBillingImpact, str | None]:
+) -> tuple[SubscriptionBillingImpact, tuple[PlanChangeViolation, ...]]:
     before = current.state.billing_collectible
     after = proposed.billing_collectible
     if command.kind == SubscriptionCommandKind.change_plan and target_offer is not None:
@@ -1155,7 +1210,7 @@ def _billing_impact(
                     currency="NGN",
                     details={"quote": quote},
                 ),
-                None,
+                (),
             )
         if command.effective_timing != SubscriptionEffectiveTiming.immediate:
             currency, recurring = _recurring_price(db, target_offer.id)
@@ -1168,7 +1223,7 @@ def _billing_impact(
                     required_amount=recurring,
                     details={"target_recurring_amount": recurring},
                 ),
-                None,
+                (),
             )
         from app.services.prepaid_plan_changes import resolve_prepaid_plan_change
 
@@ -1202,7 +1257,7 @@ def _billing_impact(
                 collection_blocking_balance=decision.collection_blocking_balance,
                 details={"quote": quote},
             ),
-            decision.reason,
+            decision.policy_violations,
         )
     if command.kind == SubscriptionCommandKind.renew:
         currency, recurring = _recurring_price(db, subscription.offer_id)
@@ -1215,7 +1270,7 @@ def _billing_impact(
                 required_amount=recurring,
                 details={"next_billing_at": effective_at.isoformat()},
             ),
-            None,
+            (),
         )
     action = {
         SubscriptionCommandKind.activate: "start_or_resume_collection",
@@ -1238,7 +1293,7 @@ def _billing_impact(
             collectible_after=after,
             possible_prorated_credit=command.kind == SubscriptionCommandKind.cancel,
         ),
-        None,
+        (),
     )
 
 

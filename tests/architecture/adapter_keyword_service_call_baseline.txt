@@ -25,14 +25,14 @@ app/api/external.py 1
 app/api/field/materials.py 1
 app/api/gis.py 10
 app/api/integrations.py 3
-app/api/me.py 14
+app/api/me.py 13
 app/api/nas.py 1
 app/api/network_ont_ops.py 3
 app/api/notifications.py 8
 app/api/payment_proofs.py 3
 app/api/projects.py 1
 app/api/qualification.py 6
-app/api/reseller.py 7
+app/api/reseller.py 5
 app/api/sales_orders.py 1
 app/api/scheduler.py 1
 app/api/search.py 1
@@ -50,6 +50,6 @@ app/web/admin/surveys.py 1
 app/web/admin/system.py 1
 app/web/auth/routes.py 7
 app/web/customer/auth.py 2
-app/web/customer/routes.py 9
+app/web/customer/routes.py 8
 app/web/reseller/auth.py 1
-app/web/reseller/routes.py 16
+app/web/reseller/routes.py 13

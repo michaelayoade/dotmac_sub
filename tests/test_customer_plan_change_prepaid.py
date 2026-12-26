@@ -53,6 +53,10 @@ from app.services.customer_portal_flow_changes import (
     confirm_service_change,
     get_plan_change_quote,
 )
+from app.services.plan_change_policy import (
+    PlanChangePolicyRejected,
+    PlanChangeViolationCode,
+)
 from app.services.subscription_change_execution import (
     RemoteProvisionActionCommand,
     RemoteProvisionActionStatus,
@@ -278,7 +282,7 @@ def test_zero_price_offer_is_not_available_for_customer_plan_change(
     offers = get_available_portal_offers(db_session, subscription)
     assert zero_price_offer.id not in {offer.id for offer in offers}
 
-    with pytest.raises(ValueError, match="not available for self-service change"):
+    with pytest.raises(ValueError, match="recurring price is unavailable"):
         confirm_service_change(
             db_session,
             {"account_id": str(subscriber.id), "subscriber_id": str(subscriber.id)},
@@ -1207,23 +1211,29 @@ def test_prepaid_upgrade_returns_insufficient_balance_without_mutation(
     # its frozen pricing timestamp instead of recalculating three seconds later.
     _freeze_subscription_now(monkeypatch, datetime(2026, 5, 16, 12, 0, 3, tzinfo=UTC))
 
-    result = confirm_service_change(
-        db_session,
-        {
-            "account_id": str(subscriber.id),
-            "subscriber_id": str(subscriber.id),
-        },
-        str(subscription.id),
-        str(target_offer.id),
-        **confirmation,
-    )
+    with pytest.raises(PlanChangePolicyRejected) as rejected:
+        confirm_service_change(
+            db_session,
+            {
+                "account_id": str(subscriber.id),
+                "subscriber_id": str(subscriber.id),
+            },
+            str(subscription.id),
+            str(target_offer.id),
+            **confirmation,
+        )
 
     db_session.refresh(subscription)
-    assert result["success"] is False
-    assert result["reason"] == "insufficient_prepaid_funding"
-    assert result["required_amount"] == Decimal("50.00")
-    assert result["prepaid_funding_before"] == Decimal("0.00")
-    assert result["shortfall"] == Decimal("50.00")
+    assert rejected.value.code is PlanChangeViolationCode.insufficient_funding
+    quote = get_plan_change_quote(
+        db_session,
+        {"account_id": str(subscriber.id)},
+        str(subscription.id),
+        str(target_offer.id),
+    )
+    assert quote["required_amount"] == 50.0
+    assert quote["prepaid_funding_before"] == 0.0
+    assert quote["shortfall"] == 50.0
     assert subscription.offer_id == current_offer.id
     assert db_session.query(LedgerEntry).count() == 0
     create_mock.assert_not_called()
@@ -1651,18 +1661,19 @@ def test_no_provisioning_before_payment_coverage(db_session, subscriber, monkeyp
         change_service.subscription_change_requests, "apply", apply_mock
     )
 
-    result = confirm_service_change(
-        db_session,
-        {
-            "account_id": str(subscriber.id),
-            "subscriber_id": str(subscriber.id),
-        },
-        str(subscription.id),
-        str(target_offer.id),
-        **_confirmation_kwargs(db_session, subscription, target_offer),
-    )
+    with pytest.raises(PlanChangePolicyRejected) as rejected:
+        confirm_service_change(
+            db_session,
+            {
+                "account_id": str(subscriber.id),
+                "subscriber_id": str(subscriber.id),
+            },
+            str(subscription.id),
+            str(target_offer.id),
+            **_confirmation_kwargs(db_session, subscription, target_offer),
+        )
 
-    assert result["success"] is False
+    assert rejected.value.code is PlanChangeViolationCode.insufficient_funding
     apply_mock.assert_not_called()
 
 
@@ -2132,16 +2143,19 @@ def test_change_plan_quote_and_submit_share_same_family_eligibility(
         lambda **kwargs: created.append(kwargs),
     )
 
-    assert (
-        flow.get_plan_change_quote(
-            db_session,
-            customer,
-            str(subscription.id),
-            str(cross_family.id),
-        )
-        is None
+    quote = flow.get_plan_change_quote(
+        db_session,
+        customer,
+        str(subscription.id),
+        str(cross_family.id),
     )
-    with pytest.raises(ValueError, match="not available for self-service change"):
+    assert quote is not None
+    assert quote["can_apply_immediately"] is False
+    assert any(
+        v["code"] == "plan_change_plan_family_mismatch"
+        for v in quote["policy_violations"]
+    )
+    with pytest.raises(ValueError, match="current plan family"):
         flow.submit_change_plan(
             db_session,
             customer,
@@ -2371,7 +2385,7 @@ def test_submit_change_plan_rejects_cross_family_when_catalog_compatible(
     )
     customer = {"account_id": str(subscriber.id), "subscriber_id": str(subscriber.id)}
 
-    with pytest.raises(ValueError, match="not available for self-service change"):
+    with pytest.raises(ValueError, match="current plan family"):
         flow.submit_change_plan(
             db_session,
             customer,
@@ -2462,7 +2476,7 @@ def test_confirm_service_change_rejects_archived_offer(
         start_at=now - timedelta(days=10),
     )
 
-    with pytest.raises(ValueError, match="not available for self-service change"):
+    with pytest.raises(ValueError, match="no longer active"):
         confirm_service_change(
             db_session,
             {"account_id": str(subscriber.id), "subscriber_id": str(subscriber.id)},
@@ -2566,7 +2580,7 @@ def test_admin_prepaid_upgrade_rejects_insufficient_balance(
     )
     _freeze_subscription_now(monkeypatch, datetime(2026, 5, 16, 12, 0, tzinfo=UTC))
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(PlanChangePolicyRejected) as exc:
         catalog_service.subscriptions.update(
             db_session,
             str(subscription.id),
@@ -2577,10 +2591,14 @@ def test_admin_prepaid_upgrade_rejects_insufficient_balance(
         )
 
     db_session.refresh(subscription)
-    assert exc.value.status_code == 400
-    assert exc.value.detail["code"] == "insufficient_prepaid_funding"
-    assert exc.value.detail["required_amount"] == "50.00"
-    assert exc.value.detail["prepaid_funding_before"] == "0.00"
+    assert exc.value.code.value == "insufficient_prepaid_funding"
+    from app.services.prepaid_plan_changes import resolve_prepaid_plan_change
+
+    financial = resolve_prepaid_plan_change(
+        db_session, subscription, str(target_offer.id)
+    )
+    assert financial.required_amount == Decimal("50.00")
+    assert financial.prepaid_funding_before == Decimal("0.00")
     assert subscription.offer_id == current_offer.id
     assert (
         db_session.query(LedgerEntry)
@@ -2631,7 +2649,7 @@ def test_immediate_prepaid_change_rejects_cross_currency_catalog(
     )
     db_session.commit()
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(PlanChangePolicyRejected) as exc:
         catalog_service.subscriptions.update(
             db_session,
             str(subscription.id),
@@ -2641,7 +2659,7 @@ def test_immediate_prepaid_change_rejects_cross_currency_catalog(
             )["preview_fingerprint"],
         )
 
-    assert exc.value.detail["code"] == "catalog_currency_mismatch"
+    assert exc.value.code.value == "catalog_currency_mismatch"
 
 
 def test_admin_prepaid_upgrade_with_funding_writes_evidenced_debit(
@@ -2837,7 +2855,7 @@ def test_admin_prepaid_change_rejects_overdue_debt_even_with_funding(
     db_session.commit()
     _add_overdue_invoice(db_session, subscriber, Decimal("25.00"))
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(PlanChangePolicyRejected) as exc:
         catalog_service.subscriptions.update(
             db_session,
             str(subscription.id),
@@ -2848,7 +2866,7 @@ def test_admin_prepaid_change_rejects_overdue_debt_even_with_funding(
         )
 
     db_session.refresh(subscription)
-    assert exc.value.detail["code"] == "collection_blocking_balance"
+    assert exc.value.code.value == "collection_blocking_balance"
     assert subscription.offer_id == current_offer.id
     assert (
         db_session.query(LedgerEntry)

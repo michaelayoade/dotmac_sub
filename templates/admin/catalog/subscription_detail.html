@@ -265,7 +265,12 @@
                             </dl>
                             <div x-show="!preview.eligible" class="border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
                                 <p class="font-semibold">This change is not eligible.</p>
-                                <ul class="mt-1 list-disc pl-5"><template x-for="item in preview.eligibility_reasons" :key="item"><li x-text="humanize(item)"></li></template></ul>
+                                <ul class="mt-1 space-y-2">
+                                    <template x-for="violation in preview.policy_violations || []" :key="violation.code">
+                                        <li><p x-text="violation.message"></p><p class="font-medium" x-text="violation.next_action"></p></li>
+                                    </template>
+                                    <template x-for="item in otherEligibilityReasons()" :key="item"><li x-text="humanize(item)"></li></template>
+                                </ul>
                             </div>
                         </div>
                     </template>
@@ -386,6 +391,10 @@
                 humanize(value) {
                     return String(value || '').replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
                 },
+                otherEligibilityReasons() {
+                    const policyCodes = new Set((this.preview?.policy_violations || []).map(item => item.code));
+                    return (this.preview?.eligibility_reasons || []).filter(code => !policyCodes.has(code));
+                },
                 stateLabel(state) {
                     if (!state) return '-';
                     return `${this.humanize(state.status)} - ${state.offer_name || 'No plan'}`;
@@ -447,9 +456,10 @@
                     }
                 },
                 async executeLifecycle() {
-                    if (!this.preview || !this.preview.eligible) return;
+                    if (this.busy || this.previewLoading || !this.preview?.eligible) return;
                     this.busy = true;
                     this.errorMessage = '';
+                    let policyRejected = false;
                     try {
                         const body = this.commandBody();
                         body.set('expected_head', this.preview.expected_head);
@@ -466,10 +476,22 @@
                             body,
                         });
                         const data = await resp.json();
-                        if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+                        if (!resp.ok) {
+                            policyRejected = !!(data.policy_violations?.length || data.details?.violations?.length);
+                            throw new Error(data.message || `HTTP ${resp.status}`);
+                        }
                         window.location.reload();
                     } catch (err) {
-                        this.errorMessage = err.message || 'The lifecycle change failed.';
+                        const message = err.message || 'The lifecycle change failed.';
+                        if (this.kind === 'change_plan') {
+                            await this.refreshPreview();
+                            if (!this.errorMessage && (!policyRejected || !this.preview?.policy_violations?.length)) {
+                                this.errorMessage = policyRejected && this.preview ? 'Review the refreshed preview before confirming again.' : message;
+                            }
+                        } else {
+                            this.errorMessage = message;
+                        }
+                    } finally {
                         this.busy = false;
                     }
                 },

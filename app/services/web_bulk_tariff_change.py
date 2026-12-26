@@ -97,6 +97,7 @@ def execute_context(request: Request, db: Session, form: FormData) -> dict:
     offers = bulk_tariff_change.list_offers(db)
     counts = bulk_tariff_change.count_by_offer(db)
 
+    execution_error = None
     try:
         result = bulk_tariff_change.execute(
             db,
@@ -109,25 +110,33 @@ def execute_context(request: Request, db: Session, form: FormData) -> dict:
         )
     except Exception as e:
         logger.error("Bulk tariff change execution failed: %s", e)
-        return {
-            "offers": offers,
-            "offer_counts": counts,
-            "step": "result",
-            "result": {"changed": 0, "skipped": 0, "errors": 1, "failed_ids": []},
-            "execution_error": str(e),
-            "form_source_offer_id": source_offer_id,
-            "form_target_offer_id": target_offer_id,
-            "form_include_suspended": include_suspended,
-        }
+        execution_error = str(e)
+        result = {"changed": 0, "skipped": 0, "errors": 1, "failed_ids": []}
+
+    refreshed_preview = None
+    if result["skipped"] or result["errors"]:
+        try:
+            refreshed_preview = bulk_tariff_change.preview(
+                db,
+                source_offer_id=source_offer_id,
+                target_offer_id=target_offer_id,
+                include_suspended=include_suspended,
+            )
+        except Exception:
+            logger.warning("Unable to refresh the bulk tariff policy preview")
 
     # Refresh counts after the change
-    updated_counts = bulk_tariff_change.count_by_offer(db)
+    updated_counts = (
+        counts if execution_error else bulk_tariff_change.count_by_offer(db)
+    )
 
     return {
         "offers": offers,
         "offer_counts": updated_counts,
         "step": "result",
         "result": result,
+        "preview": refreshed_preview,
+        "execution_error": execution_error,
         "form_source_offer_id": source_offer_id,
         "form_target_offer_id": target_offer_id,
         "form_include_suspended": include_suspended,

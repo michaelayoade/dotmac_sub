@@ -48,7 +48,9 @@ def test_service_change_options_preserve_unverified_financial_position(monkeypat
         "financial_position_unavailable": True,
     }
     monkeypatch.setattr(me_api, "_customer", lambda db, caller: caller)
-    monkeypatch.setattr(changes, "get_change_plan_page", lambda db, customer, sid: page)
+    monkeypatch.setattr(
+        changes, "get_change_plan_page", lambda db, customer, subscription_id: page
+    )
 
     response = me_api.my_plan_change_options(
         subscription_id, db=object(), principal=principal

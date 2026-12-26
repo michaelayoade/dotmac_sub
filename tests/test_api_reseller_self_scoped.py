@@ -139,10 +139,10 @@ def test_service_change_quote_reuses_owner_after_managed_account_scope(monkeypat
         lambda db, reseller_id, requested_id: SimpleNamespace(id=account_id),
     )
 
-    def fake_quote(db, customer, sub_id, offer_id, **kwargs):
+    def fake_quote(db, customer, subscription_id, offer_id, **kwargs):
         captured.update(
             customer=customer,
-            subscription_id=sub_id,
+            subscription_id=subscription_id,
             offer_id=offer_id,
             target_service_address_id=kwargs.get("target_service_address_id"),
         )

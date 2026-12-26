@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app import subscriber_mfa_enrollment_http as subscriber_mfa_adapter
 from app.csrf import require_browser_csrf_header
 from app.db import get_db
+from app.plan_change_policy_http import plan_change_policy_http_error
 from app.schemas.billing import (
     BillingAccountCreditAllocationConfirm,
     BillingAccountCreditAllocationPreviewRead,
@@ -54,6 +55,7 @@ from app.services import password_authentication as subscriber_mfa_owner
 from app.services.auth_dependencies import require_user_auth
 from app.services.db_session_adapter import db_session_adapter
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import PlanChangePolicyRejected
 
 router = APIRouter(prefix="/reseller", tags=["reseller"])
 
@@ -155,14 +157,16 @@ def _plan_offer_summary(offer, summary) -> PlanOfferSummary | None:
     response_model=PlanChangePageResponse,
 )
 def reseller_service_change_options(
-    account_id: str,
-    subscription_id: str,
+    account_id: UUID,
+    subscription_id: UUID,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ) -> PlanChangePageResponse:
     """Canonical service-change options for one managed customer service."""
-    _reseller, customer = _managed_customer(db, principal, account_id)
-    ctx = customer_changes.get_change_plan_page(db, customer, subscription_id)
+    _reseller, customer = _managed_customer(db, principal, str(account_id))
+    ctx = customer_changes.get_change_plan_page(
+        db=db, customer=customer, subscription_id=str(subscription_id)
+    )
     if ctx is None:
         raise HTTPException(status_code=404, detail="Service not found")
     summaries = ctx.get("available_offer_summaries", {})
@@ -176,12 +180,14 @@ def reseller_service_change_options(
         ),
         available_offers=[offer for offer in offers if offer is not None],
         prepaid_funding=ctx.get("prepaid_funding"),
-        postpaid_receivables=ctx.get("postpaid_receivables", 0),
-        collection_blocking_balance=ctx.get("collection_blocking_balance", 0),
+        postpaid_receivables=ctx.get("postpaid_receivables"),
+        collection_blocking_balance=ctx.get("collection_blocking_balance"),
+        financial_position_unavailable=ctx.get("financial_position_unavailable", False),
         next_billing_date=ctx.get("next_billing_date"),
         billing_message=ctx.get("billing_message"),
         service_addresses=ctx.get("service_addresses", []),
         current_service_address_id=ctx.get("current_service_address_id"),
+        policy_violations=ctx.get("policy_violations", []),
     )
 
 
@@ -189,21 +195,23 @@ def reseller_service_change_options(
     "/accounts/{account_id}/subscriptions/{subscription_id}/service-change/quote"
 )
 def reseller_service_change_quote(
-    account_id: str,
-    subscription_id: str,
-    offer_id: str,
-    target_service_address_id: str | None = None,
+    account_id: UUID,
+    subscription_id: UUID,
+    offer_id: UUID,
+    target_service_address_id: UUID | None = None,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ) -> dict:
     """Exact shared plan, serviceability, and field-fee preview."""
-    _reseller, customer = _managed_customer(db, principal, account_id)
+    _reseller, customer = _managed_customer(db, principal, str(account_id))
     quote = customer_changes.get_plan_change_quote(
-        db,
-        customer,
-        subscription_id,
-        offer_id,
-        target_service_address_id=target_service_address_id,
+        db=db,
+        customer=customer,
+        subscription_id=str(subscription_id),
+        offer_id=str(offer_id),
+        target_service_address_id=str(target_service_address_id)
+        if target_service_address_id
+        else None,
     )
     if quote is None:
         raise HTTPException(status_code=404, detail="Service change not available")
@@ -215,21 +223,21 @@ def reseller_service_change_quote(
     response_model=PlanChangeSubmitResponse,
 )
 def reseller_service_change_submit(
-    account_id: str,
-    subscription_id: str,
+    account_id: UUID,
+    subscription_id: UUID,
     payload: PlanChangeSubmitRequest,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ) -> PlanChangeSubmitResponse:
     """Confirm a managed service change through the same lifecycle owner."""
-    _reseller, customer = _managed_customer(db, principal, account_id)
+    _reseller, customer = _managed_customer(db, principal, str(account_id))
     try:
         result = customer_changes.confirm_service_change(
-            db,
-            customer,
-            subscription_id,
-            str(payload.offer_id),
-            payload.notes,
+            db=db,
+            customer=customer,
+            subscription_id=str(subscription_id),
+            offer_id=str(payload.offer_id),
+            notes=payload.notes,
             target_service_address_id=(
                 str(payload.target_service_address_id)
                 if payload.target_service_address_id
@@ -241,10 +249,10 @@ def reseller_service_change_submit(
             idempotency_key=payload.idempotency_key or "",
             confirmation_origin="reseller_api",
         )
+    except PlanChangePolicyRejected as exc:
+        raise plan_change_policy_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not result.get("success", False):
-        raise HTTPException(status_code=402, detail="Additional funding is required")
     delivery_mode = str(result.get("delivery_mode") or "commercial_only")
     return PlanChangeSubmitResponse(
         success=True,

@@ -253,7 +253,16 @@
                                         <td class="px-3 py-2 text-slate-700 dark:text-slate-300" x-text="humanize(item.current?.status || 'unknown')"></td>
                                         <td class="px-3 py-2 text-slate-700 dark:text-slate-300" x-text="humanize(item.proposed?.status || 'none')"></td>
                                         <td class="whitespace-nowrap px-3 py-2 text-slate-500 dark:text-slate-400" x-text="formatDate(item.effective_at)"></td>
-                                        <td class="px-3 py-2"><span :class="item.eligible ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'" x-text="item.eligible ? 'Eligible' : reasonLabel(item)"></span></td>
+                                        <td class="px-3 py-2">
+                                            <span x-show="item.eligible" class="text-emerald-700 dark:text-emerald-300">Eligible</span>
+                                            <ul class="space-y-2 text-red-700 dark:text-red-300">
+                                                <template x-for="violation in item.policy_violations || []" :key="violation.code">
+                                                    <li><p x-text="violation.message"></p><p class="font-medium" x-text="violation.next_action"></p></li>
+                                                </template>
+                                                <template x-for="reason in otherEligibilityReasons(item)" :key="reason"><li x-text="humanize(reason)"></li></template>
+                                            </ul>
+                                            <span x-show="!item.eligible && !item.eligibility_reasons?.length" x-text="item.message || 'Not eligible'"></span>
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -279,7 +288,21 @@
                             <thead class="sticky top-0 bg-slate-50 text-left text-xs uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-3 py-2">Subscription</th><th class="px-3 py-2">Outcome</th><th class="px-3 py-2">Detail</th></tr></thead>
                             <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                                 <template x-for="item in result.items" :key="item.subscription_id">
-                                    <tr><td class="whitespace-nowrap px-3 py-2 font-mono text-xs text-slate-700 dark:text-slate-300" x-text="shortId(item.subscription_id)"></td><td class="px-3 py-2 font-medium" x-text="humanize(item.status)"></td><td class="px-3 py-2 text-slate-500 dark:text-slate-400" x-text="item.message"></td></tr>
+                                    <tr>
+                                        <td class="whitespace-nowrap px-3 py-2 font-mono text-xs text-slate-700 dark:text-slate-300" x-text="shortId(item.subscription_id)"></td>
+                                        <td class="px-3 py-2 font-medium" x-text="humanize(item.status)"></td>
+                                        <td class="px-3 py-2 text-slate-500 dark:text-slate-400">
+                                            <p x-text="item.message"></p>
+                                            <p x-show="refreshedItem(item)" class="mt-2 font-semibold">Current policy decision</p>
+                                            <ul class="mt-1 space-y-2">
+                                                <template x-for="violation in (refreshedItem(item) || item).policy_violations || []" :key="violation.code">
+                                                    <li><p x-text="violation.message"></p><p class="font-medium" x-text="violation.next_action"></p></li>
+                                                </template>
+                                                <template x-for="reason in otherEligibilityReasons(refreshedItem(item))" :key="reason"><li x-text="humanize(reason)"></li></template>
+                                            </ul>
+                                            <p x-show="refreshedItem(item)?.eligible" class="mt-1">No current policy block. Preview the change again before confirming.</p>
+                                        </td>
+                                    </tr>
                                 </template>
                             </tbody>
                         </table>
@@ -389,8 +412,14 @@ function subscriptionBulkActions() {
             return value ? new Date(value).toLocaleString() : '-';
         },
 
-        reasonLabel(item) {
-            return this.humanize(item.eligibility_reasons?.[0] || item.error_code || 'Not eligible');
+        otherEligibilityReasons(item) {
+            const policyCodes = new Set((item?.policy_violations || []).map(violation => violation.code));
+            return (item?.eligibility_reasons || []).filter(code => !policyCodes.has(code));
+        },
+
+        refreshedItem(item) {
+            if (this.kind !== 'change_plan' || !['rejected', 'superseded', 'failed'].includes(item.status)) return null;
+            return this.preview?.items?.find(current => current.subscription_id === item.subscription_id) || null;
         },
 
         summary(values) {
@@ -422,10 +451,10 @@ function subscriptionBulkActions() {
             return body;
         },
 
-        async refreshPreview() {
+        async refreshPreview({ keepResult = false } = {}) {
             const requestId = ++this.previewRequestId;
             this.preview = null;
-            this.result = null;
+            if (!keepResult) this.result = null;
             this.idempotencyKey = '';
             this.errorMessage = '';
             this.previewLoading = false;
@@ -452,9 +481,10 @@ function subscriptionBulkActions() {
         },
 
         async executeLifecycle() {
-            if (this.bulkBusy || !this.preview || this.preview.eligible_count === 0) return;
+            if (this.bulkBusy || this.previewLoading || !this.preview || this.preview.eligible_count === 0) return;
             this.bulkBusy = true;
             this.errorMessage = '';
+            let policyRejected = false;
             const action = this.kind === 'change_plan' ? 'change-plan' : this.kind;
             try {
                 const response = await fetch(`/admin/catalog/subscriptions/bulk/${action}`, {
@@ -466,10 +496,22 @@ function subscriptionBulkActions() {
                     body: this.commandBody(true),
                 });
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+                if (!response.ok) {
+                    policyRejected = !!(data.policy_violations?.length || data.details?.violations?.length);
+                    throw new Error(data.message || `HTTP ${response.status}`);
+                }
                 this.result = data;
+                if (this.kind === 'change_plan' && (data.counts.rejected || data.counts.superseded || data.counts.failed)) {
+                    await this.refreshPreview({ keepResult: true });
+                }
             } catch (error) {
-                this.errorMessage = error.message || 'The lifecycle batch failed.';
+                const message = error.message || 'The lifecycle batch failed.';
+                if (this.kind === 'change_plan') {
+                    await this.refreshPreview();
+                    if (!this.errorMessage) this.errorMessage = policyRejected && this.preview ? 'Review the refreshed preview before confirming again.' : message;
+                } else {
+                    this.errorMessage = message;
+                }
             } finally {
                 this.bulkBusy = false;
             }

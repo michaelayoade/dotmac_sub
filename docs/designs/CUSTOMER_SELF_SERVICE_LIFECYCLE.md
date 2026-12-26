@@ -106,6 +106,16 @@ Wi-Fi changes remain network command intents scoped to the customer's exact
 subscription and assigned device; page rendering never performs equipment
 polling or writes device state.
 
+## Plan-change rejection explanations
+
+The transport-neutral `service_intent.plan_change_policy` owns specific stable
+rejection codes, safe messages and next actions. Lifecycle preview and confirmed
+outcomes preserve typed violations; customer and reseller web/API adapters render
+the same ordered reasons. Failed forms retain the selected offer and address and
+refresh policy, including when the selected offer is no longer available. The
+exact typed, API and UI contract is in
+`docs/designs/PLAN_CHANGE_POLICY_REJECTIONS.md`.
+
 ## Projection
 
 `ui.portal_account_health_projection` is the shared first-view read contract.

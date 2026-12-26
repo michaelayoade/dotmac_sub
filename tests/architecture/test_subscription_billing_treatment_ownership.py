@@ -20,6 +20,7 @@ API = ROOT / "app/api/billing_treatments.py"
 SCHEMA = ROOT / "app/schemas/subscription_billing_treatment.py"
 SETTINGS = ROOT / "app/services/settings_spec.py"
 MIGRATION = ROOT / "alembic/versions/399_subscription_billing_treatments.py"
+PLAN_CHANGE_POLICY = ROOT / "app/services/plan_change_policy.py"
 
 
 def _source(path: Path) -> str:
@@ -93,21 +94,27 @@ def test_customer_money_paths_consume_the_treatment_owner() -> None:
     postpaid = _source(ROOT / "app/services/billing_automation.py")
     prepaid = _source(ROOT / "app/services/prepaid_service_renewals.py")
     threshold = _source(ROOT / "app/services/prepaid_threshold.py")
-    plan_change = _source(ROOT / "app/services/catalog/subscriptions.py")
+    plan_change = _function(
+        ROOT / "app/services/catalog/subscriptions.py", "_validate_plan_change"
+    )
     for source in (postpaid, prepaid):
         assert "resolve_subscription_billing_treatments" in source
         assert "stage_subscription_billing_grant" in source
     assert "resolve_subscription_billing_treatments" in threshold
     assert "non_billable_subscription_ids" in threshold
-    assert "subscription_has_open_billing_treatment" in plan_change
+    assert "resolve_plan_change_policy" in ast.unparse(plan_change)
+    assert "subscription_has_open_billing_treatment" in _source(PLAN_CHANGE_POLICY)
 
 
 def test_zero_price_offers_are_not_customer_self_service_change_targets() -> None:
     portal_context = _source(ROOT / "app/services/customer_portal_context.py")
     portal_changes = _source(ROOT / "app/services/customer_portal_flow_changes.py")
+    policy = _source(PLAN_CHANGE_POLICY)
     guard = "offer_has_positive_recurring_price"
     assert guard in portal_context
-    assert guard in portal_changes
+    assert "self_service=True" in portal_changes
+    assert guard in policy
+    assert "PlanChangeViolationCode.recurring_price" in policy
     assert "PriceType.recurring" in portal_context
     assert "len(recurring_prices) == 1" in portal_context
 

@@ -12,12 +12,14 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.plan_change_policy_http import plan_change_policy_http_error
 from app.schemas.error import ErrorResponse as WebErrorResponse
 from app.services.application_exception_observability import (
     record_unhandled_http_exception,
 )
 from app.services.credential_crypto import CredentialReferenceRefused
 from app.services.domain_errors import DomainError
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.ticket_work_order_handoff import TicketWorkOrderHandoffError
 from app.services.unit_of_work import ConcurrencyConflict
 from app.services.vendor_portal_errors import VendorPortalOperationError
@@ -354,6 +356,18 @@ def register_error_handlers(app) -> None:
             if _is_html_request(request)
             else {"code": exc.code, "message": exc.message},
         )
+
+    @app.exception_handler(PlanChangePolicyRejected)
+    async def plan_change_policy_error_handler(
+        request: Request, exc: PlanChangePolicyRejected
+    ):
+        error = plan_change_policy_http_error(exc)
+        detail = (
+            f"{exc.message} {exc.next_action}"
+            if _is_html_request(request)
+            else error.detail
+        )
+        return await _handle_http_exception(request, error.status_code, detail)
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(request: Request, exc: DomainError):

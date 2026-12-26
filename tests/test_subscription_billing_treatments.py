@@ -5,7 +5,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models.billing import AccountAdjustment, Invoice, ServiceEntitlement
@@ -30,6 +29,10 @@ from app.models.subscription_engine import SettingValueType
 from app.services import billing_automation
 from app.services.catalog.subscriptions import _validate_plan_change
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import (
+    PlanChangePolicyRejected,
+    PlanChangeViolationCode,
+)
 from app.services.prepaid_service_renewals import run_due_prepaid_service_renewals
 from app.services.prepaid_threshold import resolve_prepaid_threshold_decision
 from app.services.settings_cache import SettingsCache
@@ -427,9 +430,14 @@ def test_open_treatment_blocks_plan_change(db_session, subscriber, subscription)
         starts_at=starts_at,
     )
     _approve(db_session, subscription, starts_at=starts_at)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(PlanChangePolicyRejected) as exc:
         _validate_plan_change(db_session, subscription, str(uuid4()))
-    assert exc.value.status_code == 409
+    assert exc.value.code is PlanChangeViolationCode.billing_treatment
+    assert exc.value.next_action
+    assert (
+        exc.value.message
+        == "This service has a sponsored billing arrangement. Contact support to review it before changing plans."
+    )
 
 
 def test_postpaid_and_prepaid_cycles_grant_without_customer_money(

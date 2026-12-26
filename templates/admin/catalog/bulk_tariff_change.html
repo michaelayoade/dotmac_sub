@@ -146,6 +146,9 @@
         <div x-show="step2Open" x-collapse x-cloak>
             <div class="p-6 space-y-6">
                 {% if preview is defined and preview %}
+                {% if step == 'result' %}
+                <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">Current policy decision for the selected plans</p>
+                {% endif %}
                 {# Summary banner #}
                 <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/30">
                     <div class="flex items-start gap-3">
@@ -216,7 +219,13 @@
                                     <span class="block text-xs text-slate-500 dark:text-slate-400">Effective {{ lifecycle.effective_at | local_datetime if lifecycle.effective_at else 'at the next billing boundary' }}</span>
                                     {% elif lifecycle %}
                                     <span class="font-medium text-rose-700 dark:text-rose-300">Not eligible</span>
-                                    <span class="block text-xs text-slate-500 dark:text-slate-400">{{ lifecycle.eligibility_reasons | join(', ') }}</span>
+                                    {% set policy_codes = lifecycle.policy_violations | map(attribute='code.value') | list %}
+                                    {% for violation in lifecycle.policy_violations %}
+                                    <div class="mt-2"><p>{{ violation.message }}</p><p class="font-medium">{{ violation.next_action }}</p></div>
+                                    {% endfor %}
+                                    {% for reason in lifecycle.eligibility_reasons if reason not in policy_codes %}
+                                    <span class="block text-xs text-slate-500 dark:text-slate-400">{{ reason | replace('_', ' ') | title }}</span>
+                                    {% endfor %}
                                     {% else %}
                                     <span class="font-medium text-rose-700 dark:text-rose-300">Preview unavailable</span>
                                     {% endif %}
@@ -385,6 +394,20 @@
                         </p>
                     </div>
                 </div>
+                {% endif %}
+
+                {% if result.outcomes | default([]) %}
+                <ul class="space-y-3 text-sm text-slate-700 dark:text-slate-200">
+                    {% for item in result.outcomes %}
+                    <li>
+                        <p class="font-semibold">{{ item.subscription_id }}: {{ item.status.value | replace('_', ' ') | title }}</p>
+                        <p>{{ item.message }}</p>
+                        {% for violation in item.policy_violations %}
+                        <div class="mt-1"><p>{{ violation.message }}</p><p class="font-medium">{{ violation.next_action }}</p></div>
+                        {% endfor %}
+                    </li>
+                    {% endfor %}
+                </ul>
                 {% endif %}
 
                 {# Action buttons #}

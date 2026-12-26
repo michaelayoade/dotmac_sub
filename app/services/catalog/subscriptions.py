@@ -51,6 +51,7 @@ from app.services.crud import CRUDManager
 from app.services.domain_errors import DomainError
 from app.services.events import emit_event
 from app.services.events.types import EventType
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.prepaid_service_coverage import (
     PrepaidCoverageStatus,
     PrepaidServiceCoverageDecision,
@@ -396,88 +397,20 @@ def _validate_plan_change(
     *,
     effective_at: datetime | None = None,
 ) -> None:
-    """Validate that a plan change is allowed.
-
-    Checks:
-    - New offer exists and is active
-    - Service type compatibility (residential ↔ residential only)
-    - Regional availability (if offer has region_zone_id)
-    - Billing mode compatibility (prepaid ↔ prepaid, postpaid ↔ postpaid)
-    """
-    from app.services.purchased_service_coverage import (
-        PurchasedCoverageQuery,
-        resolve_purchased_coverage,
-    )
-    from app.services.subscription_billing_treatments import (
-        subscription_has_open_billing_treatment,
+    """Delegate admission to the transport-neutral plan-change policy owner."""
+    from app.services.plan_change_policy import (
+        PlanChangePolicyQuery,
+        resolve_plan_change_policy,
     )
 
-    purchased = resolve_purchased_coverage(db, PurchasedCoverageQuery(subscription.id))
-    change_at = _ensure_utc(effective_at) or datetime.now(UTC)
-    if purchased.has_unsettled_purchase or (
-        purchased.protected_until is not None and change_at < purchased.protected_until
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="Resolve the period purchase or schedule the plan change after paid coverage.",
-        )
-
-    if subscription_has_open_billing_treatment(db, subscription.id):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This service has an approved complimentary or sponsored billing "
-                "treatment. Revoke and reapprove that treatment before changing "
-                "the plan."
-            ),
-        )
-
-    new_offer = db.get(CatalogOffer, new_offer_id)
-    if not new_offer:
-        raise HTTPException(status_code=404, detail="Target offer not found")
-
-    old_offer = db.get(CatalogOffer, subscription.offer_id)
-
-    # Service type check: don't allow residential → business cross-change
-    if old_offer and new_offer:
-        old_type = getattr(old_offer, "service_type", None)
-        new_type = getattr(new_offer, "service_type", None)
-        if old_type and new_type and old_type != new_type:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot change from {old_type.value} to {new_type.value} plan. "
-                f"Upgrade/downgrade must be within the same service class.",
-            )
-
-    # Billing mode check: prepaid stays prepaid, postpaid stays postpaid
-    sub_mode = subscription.billing_mode
-    if sub_mode and new_offer:
-        new_mode = getattr(new_offer, "billing_mode", None)
-        if new_mode and sub_mode != new_mode:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot change from {sub_mode.value} to {new_mode.value} billing. "
-                f"Plan changes must stay within the same billing mode.",
-            )
-
-    # Region availability check
-    if new_offer.region_zone_id:
-        from app.models.subscriber import Subscriber
-
-        subscriber = db.get(Subscriber, subscription.subscriber_id)
-        if subscriber and hasattr(subscriber, "pop_site_id") and subscriber.pop_site_id:
-            from app.models.network_monitoring import PopSite
-
-            pop = db.get(PopSite, subscriber.pop_site_id)
-            if (
-                pop
-                and pop.zone_id
-                and str(pop.zone_id) != str(new_offer.region_zone_id)
-            ):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Offer '{new_offer.name}' is not available in your service region.",
-                )
+    resolve_plan_change_policy(
+        db,
+        PlanChangePolicyQuery(
+            subscription_id=subscription.id,
+            target_offer_id=coerce_uuid(new_offer_id),
+            effective_at=_ensure_utc(effective_at) or datetime.now(UTC),
+        ),
+    ).require_allowed()
 
 
 def contracted_amount_for_offer(
@@ -1423,9 +1356,8 @@ class Subscriptions(ListResponseMixin):
                 ) as exc:
                     raise HTTPException(status_code=409, detail=str(exc)) from exc
                 except PrepaidPlanChangeRejected as exc:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=exc.decision.rejection_detail(),
+                    raise PlanChangePolicyRejected(
+                        exc.decision.policy_violations
                     ) from exc
                 logger.info(
                     "Prepared prepaid plan change subscription=%s debit=%s credit=%s replayed=%s",

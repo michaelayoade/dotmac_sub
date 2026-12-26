@@ -2910,6 +2910,7 @@ SERVICES: tuple[SOTService, ...] = (
             "idempotent plan-change debit and credit staging",
         ),
         depends_on=(
+            "service_intent.plan_change_policy",
             "financial.account_adjustments",
             "financial.credit_notes",
             "customer.financial_position",
