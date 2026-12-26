@@ -43,6 +43,12 @@ from app.services.billing.adjustments import (
 from app.services.common import coerce_uuid, round_money
 from app.services.customer_financial_position import get_customer_financial_position
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import (
+    PlanChangeViolation,
+    PlanChangeViolationCode,
+    ordered_plan_change_violations,
+    plan_change_violation,
+)
 
 _DEBIT_SCOPE = "prepaid_plan_change_debit"
 _CREDIT_SCOPE = "prepaid_plan_change_credit"
@@ -234,36 +240,21 @@ class PrepaidPlanChangeDecision:
             "access_consequence": self.access_consequence,
         }
 
-    def rejection_detail(self) -> dict[str, str]:
-        if self.reason == "catalog_currency_mismatch":
-            return {
-                "code": "catalog_currency_mismatch",
-                "message": (
-                    "The current and target plans use different currencies. "
-                    "Create a reviewed migration instead of applying an immediate change."
-                ),
-            }
-        if self.reason == "collection_blocking_balance":
-            return {
-                "code": "collection_blocking_balance",
-                "message": (
-                    "The customer has overdue debt. Settle it or schedule the plan "
-                    "change for the next cycle."
-                ),
-                "collection_blocking_balance": str(self.collection_blocking_balance),
-            }
-        return {
-            "code": "insufficient_prepaid_funding",
-            "message": (
-                "Insufficient prepaid balance for this plan change. Top up the "
-                "customer's prepaid funding or schedule the change for the next cycle."
-            ),
-            "required_amount": str(self.required_amount),
-            "prepaid_funding_before": str(self.prepaid_funding_before),
-            "prepaid_funding_after": str(self.prepaid_funding_after),
-            "postpaid_receivables": str(self.postpaid_receivables),
-            "shortfall": str(self.shortfall),
-        }
+    @property
+    def policy_violations(self) -> tuple[PlanChangeViolation, ...]:
+        """Expose existing financial gates without changing pricing or admission."""
+        if self.reason is None:
+            return ()
+        codes = [PlanChangeViolationCode(self.reason)]
+        if self.collection_blocking_balance > Decimal("0.00"):
+            codes.append(PlanChangeViolationCode.collection_balance)
+        if self.reason != "catalog_currency_mismatch" and self.shortfall > Decimal(
+            "0.00"
+        ):
+            codes.append(PlanChangeViolationCode.insufficient_funding)
+        return ordered_plan_change_violations(
+            tuple(plan_change_violation(code) for code in codes)
+        )
 
 
 @dataclass(frozen=True)

@@ -138,7 +138,6 @@ app/services/settings_api_custom.py
 app/services/subscriber.py
 app/services/subscription_changes.py
 app/services/subscription_engine.py
-app/services/subscription_lifecycle.py
 app/services/subscription_lifecycle_commands.py
 app/services/system_jobs.py
 app/services/table_config.py

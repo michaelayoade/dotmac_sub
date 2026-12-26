@@ -321,6 +321,7 @@ def preview_lifecycle_command_response(
             "effective_at": preview.effective_at.isoformat(),
             "eligible": preview.eligible,
             "eligibility_reasons": list(preview.eligibility_reasons),
+            "policy_violations": [v.as_dict() for v in preview.policy_violations],
             "requires_confirmation": preview.requires_confirmation,
             "current": _serialize_lifecycle_state(preview.current.state),
             "proposed": _serialize_lifecycle_state(preview.proposed),

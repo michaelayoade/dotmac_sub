@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app import subscriber_mfa_enrollment_http as subscriber_mfa_adapter
 from app.db import get_db
 from app.models.auth import MFAMethod
+from app.plan_change_policy_http import plan_change_policy_http_error
 from app.services import auth_flow as auth_flow_service
 from app.services import (
     customer_portal,
@@ -32,6 +33,7 @@ from app.services.list_query import (
     request_needs_canonicalization,
 )
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.portal_account_health import build_portal_account_health
 from app.services.prepaid_funding_reconstruction import (
     PrepaidFundingBaselineMissingError,
@@ -522,11 +524,11 @@ def reseller_service_change_confirm(
         return RedirectResponse(url="/reseller/accounts", status_code=303)
     try:
         result = customer_portal_flow_changes.confirm_service_change(
-            db,
-            {"account_id": str(account.id)},
-            subscription_id,
-            offer_id,
-            notes,
+            db=db,
+            customer={"account_id": str(account.id)},
+            subscription_id=subscription_id,
+            offer_id=offer_id,
+            notes=notes,
             target_service_address_id=target_service_address_id,
             preview_fingerprint=preview_fingerprint,
             field_quote_fingerprint=field_quote_fingerprint,
@@ -534,20 +536,55 @@ def reseller_service_change_confirm(
             idempotency_key=idempotency_key,
             confirmation_origin="reseller_web",
         )
-        if not result.get("success", False):
-            raise ValueError("Additional prepaid funding is required")
     except (HTTPException, PrepaidFundingBaselineMissingError, ValueError) as exc:
         db.rollback()
-        message = (
-            SERVICE_CHANGE_FINANCIAL_POSITION_MESSAGE
-            if isinstance(exc, PrepaidFundingBaselineMissingError)
-            else str(getattr(exc, "detail", exc))
+        error_ctx = customer_portal_flow_changes.get_change_plan_error_context(
+            db,
+            subscription_id,
+            account_id=account.id,
+            selected_offer_id=offer_id,
+            target_service_address_id=target_service_address_id,
         )
-        return RedirectResponse(
-            url=(
-                f"/reseller/accounts/{account_id}?status_error=" + quote_plus(message)
-            ),
-            status_code=303,
+        if error_ctx is None:
+            raise HTTPException(status_code=404, detail="Service not found")
+        if isinstance(exc, PlanChangePolicyRejected):
+            status_code = plan_change_policy_http_error(exc).status_code
+            message = exc.message
+        elif isinstance(exc, HTTPException):
+            status_code = exc.status_code
+            message = (
+                str(exc.detail.get("message", "Service change could not be confirmed"))
+                if isinstance(exc.detail, dict)
+                else str(exc.detail)
+            )
+        else:
+            status_code = (
+                409 if isinstance(exc, PrepaidFundingBaselineMissingError) else 400
+            )
+            message = (
+                SERVICE_CHANGE_FINANCIAL_POSITION_MESSAGE
+                if isinstance(exc, PrepaidFundingBaselineMissingError)
+                else str(exc)
+            )
+        return templates.TemplateResponse(
+            "reseller/accounts/service_change.html",
+            {
+                "request": request,
+                "active_page": "accounts",
+                "current_user": context["current_user"],
+                "reseller": context["reseller"],
+                "account": account,
+                **error_ctx,
+                "error": None
+                if error_ctx.get("policy_violations")
+                else (
+                    "The policy decision has changed. Review the refreshed preview before trying again."
+                    if isinstance(exc, PlanChangePolicyRejected)
+                    and error_ctx.get("refreshed_quote")
+                    else message
+                ),
+            },
+            status_code=status_code,
         )
     return RedirectResponse(
         url=(

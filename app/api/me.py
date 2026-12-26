@@ -37,6 +37,7 @@ from app.csrf import require_browser_csrf_header
 from app.db import get_db
 from app.models.subscriber import Subscriber
 from app.models.support import TicketChannel, TicketCommentAuthorType
+from app.plan_change_policy_http import plan_change_policy_http_error
 from app.schemas.billing import (
     AccountBalanceResponse,
     AutopayEnableRequest,
@@ -191,6 +192,7 @@ from app.services.events.handlers.owner_session import owner_session
 from app.services.file_storage import build_content_disposition
 from app.services.object_storage import ObjectNotFoundError
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.sales import selfserve as selfserve_service
 from app.services.topup_intents import DirectTransferCancellationSource
 
@@ -718,13 +720,13 @@ def my_relocation_plans(
     response_model=PlanChangePageResponse,
 )
 def my_plan_change_options(
-    subscription_id: str,
+    subscription_id: UUID,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ):
     """Plans the caller can switch their service to (no upfront proration)."""
     ctx = customer_changes.get_change_plan_page(
-        db, _customer(db, principal), subscription_id
+        db=db, customer=_customer(db, principal), subscription_id=str(subscription_id)
     )
     if ctx is None:
         raise HTTPException(status_code=404, detail="Service not found")
@@ -746,24 +748,27 @@ def my_plan_change_options(
         billing_message=ctx.get("billing_message"),
         service_addresses=ctx.get("service_addresses", []),
         current_service_address_id=ctx.get("current_service_address_id"),
+        policy_violations=ctx.get("policy_violations", []),
     )
 
 
 @router.get("/subscriptions/{subscription_id}/service-change/quote")
 def my_plan_change_quote(
-    subscription_id: str,
-    offer_id: str,
-    target_service_address_id: str | None = None,
+    subscription_id: UUID,
+    offer_id: UUID,
+    target_service_address_id: UUID | None = None,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
 ) -> dict:
     """Prorated quote for switching this service to a single target offer."""
     quote = customer_changes.get_plan_change_quote(
-        db,
-        _customer(db, principal),
-        subscription_id,
-        offer_id,
-        target_service_address_id=target_service_address_id,
+        db=db,
+        customer=_customer(db, principal),
+        subscription_id=str(subscription_id),
+        offer_id=str(offer_id),
+        target_service_address_id=str(target_service_address_id)
+        if target_service_address_id
+        else None,
     )
     if quote is None:
         raise HTTPException(status_code=404, detail="Plan not available")
@@ -775,7 +780,7 @@ def my_plan_change_quote(
     response_model=PlanChangeSubmitResponse,
 )
 def my_plan_change_submit(
-    subscription_id: str,
+    subscription_id: UUID,
     payload: PlanChangeSubmitRequest,
     db: Session = Depends(get_db),
     principal: dict = Depends(require_user_auth),
@@ -790,7 +795,7 @@ def my_plan_change_submit(
     customer = _customer(db, principal)
     account_id = require_customer_account_id(db, customer)
     subscription = catalog_service.subscriptions.get(
-        db=db, subscription_id=subscription_id
+        db=db, subscription_id=str(subscription_id)
     )
     if not subscription or str(subscription.subscriber_id) != str(account_id):
         raise HTTPException(status_code=404, detail="Service not found")
@@ -798,7 +803,7 @@ def my_plan_change_submit(
         result = customer_changes.confirm_service_change(
             db=db,
             customer=customer,
-            subscription_id=subscription_id,
+            subscription_id=str(subscription_id),
             offer_id=str(payload.offer_id),
             target_service_address_id=(
                 str(payload.target_service_address_id)
@@ -812,22 +817,12 @@ def my_plan_change_submit(
             idempotency_key=payload.idempotency_key or "",
             confirmation_origin="customer_api",
         )
+    except PlanChangePolicyRejected as exc:
+        raise plan_change_policy_http_error(exc) from exc
     except ValueError as exc:
         # Arrears / validation errors → 400 with the clear message.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if not result.get("success", False):
-        # Insufficient prepaid funding for the prorated upgrade.
-        shortfall = result.get("shortfall")
-        raise HTTPException(
-            status_code=402,
-            detail=(
-                f"Insufficient prepaid funding — top up {shortfall} to apply this "
-                "upgrade."
-                if shortfall is not None
-                else "Insufficient prepaid funding to apply this upgrade."
-            ),
-        )
     delivery_mode = str(result.get("delivery_mode") or "commercial_only")
     status = (
         "applied"

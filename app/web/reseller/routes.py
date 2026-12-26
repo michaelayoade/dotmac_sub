@@ -1,5 +1,7 @@
 """Reseller portal routes."""
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
@@ -143,12 +145,15 @@ def reseller_account_detail(
 )
 def reseller_service_change_page(
     request: Request,
-    account_id: str,
-    subscription_id: str,
+    account_id: UUID,
+    subscription_id: UUID,
     db: Session = Depends(get_db),
 ):
     return web_reseller_routes_service.reseller_service_change_page(
-        request, db, account_id, subscription_id
+        request=request,
+        db=db,
+        account_id=str(account_id),
+        subscription_id=str(subscription_id),
     )
 
 
@@ -157,29 +162,31 @@ def reseller_service_change_page(
 )
 def reseller_service_change_quote(
     request: Request,
-    account_id: str,
-    subscription_id: str,
-    offer_id: str,
-    target_service_address_id: str | None = None,
+    account_id: UUID,
+    subscription_id: UUID,
+    offer_id: UUID,
+    target_service_address_id: UUID | None = None,
     db: Session = Depends(get_db),
 ):
     return web_reseller_routes_service.reseller_service_change_quote(
-        request,
-        db,
-        account_id,
-        subscription_id,
-        offer_id,
-        target_service_address_id,
+        request=request,
+        db=db,
+        account_id=str(account_id),
+        subscription_id=str(subscription_id),
+        offer_id=str(offer_id),
+        target_service_address_id=str(target_service_address_id)
+        if target_service_address_id
+        else None,
     )
 
 
 @router.post("/accounts/{account_id}/subscriptions/{subscription_id}/service-change")
 def reseller_service_change_confirm(
     request: Request,
-    account_id: str,
-    subscription_id: str,
-    offer_id: str = Form(...),
-    target_service_address_id: str | None = Form(None),
+    account_id: UUID,
+    subscription_id: UUID,
+    offer_id: UUID = Form(...),
+    target_service_address_id: UUID | None = Form(None),
     preview_fingerprint: str = Form(...),
     field_quote_fingerprint: str | None = Form(None),
     preview_effective_at: str = Form(...),
@@ -188,12 +195,14 @@ def reseller_service_change_confirm(
     db: Session = Depends(get_db),
 ):
     return web_reseller_routes_service.reseller_service_change_confirm(
-        request,
-        db,
-        account_id,
-        subscription_id,
-        offer_id=offer_id,
-        target_service_address_id=target_service_address_id,
+        request=request,
+        db=db,
+        account_id=str(account_id),
+        subscription_id=str(subscription_id),
+        offer_id=str(offer_id),
+        target_service_address_id=str(target_service_address_id)
+        if target_service_address_id
+        else None,
         preview_fingerprint=preview_fingerprint,
         field_quote_fingerprint=field_quote_fingerprint,
         preview_effective_at=preview_effective_at,
