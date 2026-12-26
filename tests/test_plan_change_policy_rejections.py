@@ -182,6 +182,7 @@ def test_specific_policy_survives_preview_and_submit_without_mutation(
     preview = preview_subscription_command(db_session, command, now=case.now)
     assert not preview.eligible
     assert code in tuple(v.code for v in preview.policy_violations)
+    command = replace(command, expected_head=preview.current.head)
     outcome = confirm_subscription_service_change(db_session, command, now=case.now)
     assert outcome.status is SubscriptionCommandOutcomeStatus.rejected
     assert outcome.policy_violations == preview.policy_violations

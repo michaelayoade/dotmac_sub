@@ -3412,39 +3412,14 @@ def customer_submit_change_plan(
             url=f"/portal/services/{subscription_id}?service_change={change_state}",
             status_code=303,
         )
-    except PlanChangePolicyRejected as exc:
+    except (PlanChangePolicyRejected, HTTPException) as exc:
         db.rollback()
-        error_ctx = customer_portal.get_change_plan_error_context(
-            db,
-            str(subscription_id),
-            account_id=UUID(account_id),
-            selected_offer_id=str(offer_id),
-            target_service_address_id=str(target_service_address_id)
-            if target_service_address_id
-            else None,
+        http_error = (
+            plan_change_policy_http_error(exc)
+            if isinstance(exc, PlanChangePolicyRejected)
+            else exc
         )
-        if error_ctx is None:
-            raise HTTPException(status_code=404, detail="Service not found")
-        return templates.TemplateResponse(
-            "customer/services/change_plan.html",
-            {
-                "request": request,
-                "customer": customer,
-                **error_ctx,
-                "error": None
-                if error_ctx.get("policy_violations")
-                else (
-                    "The policy decision has changed. Review the refreshed preview before trying again."
-                    if error_ctx.get("refreshed_quote")
-                    else exc.message
-                ),
-                "active_page": "services",
-            },
-            status_code=plan_change_policy_http_error(exc).status_code,
-        )
-    except HTTPException as exc:
-        db.rollback()
-        detail = exc.detail
+        detail = http_error.detail
         message = (
             str(detail.get("message") or detail.get("detail") or detail)
             if isinstance(detail, dict)
@@ -3467,10 +3442,17 @@ def customer_submit_change_plan(
                 "request": request,
                 "customer": customer,
                 **error_ctx,
-                "error": message,
+                "error": None
+                if error_ctx.get("policy_violations")
+                else (
+                    "The policy decision has changed. Review the refreshed preview before trying again."
+                    if isinstance(exc, PlanChangePolicyRejected)
+                    and error_ctx.get("refreshed_quote")
+                    else message
+                ),
                 "active_page": "services",
             },
-            status_code=exc.status_code,
+            status_code=http_error.status_code,
         )
     except PrepaidFundingBaselineMissingError:
         error_ctx = customer_portal.get_change_plan_error_context(

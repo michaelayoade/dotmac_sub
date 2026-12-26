@@ -2448,7 +2448,9 @@ class TestOverpaymentAllocation:
         self, db_session, subscriber
     ):
         from app.models.billing import PaymentAllocation
-        from app.services.customer_portal_flow_changes import _customer_credit_balance
+        from app.services.customer_financial_position import (
+            get_customer_financial_position,
+        )
 
         invoice = _make_invoice(
             db_session,
@@ -2504,6 +2506,6 @@ class TestOverpaymentAllocation:
         assert alloc_total == Decimal("10000.00")
         assert invoice.balance_due == Decimal("0.00")
         # The NGN 4,000 surplus is credited to the account, not lost.
-        assert _customer_credit_balance(db_session, str(subscriber.id)) == Decimal(
-            "4000.00"
-        )
+        assert get_customer_financial_position(
+            db=db_session, account_id=subscriber.id
+        ).prepaid_available_balance == Decimal("4000.00")

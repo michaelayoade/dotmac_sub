@@ -2396,7 +2396,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/api/me.py:992",
+        "app/api/me.py:987",
         "app/services/reseller_portal_billing.py:94",
         "app/services/topup_intents.py:401",
         "app/services/topup_intents.py:61",
@@ -2480,7 +2480,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:589",
+        "app/services/catalog/subscriptions.py:522",
         "app/services/web_system_config.py:627",
         "app/services/web_system_config.py:666",
         "templates/admin/system/config/plan_change.html:32"
@@ -2534,7 +2534,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:574",
+        "app/services/catalog/subscriptions.py:507",
         "app/services/web_system_config.py:628",
         "app/services/web_system_config.py:667",
         "templates/admin/system/config/plan_change.html:36"
@@ -2763,9 +2763,9 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:571",
-        "app/services/catalog/subscriptions.py:600",
-        "app/services/prepaid_plan_changes.py:145",
+        "app/services/catalog/subscriptions.py:504",
+        "app/services/catalog/subscriptions.py:533",
+        "app/services/prepaid_plan_changes.py:151",
         "app/services/web_system_config.py:629",
         "app/services/web_system_config.py:645",
         "app/services/web_system_config.py:681",
@@ -2823,10 +2823,10 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:573",
-        "app/services/catalog/subscriptions.py:601",
-        "app/services/prepaid_plan_changes.py:146",
-        "app/services/prepaid_plan_changes.py:147",
+        "app/services/catalog/subscriptions.py:506",
+        "app/services/catalog/subscriptions.py:534",
+        "app/services/prepaid_plan_changes.py:152",
+        "app/services/prepaid_plan_changes.py:153",
         "app/services/web_system_config.py:632",
         "app/services/web_system_config.py:668",
         "templates/admin/system/config/plan_change.html:64"
@@ -3242,8 +3242,8 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/service_period_policy.py:29",
-        "app/web/customer/routes.py:2520",
-        "app/web/customer/routes.py:695"
+        "app/web/customer/routes.py:2522",
+        "app/web/customer/routes.py:697"
       ]
     },
     {
@@ -3324,7 +3324,7 @@
         "app/services/catalog/policies.py:61",
         "app/services/catalog/policies.py:66",
         "app/services/catalog/policies.py:67",
-        "app/services/catalog/subscriptions.py:569",
+        "app/services/catalog/subscriptions.py:502",
         "app/services/web_catalog_settings.py:524",
         "app/services/web_catalog_settings.py:578",
         "app/services/web_catalog_settings.py:644",
@@ -6019,7 +6019,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:587",
+        "app/services/catalog/subscriptions.py:520",
         "app/services/web_system_config.py:626",
         "app/services/web_system_config.py:665",
         "templates/admin/system/config/plan_change.html:28"
@@ -6174,7 +6174,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:1795"
+        "app/services/catalog/subscriptions.py:1727"
       ]
     },
     {
@@ -6276,7 +6276,7 @@
       "source_references": [
         "app/services/catalog/offer_access_requirement.py:1328",
         "app/services/catalog/offers.py:160",
-        "app/services/catalog/subscriptions.py:922"
+        "app/services/catalog/subscriptions.py:855"
       ]
     },
     {
@@ -6447,7 +6447,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/catalog/subscriptions.py:914"
+        "app/services/catalog/subscriptions.py:847"
       ]
     },
     {
@@ -6522,7 +6522,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/subscription_lifecycle.py:466"
+        "app/services/subscription_lifecycle.py:473"
       ]
     },
     {
@@ -6548,7 +6548,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/subscription_lifecycle.py:467"
+        "app/services/subscription_lifecycle.py:474"
       ]
     },
     {
@@ -6747,7 +6747,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/subscription_lifecycle.py:468"
+        "app/services/subscription_lifecycle.py:475"
       ]
     },
     {
@@ -8540,7 +8540,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/api/integrations.py:58",
-        "app/api/me.py:230",
+        "app/api/me.py:232",
         "app/migration_source/snapshot.py:716",
         "app/migration_source/snapshot.py:823",
         "app/migration_source/snapshot.py:932",
@@ -9000,7 +9000,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/api/reseller.py:588",
+        "app/api/reseller.py:596",
         "app/api/tr069_inform.py:183",
         "app/models/ai_intake.py:314",
         "app/models/ai_intake.py:381",
@@ -9463,9 +9463,9 @@
         "app/web/admin/inbox.py:5541",
         "app/web/admin/inbox.py:5554",
         "app/web/admin/integrations.py:1404",
-        "app/web/customer/routes.py:212",
-        "app/web/customer/routes.py:2707",
-        "app/web/customer/routes.py:2875",
+        "app/web/customer/routes.py:214",
+        "app/web/customer/routes.py:2709",
+        "app/web/customer/routes.py:2877",
         "templates/admin/inbox/email_routes.html:356",
         "templates/admin/inbox/email_routes.html:693",
         "templates/admin/integrations/whatsapp/config.html:38",
@@ -17155,7 +17155,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/subscription_lifecycle.py:866"
+        "app/services/subscription_lifecycle.py:933"
       ]
     },
     {
@@ -19754,7 +19754,7 @@
       "source_references": [
         "app/services/customer_portal_profile_commands.py:35",
         "app/services/sot_registry/domains/customer_context.py:1923",
-        "app/web/customer/routes.py:1902"
+        "app/web/customer/routes.py:1904"
       ]
     },
     {
