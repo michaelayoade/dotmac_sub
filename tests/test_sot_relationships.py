@@ -594,10 +594,10 @@ def test_domain_sot_relationships_encode_cross_domain_dependencies() -> None:
         "access.subscription_lifecycle",
     )
     assert sot_relationships.dependencies_for("financial.prepaid_plan_change") == (
+        "service_intent.plan_change_policy",
         "financial.account_adjustments",
         "financial.credit_notes",
         "customer.financial_position",
-        "service_intent.plan_change_policy",
     )
     assert sot_relationships.dependencies_for("financial.account_adjustments") == (
         "financial.ledger",
