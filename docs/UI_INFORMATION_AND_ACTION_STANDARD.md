@@ -176,6 +176,23 @@ An editor describes a transition, not just a set of database fields.
 - Name irreversible consequences and required evidence.
 - On success, expose the resulting state, event, or asynchronous operation.
 
+### Self-Service Plan-Change Rejections
+
+Customer Portal, Reseller Portal and `/me` render the plan-change owner's stable
+code, safe explanation and next action. Every applicable blocker appears in the
+owner's deterministic order. An empty offer list does not replace a known policy
+reason with generic unavailability. Approval identifiers and sponsor evidence
+remain outside the customer contract.
+
+After rejection, keep the selected plan and address visible and refresh their
+policy decision within the authenticated account scope. Preserve current and
+proposed address identities separately; never rebuild the form using another
+account's service identity. A plan that became unavailable is still identified as the
+selection under review. Confirmation uses the refreshed policy and requires a
+valid current preview. Render the server-owned readiness verdict with the shared
+`action_readiness_panel` macro; interactive previews preserve the same reason and
+next-action text. See `docs/designs/PLAN_CHANGE_POLICY_REJECTIONS.md`.
+
 ### Control Plane
 
 A control-plane page shows effective behavior, not only editable storage.

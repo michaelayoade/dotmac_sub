@@ -31,6 +31,7 @@ from app.services.audit_adapter import (
 )
 from app.services.common import coerce_uuid
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.subscription_lifecycle import (
     ServiceChangeDeliveryMode,
     SubscriptionCommandKind,
@@ -173,6 +174,7 @@ def execute_subscription_command(
             previous_head=current.head,
             current_head=current.head,
             error_code=rejection[0],
+            policy_violations=preview.policy_violations,
         )
         _record_outcome(db, outcome, actor_id=actor_id, actor_type=actor_type)
         return outcome
@@ -218,6 +220,19 @@ def execute_subscription_command(
         # them. Catalog and scheduler owners currently commit internally; this is
         # harmless in those paths and completes the transaction in the former.
         db.commit()
+    except PlanChangePolicyRejected as exc:
+        db.rollback()
+        outcome = SubscriptionCommandOutcome(
+            command=command,
+            status=SubscriptionCommandOutcomeStatus.rejected,
+            message=exc.message,
+            previous_head=current.head,
+            current_head=current.head,
+            error_code=exc.code.value,
+            policy_violations=exc.violations,
+        )
+        _record_outcome(db, outcome, actor_id=actor_id, actor_type=actor_type)
+        return outcome
     except SubscriptionCommandExecutionRejected as exc:
         db.rollback()
         outcome = SubscriptionCommandOutcome(
@@ -288,6 +303,19 @@ def confirm_subscription_service_change(
     effective_now = _aware_utc(now) or datetime.now(UTC)
     preview = preview_subscription_command(db, command, now=effective_now)
     delivery_mode = preview.delivery_mode
+    if delivery_mode is None and preview.policy_violations:
+        first = preview.policy_violations[0]
+        outcome = SubscriptionCommandOutcome(
+            command=command,
+            status=SubscriptionCommandOutcomeStatus.rejected,
+            message=first.message,
+            previous_head=preview.current.head,
+            current_head=preview.current.head,
+            error_code=first.code.value,
+            policy_violations=preview.policy_violations,
+        )
+        _record_outcome(db, outcome, actor_id=actor_id, actor_type=actor_type)
+        return outcome
     if delivery_mode is None:
         raise SubscriptionLifecycleError(
             "Service-change delivery mode could not be resolved"
@@ -313,6 +341,7 @@ def confirm_subscription_service_change(
             previous_head=preview.current.head,
             current_head=preview.current.head,
             error_code=rejection[0],
+            policy_violations=preview.policy_violations,
         )
         _record_outcome(db, outcome, actor_id=actor_id, actor_type=actor_type)
         return outcome
@@ -610,6 +639,9 @@ def _execution_rejection(
     now: datetime,
 ) -> tuple[str, str] | None:
     if not preview.eligible:
+        if preview.policy_violations:
+            first = preview.policy_violations[0]
+            return first.code.value, first.message
         reason = preview.eligibility_reasons[0]
         return reason, "Command is not eligible: " + ", ".join(
             preview.eligibility_reasons

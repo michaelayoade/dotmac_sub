@@ -34,6 +34,7 @@ from sse_starlette.sse import EventSourceResponse
 from app import subscriber_mfa_enrollment_http as subscriber_mfa_adapter
 from app.db import finish_read_transaction, get_db
 from app.models.domain_settings import SettingDomain
+from app.plan_change_policy_http import plan_change_policy_http_error
 from app.schemas.service_period_purchase import (
     ServicePeriodPurchaseCheckoutRequest,
     ServicePeriodPurchasePreviewRequest,
@@ -92,6 +93,7 @@ from app.services.domain_errors import DomainError
 from app.services.file_storage import build_content_disposition, file_uploads
 from app.services.object_storage import ObjectNotFoundError
 from app.services.owner_commands import CommandContext
+from app.services.plan_change_policy import PlanChangePolicyRejected
 from app.services.prepaid_funding_reconstruction import (
     PrepaidFundingBaselineMissingError,
 )
@@ -3327,8 +3329,8 @@ def customer_change_plan(
 def customer_change_plan_quote(
     request: Request,
     subscription_id: UUID,
-    offer_id: str,
-    target_service_address_id: str | None = None,
+    offer_id: UUID,
+    target_service_address_id: UUID | None = None,
     db: Session = Depends(get_db),
 ) -> Response:
     """Lazily compute the prorated plan-change quote for one target offer.
@@ -3341,11 +3343,13 @@ def customer_change_plan_quote(
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     try:
         quote = customer_portal.get_plan_change_quote(
-            db,
-            customer,
-            str(subscription_id),
-            offer_id,
-            target_service_address_id=target_service_address_id,
+            db=db,
+            customer=customer,
+            subscription_id=str(subscription_id),
+            offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
         )
     except PrepaidFundingBaselineMissingError:
         return JSONResponse(
@@ -3364,8 +3368,8 @@ def customer_change_plan_quote(
 def customer_submit_change_plan(
     request: Request,
     subscription_id: UUID,
-    offer_id: str = Form(...),
-    target_service_address_id: str | None = Form(None),
+    offer_id: UUID = Form(...),
+    target_service_address_id: UUID | None = Form(None),
     notes: str = Form(None),
     preview_fingerprint: str = Form(...),
     field_quote_fingerprint: str | None = Form(None),
@@ -3379,13 +3383,18 @@ def customer_submit_change_plan(
         return RedirectResponse(url="/portal/auth/login", status_code=303)
     if _is_read_only_customer(customer):
         return _read_only_response(request, customer, active_page="services")
+    account_id = optional_customer_account_id(db, customer)
+    if not account_id:
+        raise HTTPException(status_code=404, detail="Service not found")
     try:
         result = customer_portal.confirm_service_change(
             db=db,
             customer=customer,
             subscription_id=str(subscription_id),
-            offer_id=offer_id,
-            target_service_address_id=target_service_address_id,
+            offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
             notes=notes,
             preview_fingerprint=preview_fingerprint,
             field_quote_fingerprint=field_quote_fingerprint,
@@ -3393,31 +3402,6 @@ def customer_submit_change_plan(
             idempotency_key=idempotency_key,
             confirmation_origin="customer_web",
         )
-        if not result.get("success", False):
-            error_ctx = customer_portal.get_change_plan_error_context(
-                db,
-                str(subscription_id),
-                selected_offer_id=str(result.get("selected_offer_id") or offer_id),
-                insufficient_funding={
-                    "required_amount": result.get("required_amount"),
-                    "prepaid_funding_before": result.get("prepaid_funding_before"),
-                    "shortfall": result.get("shortfall"),
-                    "quote": result.get("plan_change_quote"),
-                },
-            )
-            return templates.TemplateResponse(
-                "customer/services/change_plan.html",
-                {
-                    "request": request,
-                    "customer": customer,
-                    **error_ctx,
-                    "error": (
-                        "You need additional prepaid funding before this upgrade can be applied."
-                    ),
-                    "active_page": "services",
-                },
-                status_code=400,
-            )
         status = str(result.get("status") or "applied")
         change_state = (
             str(result.get("delivery_mode") or "pending")
@@ -3427,6 +3411,36 @@ def customer_submit_change_plan(
         return RedirectResponse(
             url=f"/portal/services/{subscription_id}?service_change={change_state}",
             status_code=303,
+        )
+    except PlanChangePolicyRejected as exc:
+        db.rollback()
+        error_ctx = customer_portal.get_change_plan_error_context(
+            db,
+            str(subscription_id),
+            account_id=UUID(account_id),
+            selected_offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
+        )
+        if error_ctx is None:
+            raise HTTPException(status_code=404, detail="Service not found")
+        return templates.TemplateResponse(
+            "customer/services/change_plan.html",
+            {
+                "request": request,
+                "customer": customer,
+                **error_ctx,
+                "error": None
+                if error_ctx.get("policy_violations")
+                else (
+                    "The policy decision has changed. Review the refreshed preview before trying again."
+                    if error_ctx.get("refreshed_quote")
+                    else exc.message
+                ),
+                "active_page": "services",
+            },
+            status_code=plan_change_policy_http_error(exc).status_code,
         )
     except HTTPException as exc:
         db.rollback()
@@ -3439,8 +3453,14 @@ def customer_submit_change_plan(
         error_ctx = customer_portal.get_change_plan_error_context(
             db,
             str(subscription_id),
-            selected_offer_id=offer_id,
+            account_id=UUID(account_id),
+            selected_offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
         )
+        if error_ctx is None:
+            raise HTTPException(status_code=404, detail="Service not found")
         return templates.TemplateResponse(
             "customer/services/change_plan.html",
             {
@@ -3454,8 +3474,16 @@ def customer_submit_change_plan(
         )
     except PrepaidFundingBaselineMissingError:
         error_ctx = customer_portal.get_change_plan_error_context(
-            db, str(subscription_id), selected_offer_id=offer_id
+            db,
+            str(subscription_id),
+            account_id=UUID(account_id),
+            selected_offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
         )
+        if error_ctx is None:
+            raise HTTPException(status_code=404, detail="Service not found")
         return templates.TemplateResponse(
             "customer/services/change_plan.html",
             {
@@ -3470,8 +3498,16 @@ def customer_submit_change_plan(
     except ValueError as exc:
         message = str(exc)
         error_ctx = customer_portal.get_change_plan_error_context(
-            db, str(subscription_id)
+            db,
+            str(subscription_id),
+            account_id=UUID(account_id),
+            selected_offer_id=str(offer_id),
+            target_service_address_id=str(target_service_address_id)
+            if target_service_address_id
+            else None,
         )
+        if error_ctx is None:
+            raise HTTPException(status_code=404, detail="Service not found")
         return templates.TemplateResponse(
             "customer/services/change_plan.html",
             {

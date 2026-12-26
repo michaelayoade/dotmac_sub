@@ -1031,6 +1031,139 @@ DOMAIN = DomainSOT(
             ),
         ),
         SOTService(
+            name="service_intent.plan_change_policy",
+            module="app.services.plan_change_policy",
+            owns=(
+                "plan-change admission",
+                "customer-safe plan-change rejection contract",
+            ),
+            depends_on=(
+                "service_intent.catalog_policy",
+                "financial.purchased_service_coverage",
+                "financial.subscription_billing_treatments",
+                "customer.financial_position",
+            ),
+            notes=(
+                "Read-only policy returns every applicable violation in declared code order. "
+                "Lifecycle preview and confirmation preserve code, safe message and next action. "
+                "HTTP status and rendering belong to adapters; no production treatment or plan mutation."
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="plan-change admission",
+                        role=OwnerRole.POLICY,
+                        input_names=(
+                            "catalog and subscription terms",
+                            "purchased coverage",
+                            "open billing treatments",
+                            "outstanding change intents",
+                            "customer financial admission facts",
+                        ),
+                    ),
+                    ConcernContract(
+                        name="customer-safe plan-change rejection contract",
+                        role=OwnerRole.POLICY,
+                        input_names=(
+                            "catalog and subscription terms",
+                            "purchased coverage",
+                            "open billing treatments",
+                            "outstanding change intents",
+                            "customer financial admission facts",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="catalog and subscription terms",
+                        owner="service_intent.catalog_policy",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="CatalogOffer and Subscription terms, portal catalog compatibility, regional availability",
+                    ),
+                    AuthorityInput(
+                        name="purchased coverage",
+                        owner="financial.purchased_service_coverage",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="PurchasedCoverageQuery at the proposed effective time",
+                    ),
+                    AuthorityInput(
+                        name="open billing treatments",
+                        owner="financial.subscription_billing_treatments",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="subscription_has_open_billing_treatment; no approval or sponsor evidence is exposed",
+                    ),
+                    AuthorityInput(
+                        name="outstanding change intents",
+                        owner="service_intent.subscription_change_execution",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Active unapplied pending or approved SubscriptionChangeRequest rows",
+                    ),
+                    AuthorityInput(
+                        name="customer financial admission facts",
+                        owner="customer.financial_position",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source="Canonical collection-blocking balance and explicit missing-funding-evidence error; no amounts enter the display contract",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="Caller owns the read session; no writes, transaction completion or billing effects.",
+                    locking="Preview is advisory; confirmation rechecks authoritative facts before mutation under the existing command locks.",
+                    idempotency="Same facts and effective time yield the same de-duplicated violations in enum declaration order.",
+                    retries="Read-only policy resolution may be retried; a rejection requires its stated customer action.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(
+                        "resolve_pending_period_purchase_first",
+                        "purchased_periods_require_funded_tail_or_reviewed_refund",
+                        "sponsored_billing_review_required",
+                        "target_offer_not_found",
+                        "target_offer_inactive",
+                        "plan_change_service_class_mismatch",
+                        "plan_change_billing_mode_mismatch",
+                        "plan_change_region_unavailable",
+                        "outstanding_plan_change_exists",
+                        "target_offer_not_visible_for_self_service",
+                        "target_offer_recurring_price_unavailable",
+                        "plan_change_plan_family_mismatch",
+                        "plan_change_target_not_allowed",
+                        "already_on_target_offer",
+                        "collection_blocking_balance",
+                        "insufficient_prepaid_funding",
+                        "catalog_currency_mismatch",
+                        "financial_position_unavailable",
+                        "service_status_not_eligible_for_plan_change",
+                        "effective_at_is_in_the_past",
+                        "target_address_not_serviceable",
+                        "wireless_relocation_fee_not_configured",
+                        "field_delivery_not_eligible",
+                    ),
+                    mapping_owner="app.plan_change_policy_http and customer/reseller web adapters",
+                    fail_closed_on=(
+                        "known policy violations",
+                        "unavailable financial evidence",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.COMPLETE,
+                    old_owner="catalog.subscriptions._validate_plan_change HTTP string failures",
+                    new_owner="service_intent.plan_change_policy",
+                    verification="Focused preview/submit, multi-blocker, stale-condition and no-mutation behavior tests plus transport boundary guard.",
+                    cutover_gate="All plan-change policy validation delegates to the typed owner.",
+                    fallback_retirement="Known policy failures never become plan_change_policy_rejected or a generic catalog refusal.",
+                ),
+                steward="commercial and customer support",
+                design_refs=(
+                    "docs/designs/PLAN_CHANGE_POLICY_REJECTIONS.md",
+                    "docs/UI_INFORMATION_AND_ACTION_STANDARD.md",
+                ),
+                test_refs=(
+                    "tests/test_plan_change_policy_rejections.py",
+                    "tests/architecture/test_plan_change_policy_boundary.py",
+                ),
+            ),
+        ),
+        SOTService(
             name="service_intent.subscription_lifecycle",
             module="app.services.subscription_lifecycle",
             owns=(
@@ -1044,6 +1177,7 @@ DOMAIN = DomainSOT(
                 "subscription command and outcome contracts",
             ),
             depends_on=(
+                "service_intent.plan_change_policy",
                 "service_intent.catalog_policy",
                 "control.settings_spec",
                 "financial.access_resolution",

@@ -1,4 +1,5 @@
 {% extends "layouts/customer.html" %}
+{% from "components/actions/action_readiness.html" import action_readiness_panel %}
 
 {% block title %}Change Plan - Customer Portal{% endblock %}
 
@@ -26,6 +27,22 @@
     </div>
     {% endif %}
 
+    {% if policy_readiness_panel and policy_violations %}
+    <div x-show="!changeQuote">{{ action_readiness_panel(policy_readiness_panel, heading="Before changing plans") }}</div>
+    {% endif %}
+    <section role="alert" data-testid="plan-change-policy-reasons" x-show="changeQuote && policyViolations.length" class="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-900/20">
+        <template x-for="violation in policyViolations" :key="violation.code">
+            <div class="mb-2 text-sm text-amber-900 dark:text-amber-100">
+                <p x-text="violation.message"></p>
+                <p class="mt-1 font-medium" x-text="violation.next_action"></p>
+            </div>
+        </template>
+    </section>
+    {% if selected_offer_id %}
+    <p data-testid="{{ 'selected-unavailable-plan' if selected_offer_unavailable else 'selected-plan' }}" class="text-sm font-medium text-slate-700 dark:text-slate-200">Selected plan: {{ selected_offer_name }}. Review the reason above before choosing another plan.</p>
+    {% endif %}
+    <p role="alert" x-show="quoteError" x-text="quoteError" class="text-sm text-red-700 dark:text-red-300"></p>
+
     {% if in_arrears %}
     <div class="rounded-xl border border-red-200 bg-red-50 p-5 shadow-sm dark:border-red-900/40 dark:bg-red-900/20">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -48,47 +65,13 @@
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="text-base font-semibold text-amber-900 dark:text-amber-100">Service change temporarily unavailable</h2>
-                <p class="mt-1 text-sm text-amber-800 dark:text-amber-200">Your verified prepaid funding position is still under review. We will not estimate or assume a balance. Support can verify the account evidence and help you continue.</p>
+                <p class="mt-1 text-sm text-amber-800 dark:text-amber-200">Contact support to review the service funding before requesting a plan change.</p>
             </div>
             <a href="/portal/support/new" class="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">Contact support</a>
         </div>
     </div>
     {% endif %}
 
-    {% if insufficient_funding %}
-    <div class="rounded-xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-900/40 dark:bg-amber-900/20">
-        <h2 class="text-sm font-semibold text-amber-900 dark:text-amber-100">Additional Prepaid Funding Required</h2>
-        {% set quote = insufficient_funding.quote or {} %}
-        <p class="mt-2 text-sm text-amber-800 dark:text-amber-200">
-            Your current plan has {{ current_offer_summary.currency }} {{ '{:,.2f}'.format((quote.current_remaining_value if quote else 0) or 0) }} remaining value.
-            To upgrade today, an additional {{ current_offer_summary.currency }} {{ '{:,.2f}'.format((insufficient_funding.shortfall or 0) or 0) }} is required.
-        </p>
-        <div class="mt-4 grid gap-3 sm:grid-cols-3">
-            <div class="rounded-lg bg-white/80 px-4 py-3 dark:bg-slate-900/30">
-                <p class="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Required</p>
-                <p class="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{{ current_offer_summary.currency }} {{ '{:,.2f}'.format((insufficient_funding.required_amount or 0) or 0) }}</p>
-            </div>
-            <div class="rounded-lg bg-white/80 px-4 py-3 dark:bg-slate-900/30">
-                <p class="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Prepaid Funding</p>
-                <p class="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{{ current_offer_summary.currency }} {{ '{:,.2f}'.format((insufficient_funding.prepaid_funding_before or 0) or 0) }}</p>
-            </div>
-            <div class="rounded-lg bg-white/80 px-4 py-3 dark:bg-slate-900/30">
-                <p class="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Shortfall</p>
-                <p class="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{{ current_offer_summary.currency }} {{ '{:,.2f}'.format((insufficient_funding.shortfall or 0) or 0) }}</p>
-            </div>
-        </div>
-        <div class="mt-4 flex flex-wrap gap-3">
-            <a href="/portal/billing/topup" class="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
-                Add Prepaid Funding
-            </a>
-            <a href="/portal/billing" class="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-transparent dark:text-amber-100 dark:hover:bg-amber-900/30">
-                View Billing
-            </a>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- Current Plan -->
     {% if current_offer %}
     <div data-testid="plan-change-current" class="rounded-xl border border-primary-200 bg-primary-50 p-6 shadow-sm dark:border-primary-900 dark:bg-primary-900/20">
         <div class="flex items-center justify-between">
@@ -366,19 +349,21 @@
 function changePlanPage() {
     return {
         showConfirm: false,
-        selectedOfferName: '',
+        selectedOfferName: {{ selected_offer_name | default('') | tojson }},
         selectedOfferPrice: 0,
         selectedOfferCurrency: 'NGN',
         selectedOfferPeriodLabel: '/month',
         selectedDeliveryMode: 'commercial_only',
         priceDifference: 0,
         currentPrice: {{ current_offer_summary.amount if current_offer_summary else 0 }},
-        selectedOfferId: {{ ('"' ~ selected_offer_id ~ '"') if selected_offer_id else 'null' }},
+        selectedOfferId: {{ selected_offer_id | default(none) | tojson }},
         currentServiceAddressId: {{ current_service_address_id | tojson }},
-        targetServiceAddressId: {{ current_service_address_id | tojson }},
-        quotes: {{ available_offer_change_quotes | tojson }},
-        changeQuote: null,
+        targetServiceAddressId: {{ (selected_service_address_id | default(current_service_address_id)) | tojson }},
+        changeQuote: {{ refreshed_quote | default(none) | tojson }},
+        policyViolations: {{ policy_violations | default([]) | tojson }},
+        quoteError: '',
         quoteLoading: false,
+        quoteRequest: 0,
         pendingForm: null,
         confirmationKey: '',
         newConfirmationKey() {
@@ -399,24 +384,32 @@ function changePlanPage() {
             this.priceDifference = price - this.currentPrice;
             this.newConfirmationKey();
             // Quotes load lazily (one per selected offer) to keep this page fast.
-            const quoteKey = `${id}|${this.targetServiceAddressId || ''}`;
-            if (this.quotes[quoteKey]) { this.changeQuote = this.quotes[quoteKey]; return; }
+            const addressId = this.targetServiceAddressId;
             this.changeQuote = null;
+            this.quoteError = '';
             this.quoteLoading = true;
+            const requestId = ++this.quoteRequest;
             const params = new URLSearchParams({offer_id: id});
             if (this.targetServiceAddressId) params.set('target_service_address_id', this.targetServiceAddressId);
             fetch(`/portal/services/{{ subscription.id }}/change/quote?${params.toString()}`, {
-                headers: {'X-Requested-With': 'XMLHttpRequest'},
+                headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
             })
-                .then(r => r.ok ? r.json() : null)
+                .then(async r => {
+                    const data = await r.json();
+                    if (!r.ok) throw new Error(data.detail?.message || (typeof data.detail === 'string' ? data.detail : data.message) || 'Preview unavailable. Please try again.');
+                    return data;
+                })
                 .then(data => {
-                    this.quoteLoading = false;
+                    if (requestId !== this.quoteRequest) return;
                     if (data && data.quote) {
-                        this.quotes[quoteKey] = data.quote;
-                        if (this.selectedOfferId === id) this.changeQuote = data.quote;
+                        if (this.selectedOfferId === id && this.targetServiceAddressId === addressId) {
+                            this.changeQuote = data.quote;
+                            this.policyViolations = data.quote.policy_violations || [];
+                        }
                     }
                 })
-                .catch(() => { this.quoteLoading = false; });
+                .catch(error => { if (requestId === this.quoteRequest) this.quoteError = error.message; })
+                .finally(() => { if (requestId === this.quoteRequest) this.quoteLoading = false; });
         },
         addressChanged() {
             this.changeQuote = null;
@@ -427,7 +420,7 @@ function changePlanPage() {
         },
         confirmAndSubmit(event) {
             if (!this.selectedOfferName) return;
-            if (!this.changeQuote?.preview_fingerprint || !this.changeQuote?.can_apply_immediately || this.quoteLoading) return;
+            if (!this.changeQuote?.preview_fingerprint || !this.changeQuote?.can_apply_immediately || this.policyViolations.length || this.quoteLoading) return;
             this.pendingForm = event.target;
             this.showConfirm = true;
         },

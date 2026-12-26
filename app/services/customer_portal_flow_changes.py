@@ -1,9 +1,11 @@
 """Plan change and change-request flows for customer portal."""
 
 import logging
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -27,7 +29,6 @@ from app.services.customer_financial_position import (
 )
 from app.services.customer_portal_context import (
     get_available_portal_offers,
-    offer_has_positive_recurring_price,
 )
 from app.services.customer_portal_flow_common import (
     _compute_total_pages,
@@ -41,9 +42,23 @@ from app.services.form_contracts import (
 from app.services.form_contracts import (
     register as register_form_contract,
 )
+from app.services.plan_change_policy import (
+    PlanChangePolicyDecision,
+    PlanChangePolicyQuery,
+    PlanChangePolicyRejected,
+    PlanChangeViolation,
+    PlanChangeViolationCode,
+    ordered_plan_change_violations,
+    plan_change_readiness,
+    plan_change_violation,
+    resolve_plan_change_policy,
+)
 from app.services.prepaid_funding_reconstruction import (
     PrepaidFundingBaselineMissingError,
 )
+
+if TYPE_CHECKING:
+    from app.services.web_action_readiness import ReadinessPanel
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +120,6 @@ def _to_int(value: object, default: int = 0) -> int:
     return default
 
 
-def _customer_credit_balance(db: Session, account_id: str | None) -> Decimal:
-    if not account_id:
-        return Decimal("0.00")
-    return get_customer_financial_position(db, account_id).prepaid_available_balance
-
-
 def _customer_financial_position(
     db: Session,
     account_id: str | None,
@@ -118,18 +127,6 @@ def _customer_financial_position(
     if not account_id:
         return None
     return get_customer_financial_position(db, account_id)
-
-
-def _collection_blocking_balance(
-    db: Session,
-    account_id: str | None,
-) -> Decimal:
-    position = _customer_financial_position(db, account_id)
-    return (
-        position.collection_blocking_balance
-        if position is not None
-        else Decimal("0.00")
-    )
 
 
 def _build_plan_change_quote(
@@ -140,6 +137,8 @@ def _build_plan_change_quote(
     prepaid_funding_before: Decimal | None = None,
     effective_at: datetime | None = None,
     target_service_address_id: str | None = None,
+    self_service: bool = False,
+    require_allowed: bool = False,
 ) -> dict[str, object]:
     from app.services.subscription_lifecycle import (
         SubscriptionCommandKind,
@@ -158,11 +157,15 @@ def _build_plan_change_quote(
             effective_at=effective_at,
         ),
         current_balance=prepaid_funding_before,
+        self_service=self_service,
     )
     details = preview.billing_impact.details or {}
     quote = details.get("quote")
     if not isinstance(quote, dict):
-        return {}
+        quote = {}
+    violations = preview.policy_violations
+    if require_allowed and violations:
+        raise PlanChangePolicyRejected(violations)
     field_quote = (
         preview.field_delivery_quote.as_dict()
         if preview.field_delivery_quote is not None
@@ -170,6 +173,12 @@ def _build_plan_change_quote(
     )
     return {
         **quote,
+        "eligible": preview.eligible and not violations,
+        "policy_violations": [violation.as_dict() for violation in violations],
+        "can_apply_immediately": preview.eligible
+        and not violations
+        and bool(quote.get("can_apply_immediately", False)),
+        "reason": violations[0].code.value if violations else quote.get("reason"),
         "delivery_mode": (
             preview.delivery_mode.value if preview.delivery_mode is not None else None
         ),
@@ -187,7 +196,7 @@ def _serialize_plan_change_quote(quote: dict[str, object]) -> dict[str, object]:
         if isinstance(raw_field_quote, dict)
         else None
     )
-    return {
+    serialized: dict[str, object] = {
         "current_remaining_value": _to_float(
             quote.get("current_remaining_value", Decimal("0.00"))
         ),
@@ -220,6 +229,10 @@ def _serialize_plan_change_quote(quote: dict[str, object]) -> dict[str, object]:
         "is_upgrade": bool(quote.get("is_upgrade", False)),
         "is_downgrade": bool(quote.get("is_downgrade", False)),
         "reason": quote.get("reason"),
+        "eligible": bool(
+            quote.get("eligible", quote.get("can_apply_immediately", False))
+        ),
+        "policy_violations": quote.get("policy_violations", []),
         "preview_fingerprint": str(quote.get("preview_fingerprint") or ""),
         "has_financial_effect": bool(quote.get("ledger_entry_type")),
         "ledger_entry_type": quote.get("ledger_entry_type"),
@@ -231,6 +244,21 @@ def _serialize_plan_change_quote(quote: dict[str, object]) -> dict[str, object]:
         "delivery_mode": str(quote.get("delivery_mode") or "unknown"),
         "field_delivery_quote": field_quote,
     }
+    if not quote.get("preview_fingerprint"):
+        for field in (
+            "current_remaining_value",
+            "required_amount",
+            "prepaid_funding_before",
+            "prepaid_funding_after",
+            "postpaid_receivables",
+            "shortfall",
+            "collection_blocking_balance",
+            "charge_amount",
+            "net_amount",
+            "ledger_amount",
+        ):
+            serialized[field] = None
+    return serialized
 
 
 def _service_address_options(db: Session, subscription: Subscription) -> list[dict]:
@@ -362,6 +390,22 @@ def _plan_change_prerequisites(
     ]
 
 
+def _policy_readiness_panel(
+    subscription: Subscription,
+    violations: tuple[PlanChangeViolation, ...],
+) -> "ReadinessPanel":
+    from app.services.web_action_readiness import readiness_panel
+
+    return readiness_panel(
+        plan_change_readiness(
+            subscription_id=subscription.id,
+            violations=tuple(violations),
+            evaluated_at=datetime.now(UTC),
+        ),
+        audience="customer",
+    )
+
+
 def get_change_plan_page(
     db: Session,
     customer: dict,
@@ -416,6 +460,27 @@ def get_change_plan_page(
     # proration calc per available offer, making this page take ~46s for large
     # catalogs and time out on submit (which could saturate workers / crash the app).
     quote_map: dict[str, dict[str, object]] = {}
+    page_policy = resolve_plan_change_policy(
+        db,
+        PlanChangePolicyQuery(
+            subscription_id=subscription.id,
+            target_offer_id=None,
+            effective_at=datetime.now(UTC),
+            include_outstanding_request=True,
+        ),
+    )
+    page_violations = page_policy.violations
+    if not financial_position_available:
+        page_violations += (
+            plan_change_violation(PlanChangeViolationCode.financial_unavailable),
+        )
+    if arrears_amount > Decimal("0.00"):
+        page_violations += (
+            plan_change_violation(PlanChangeViolationCode.collection_balance),
+        )
+    page_policy = PlanChangePolicyDecision(
+        ordered_plan_change_violations(page_violations)
+    )
     return {
         "subscription": subscription,
         "current_offer": current_offer,
@@ -428,6 +493,12 @@ def get_change_plan_page(
             current_offer, available_offers
         ),
         "available_offer_change_quotes": quote_map,
+        "policy_violations": [
+            violation.as_dict() for violation in page_policy.violations
+        ],
+        "policy_readiness_panel": _policy_readiness_panel(
+            subscription, page_policy.violations
+        ),
         "service_addresses": _service_address_options(db, subscription),
         "current_service_address_id": (
             str(subscription.service_address_id)
@@ -445,7 +516,6 @@ def get_change_plan_page(
         ),
         "financial_position_unavailable": not financial_position_available,
         "selected_offer_id": None,
-        "insufficient_funding": None,
         "next_billing_date": next_billing_date,
         "arrears_amount": _to_float(arrears_amount),
         "in_arrears": arrears_amount > Decimal("0.00"),
@@ -473,9 +543,9 @@ def get_plan_change_quote(
     Replaces the per-offer upfront computation in get_change_plan_page so the
     change-plan page renders without pricing the whole catalog.
 
-    Returns the serialized quote dict, ``{}`` when the subscription is not
-    prepaid (no proration applies), or ``None`` when the subscription/offer is
-    not found, not owned by this customer, or not a valid change target.
+    Returns the serialized quote and typed policy explanations for the selected
+    target, including targets that became unavailable. Returns ``None`` only
+    when the service is missing or is outside the customer's account scope.
     """
     subscription = catalog_service.subscriptions.get(
         db=db, subscription_id=subscription_id
@@ -492,30 +562,41 @@ def get_plan_change_quote(
     ):
         target_service_address_id = None
 
-    # Only quote offers that are actually offered to this subscription.
-    available_offers = _available_change_plan_offers(db, subscription)
-    target_offer = next(
-        (o for o in available_offers if str(o.id) == str(offer_id)), None
-    )
-    address_changes = bool(
-        target_service_address_id
-        and str(target_service_address_id) != str(subscription.service_address_id or "")
-    )
-    if target_offer is None or (
-        str(target_offer.id) == str(subscription.offer_id) and not address_changes
-    ):
-        return None
+    target_offer = db.get(CatalogOffer, coerce_uuid(offer_id))
+    if target_offer is None:
+        decision = resolve_plan_change_policy(
+            db,
+            PlanChangePolicyQuery(
+                subscription_id=subscription.id,
+                target_offer_id=coerce_uuid(offer_id),
+                effective_at=datetime.now(UTC),
+                self_service=True,
+                include_outstanding_request=True,
+            ),
+        )
+        return {
+            "eligible": False,
+            "can_apply_immediately": False,
+            "reason": decision.violations[0].code.value,
+            "policy_violations": [v.as_dict() for v in decision.violations],
+        }
 
-    prepaid_funding = _customer_credit_balance(db, str(subscription.subscriber_id))
-    return _serialize_plan_change_quote(
-        _build_plan_change_quote(
+    try:
+        quote = _build_plan_change_quote(
             db,
             subscription,
             target_offer,
-            prepaid_funding_before=prepaid_funding,
             target_service_address_id=target_service_address_id,
+            self_service=True,
         )
-    )
+    except PlanChangePolicyRejected as exc:
+        quote = {
+            "eligible": False,
+            "can_apply_immediately": False,
+            "reason": exc.code.value,
+            "policy_violations": [v.as_dict() for v in exc.violations],
+        }
+    return _serialize_plan_change_quote(quote)
 
 
 def submit_change_plan(
@@ -548,23 +629,18 @@ def submit_change_plan(
         db.get(Subscriber, coerce_uuid(subscriber_id)) if subscriber_id else None
     )
 
-    # Fail fast on offers the customer could never change to (hidden, archived,
-    # region-incompatible, or outside the current plan family): apply-time
-    # validation would only surface the rejection after the request sat in the
-    # approval queue.
-    available = _available_change_plan_offers(db, subscription)
-    if str(offer_id) not in {str(offer.id) for offer in available}:
-        raise ValueError("This plan is not available for self-service change.")
-
-    # Same block-until-settled policy as confirm_service_change: an account
-    # in arrears must clear overdue invoices before any plan change (including a
-    # future-dated request).
-    arrears = _collection_blocking_balance(db, str(subscription.subscriber_id))
-    if arrears > Decimal("0.00"):
-        raise ValueError(
-            f"You have an overdue balance of {arrears:,.2f}. "
-            "Please settle it before changing your plan."
-        )
+    resolve_plan_change_policy(
+        db,
+        PlanChangePolicyQuery(
+            subscription_id=subscription.id,
+            target_offer_id=coerce_uuid(offer_id),
+            effective_at=datetime.strptime(effective_date, "%Y-%m-%d").replace(
+                tzinfo=UTC
+            ),
+            self_service=True,
+            include_outstanding_request=True,
+        ),
+    ).require_allowed()
 
     eff_date = datetime.strptime(effective_date, "%Y-%m-%d").date()
     if eff_date < date.today():
@@ -585,53 +661,57 @@ def get_change_plan_error_context(
     db: Session,
     subscription_id: str,
     *,
+    account_id: UUID | None,
     selected_offer_id: str | None = None,
-    insufficient_funding: dict[str, object] | None = None,
-) -> dict:
-    """Reuse the canonical page projection when re-rendering an error."""
-    subscription = catalog_service.subscriptions.get(
-        db=db, subscription_id=subscription_id
+    target_service_address_id: str | None = None,
+) -> dict | None:
+    """Refresh the failed selection only within the authenticated account scope."""
+    if account_id is None:
+        return None
+    page_data = get_change_plan_page(
+        db,
+        {"account_id": str(account_id)},
+        subscription_id,
     )
-    page_data = (
-        get_change_plan_page(
+    if page_data is None:
+        return None
+    subscription = page_data["subscription"]
+    try:
+        selected_uuid = coerce_uuid(selected_offer_id)
+    except ValueError:
+        selected_offer_id = None
+        selected_uuid = None
+    selected = db.get(CatalogOffer, selected_uuid) if selected_uuid else None
+    fresh_quote = (
+        get_plan_change_quote(
             db,
-            {"account_id": str(subscription.subscriber_id)} if subscription else {},
+            {"account_id": str(account_id)},
             subscription_id,
+            selected_offer_id,
+            target_service_address_id=target_service_address_id,
         )
-        if subscription
+        if selected_offer_id
         else None
     )
-    if page_data is not None:
-        return {
-            **page_data,
-            "selected_offer_id": selected_offer_id,
-            "insufficient_funding": insufficient_funding,
-        }
-
-    # A concurrent deletion can invalidate the already-resolved subscription.
-    # Return a safe, non-financial shell rather than maintaining a second page
-    # projection or deriving an amount from incomplete evidence.
+    payloads = (fresh_quote or {}).get(
+        "policy_violations", page_data["policy_violations"]
+    )
     return {
-        "subscription": subscription,
-        "current_offer": None,
-        "current_offer_summary": {},
-        "available_offer_summaries": {},
-        "available_offers": [],
-        "available_offer_delivery_modes": {},
-        "available_offer_change_quotes": {},
-        "service_addresses": [],
-        "current_service_address_id": None,
-        "prepaid_funding": None,
-        "postpaid_receivables": None,
-        "collection_blocking_balance": None,
-        "financial_position_unavailable": True,
+        **page_data,
         "selected_offer_id": selected_offer_id,
-        "insufficient_funding": insufficient_funding,
-        "next_billing_date": None,
-        "arrears_amount": 0.0,
-        "in_arrears": False,
-        "form_contract": PLAN_CHANGE_FORM.state([]),
-        **get_plan_change_copy(subscription),
+        "selected_offer_name": selected.name
+        if selected
+        and (selected.show_on_customer_portal or selected.id == subscription.offer_id)
+        else "Previously selected plan",
+        "selected_offer_unavailable": bool(selected_offer_id)
+        and selected_offer_id not in {str(o.id) for o in page_data["available_offers"]},
+        "refreshed_quote": fresh_quote,
+        "policy_violations": payloads,
+        "policy_readiness_panel": _policy_readiness_panel(
+            subscription, tuple(plan_change_violation(v["code"]) for v in payloads)
+        ),
+        "selected_service_address_id": target_service_address_id
+        or page_data["current_service_address_id"],
     }
 
 
@@ -860,40 +940,21 @@ def confirm_service_change(
             }
 
     new_offer = db.get(CatalogOffer, coerce_uuid(offer_id))
-    if not new_offer:
-        raise ValueError("Selected plan is not available")
-    if not offer_has_positive_recurring_price(new_offer):
-        raise ValueError("This plan is not available for self-service change.")
-    # Gate on the same single source as the deferred path: this enforces
-    # status==active + show_on_customer_portal + same-family compatibility,
-    # not just is_active — otherwise the instant path could
-    # switch a customer onto an archived or hidden offer by POSTing
-    # its id directly (the deferred/mobile path was already guarded).
-    available = _available_change_plan_offers(db, subscription)
-    if str(new_offer.id) not in {str(o.id) for o in available}:
-        raise ValueError("This plan is not available for self-service change.")
-
+    if new_offer is None:
+        resolve_plan_change_policy(
+            db,
+            PlanChangePolicyQuery(
+                subscription_id=subscription.id,
+                target_offer_id=coerce_uuid(offer_id),
+                effective_at=preview_effective_at or datetime.now(UTC),
+                self_service=True,
+                include_outstanding_request=True,
+            ),
+        ).require_allowed()
+        raise AssertionError("A missing target must be rejected by its policy")
     current_offer = (
         db.get(CatalogOffer, subscription.offer_id) if subscription.offer_id else None
     )
-    # Block self-service plan changes while the account is in arrears. Policy:
-    # the customer must settle overdue invoices first (covers prepaid AND
-    # postpaid — the old affordability gate only looked at prepaid funding
-    # and never considered outstanding debt). Account 100000016 could upgrade
-    # while owing because this check did not exist.
-    financial_position = _customer_financial_position(
-        db, str(subscription.subscriber_id)
-    )
-    arrears = (
-        financial_position.collection_blocking_balance
-        if financial_position is not None
-        else Decimal("0.00")
-    )
-    if arrears > Decimal("0.00"):
-        raise ValueError(
-            f"You have an overdue balance of {arrears:,.2f}. "
-            "Please settle it before changing your plan."
-        )
 
     old_price = (
         _get_offer_recurring_price(current_offer) if current_offer else Decimal("0")
@@ -901,49 +962,25 @@ def confirm_service_change(
     new_price = _get_offer_recurring_price(new_offer)
     old_name = current_offer.name if current_offer else "Unknown"
     new_name = new_offer.name
-    prepaid_funding = (
-        financial_position.prepaid_available_balance
-        if financial_position is not None
-        else Decimal("0.00")
+    quote = _build_plan_change_quote(
+        db,
+        subscription,
+        new_offer,
+        effective_at=preview_effective_at,
+        target_service_address_id=target_service_address_id,
+        self_service=True,
+        require_allowed=True,
     )
     if preview_effective_at is None:
         raise HTTPException(
             status_code=400,
             detail="Plan-change preview effective timestamp is required",
         )
-    quote = _build_plan_change_quote(
-        db,
-        subscription,
-        new_offer,
-        prepaid_funding_before=prepaid_funding,
-        effective_at=preview_effective_at,
-        target_service_address_id=target_service_address_id,
-    )
     if str(quote.get("preview_fingerprint") or "") != preview_fingerprint.strip():
         raise HTTPException(
             status_code=409,
             detail="Financial state changed after preview; preview again",
         )
-    required_amount = Decimal(str(quote["required_amount"]))
-    shortfall = Decimal(str(quote["shortfall"]))
-    is_prepaid = (
-        getattr(
-            subscription.billing_mode, "value", str(subscription.billing_mode or "")
-        )
-        == "prepaid"
-    )
-
-    if is_prepaid and required_amount > Decimal("0.00") and shortfall > Decimal("0.00"):
-        return {
-            "success": False,
-            "reason": "insufficient_prepaid_funding",
-            "selected_offer_id": str(new_offer.id),
-            "plan_change_quote": quote,
-            "required_amount": required_amount,
-            "prepaid_funding_before": Decimal(str(quote["prepaid_funding_before"])),
-            "shortfall": shortfall,
-        }
-
     subscriber_id = optional_customer_subscriber_id(db, customer)
     subscriber = (
         db.get(Subscriber, coerce_uuid(subscriber_id)) if subscriber_id else None
@@ -975,6 +1012,8 @@ def confirm_service_change(
         SubscriptionCommandOutcomeStatus.scheduled,
         SubscriptionCommandOutcomeStatus.skipped,
     }:
+        if outcome.policy_violations:
+            raise PlanChangePolicyRejected(outcome.policy_violations)
         status_code = (
             409
             if outcome.status == SubscriptionCommandOutcomeStatus.superseded

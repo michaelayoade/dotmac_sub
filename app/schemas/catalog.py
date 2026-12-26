@@ -46,6 +46,7 @@ from app.models.catalog import (
     UsageAllowanceResetBasis,
 )
 from app.schemas.status_presentation import StatusPresentation
+from app.services.plan_change_policy import PlanChangeViolationCode
 
 
 class UsageAllowanceRead(BaseModel):
@@ -1262,7 +1263,16 @@ class ServiceAddressOption(BaseModel):
     is_current: bool = False
 
 
+class PlanChangePolicyViolationResponse(BaseModel):
+    code: PlanChangeViolationCode
+    message: str
+    next_action: str
+
+
 class PlanChangePageResponse(BaseModel):
+    policy_violations: list[PlanChangePolicyViolationResponse] = Field(
+        default_factory=list
+    )
     current_offer: PlanOfferSummary | None = None
     available_offers: list[PlanOfferSummary] = Field(default_factory=list)
     prepaid_funding: Decimal | None = None

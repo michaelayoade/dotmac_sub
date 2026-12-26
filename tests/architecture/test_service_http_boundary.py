@@ -7,6 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PURE_SERVICE_MODULES = (
+    ROOT / "app/services/plan_change_policy.py",
+    ROOT / "app/services/prepaid_plan_changes.py",
+    ROOT / "app/services/subscription_lifecycle.py",
     ROOT / "app/services/dotmac_erp/purchase_invoice_sync.py",
     ROOT / "app/services/vendor_payment_status.py",
     ROOT / "app/services/vendor_portal_operations.py",
