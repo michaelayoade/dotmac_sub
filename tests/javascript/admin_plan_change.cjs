@@ -89,6 +89,15 @@ for (const bulk of [false, true]) {
         if (bulk) assert.equal(ui.result.items[0].policy_violations[0], treatment);
     });
 
+    test(`${label}: a refreshed preview does not hide a non-policy submission error`, async () => {
+        const message = 'The idempotency key belongs to another confirmation';
+        const { ui } = component(bulk, [reply({ message }, false), reply(preview(bulk))]);
+        await ui.executeLifecycle();
+        assert.equal(ui.errorMessage, message);
+        assert.equal(ui.targetOfferId, 'selected-offer');
+        assert.equal(ui.idempotencyKey, 'fresh-1');
+    });
+
     test(`${label}: pending refresh prevents reusing the old confirmation`, async () => {
         let complete;
         const pending = new Promise(resolve => { complete = resolve; });

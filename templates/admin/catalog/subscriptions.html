@@ -484,6 +484,7 @@ function subscriptionBulkActions() {
             if (this.bulkBusy || this.previewLoading || !this.preview || this.preview.eligible_count === 0) return;
             this.bulkBusy = true;
             this.errorMessage = '';
+            let policyRejected = false;
             const action = this.kind === 'change_plan' ? 'change-plan' : this.kind;
             try {
                 const response = await fetch(`/admin/catalog/subscriptions/bulk/${action}`, {
@@ -495,7 +496,10 @@ function subscriptionBulkActions() {
                     body: this.commandBody(true),
                 });
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+                if (!response.ok) {
+                    policyRejected = !!(data.policy_violations?.length || data.details?.violations?.length);
+                    throw new Error(data.message || `HTTP ${response.status}`);
+                }
                 this.result = data;
                 if (this.kind === 'change_plan' && (data.counts.rejected || data.counts.superseded || data.counts.failed)) {
                     await this.refreshPreview({ keepResult: true });
@@ -504,7 +508,7 @@ function subscriptionBulkActions() {
                 const message = error.message || 'The lifecycle batch failed.';
                 if (this.kind === 'change_plan') {
                     await this.refreshPreview();
-                    if (!this.errorMessage) this.errorMessage = this.preview ? 'Review the refreshed preview before confirming again.' : message;
+                    if (!this.errorMessage) this.errorMessage = policyRejected && this.preview ? 'Review the refreshed preview before confirming again.' : message;
                 } else {
                     this.errorMessage = message;
                 }
