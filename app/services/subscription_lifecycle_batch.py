@@ -9,6 +9,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditActorType
+from app.services.plan_change_policy import PlanChangeViolation
 from app.services.subscription_lifecycle import (
     SubscriptionAccessImpact,
     SubscriptionBillingImpact,
@@ -50,6 +51,7 @@ class SubscriptionBatchPreviewItem:
     access_impact: SubscriptionAccessImpact | None = None
     error_code: str | None = None
     message: str | None = None
+    policy_violations: tuple[PlanChangeViolation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class SubscriptionBatchOutcomeItem:
     artifact_ids: tuple[str, ...] = ()
     error_code: str | None = None
     replayed: bool = False
+    policy_violations: tuple[PlanChangeViolation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -166,6 +169,7 @@ def preview_subscription_batch(
                 proposed=preview.proposed,
                 billing_impact=preview.billing_impact,
                 access_impact=preview.access_impact,
+                policy_violations=preview.policy_violations,
             )
         )
     return SubscriptionBatchPreview(kind=kind, items=tuple(items))
@@ -259,6 +263,7 @@ def execute_subscription_batch(
                 artifact_ids=outcome.artifact_ids,
                 error_code=outcome.error_code,
                 replayed=outcome.replayed,
+                policy_violations=outcome.policy_violations,
             )
         )
     return SubscriptionBatchOutcome(kind=kind, items=tuple(items))

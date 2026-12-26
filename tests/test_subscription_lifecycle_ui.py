@@ -268,7 +268,7 @@ def test_lifecycle_reason_does_not_invalidate_preview_before_confirmation():
         effective_at_control = source.split(f'id="{effective_at_id}"', 1)[1].split(
             ">", 1
         )[0]
-        preview_logic = source.split("async refreshPreview()", 1)[1].split(
+        preview_logic = source.split("async refreshPreview(", 1)[1].split(
             "async executeLifecycle()", 1
         )[0]
 

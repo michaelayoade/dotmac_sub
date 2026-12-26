@@ -246,3 +246,50 @@ def test_service_change_url_and_method_contract_is_preserved() -> None:
             and isinstance(node.args[0].value, str)
         }
         assert routes <= actual
+
+
+def test_admin_batch_contracts_preserve_typed_policy_violations() -> None:
+    tree = ast.parse(
+        (ROOT / "app/services/subscription_lifecycle_batch.py").read_text(
+            encoding="utf-8"
+        )
+    )
+    for name in ("SubscriptionBatchPreviewItem", "SubscriptionBatchOutcomeItem"):
+        contract = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == name
+        )
+        field = next(
+            node
+            for node in contract.body
+            if isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "policy_violations"
+        )
+        assert ast.unparse(field.annotation) == "tuple[PlanChangeViolation, ...]"
+    for function, source in (
+        ("preview_subscription_batch", "preview"),
+        ("execute_subscription_batch", "outcome"),
+    ):
+        owner = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == function
+        )
+        assert any(
+            isinstance(node, ast.keyword)
+            and node.arg == "policy_violations"
+            and ast.unparse(node.value) == f"{source}.policy_violations"
+            for node in ast.walk(owner)
+        )
+
+
+def test_all_admin_plan_change_screens_render_owner_explanations_and_actions() -> None:
+    for name in ("subscription_detail", "subscriptions", "bulk_tariff_change"):
+        source = (ROOT / f"templates/admin/catalog/{name}.html").read_text(
+            encoding="utf-8"
+        )
+        assert "policy_violations" in source
+        assert "violation.message" in source
+        assert "violation.next_action" in source

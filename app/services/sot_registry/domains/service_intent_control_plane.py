@@ -1138,7 +1138,7 @@ DOMAIN = DomainSOT(
                         "wireless_relocation_fee_not_configured",
                         "field_delivery_not_eligible",
                     ),
-                    mapping_owner="app.plan_change_policy_http and customer/reseller web adapters",
+                    mapping_owner="app.plan_change_policy_http and customer/reseller/admin web adapters",
                     fail_closed_on=(
                         "known policy violations",
                         "unavailable financial evidence",
@@ -1159,6 +1159,7 @@ DOMAIN = DomainSOT(
                 ),
                 test_refs=(
                     "tests/test_plan_change_policy_rejections.py",
+                    "tests/test_admin_plan_change_javascript.py",
                     "tests/architecture/test_plan_change_policy_boundary.py",
                 ),
             ),

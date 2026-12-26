@@ -612,3 +612,296 @@ def test_unpriced_self_service_offer_is_not_sent_to_the_pricing_owner(
     )
     assert quote["required_amount"] is None
     pricing.assert_not_called()
+
+
+def _freeze_admin_clock(monkeypatch, now: datetime) -> None:
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+    monkeypatch.setattr("app.services.subscription_lifecycle.datetime", FrozenDateTime)
+    monkeypatch.setattr(
+        "app.services.subscription_lifecycle_commands.datetime", FrozenDateTime
+    )
+
+
+def _admin_preview(db: Session, case: PolicyCase, surface: str, target_id: UUID):
+    from app.services import web_catalog_subscription_workflows as admin
+    from app.services.subscription_lifecycle import SubscriptionEffectiveTiming
+
+    kwargs = {
+        "kind": SubscriptionCommandKind.change_plan,
+        "target_offer_id": str(target_id),
+        "actor_id": "test-operator",
+        "effective_timing": SubscriptionEffectiveTiming.next_cycle,
+    }
+    if surface == "single":
+        payload, status = admin.preview_lifecycle_command_response(
+            db, subscription_id=str(case.subscription.id), **kwargs
+        )
+    else:
+        payload, status = admin.preview_bulk_lifecycle_response(
+            db, subscription_ids=str(case.subscription.id), **kwargs
+        )
+    assert status == 200
+    return payload
+
+
+def _admin_submit(
+    db: Session, case: PolicyCase, surface: str, target_id: UUID, preview
+):
+    from app.services import web_catalog_subscription_workflows as admin
+    from app.services.subscription_lifecycle import SubscriptionEffectiveTiming
+
+    kwargs = {
+        "kind": SubscriptionCommandKind.change_plan,
+        "target_offer_id": str(target_id),
+        "actor_id": "test-operator",
+        "effective_timing": SubscriptionEffectiveTiming.next_cycle,
+        "idempotency_key": f"admin-policy-{uuid4()}",
+    }
+    if surface == "single":
+        payload, status = admin.execute_lifecycle_command_response(
+            db,
+            subscription_id=str(case.subscription.id),
+            expected_head=preview["expected_head"],
+            **kwargs,
+        )
+        assert status == 409
+        return payload
+    payload, status = admin.execute_bulk_lifecycle_response(
+        db,
+        subscription_ids=str(case.subscription.id),
+        reviewed_heads=preview["reviewed_heads"],
+        **kwargs,
+    )
+    assert status == 200
+    assert payload["status"] == "rejected"
+    return payload["items"][0]
+
+
+@pytest.mark.parametrize("surface", ["single", "bulk"])
+@pytest.mark.parametrize(
+    "rules",
+    [
+        ("treatment",),
+        ("missing",),
+        ("inactive",),
+        ("service_class",),
+        ("billing_mode",),
+        ("region",),
+        ("outstanding",),
+        ("treatment", "inactive", "service_class", "billing_mode"),
+    ],
+)
+def test_admin_single_and_bulk_preserve_all_policy_reasons_without_mutation(
+    db_session: Session, policy_case: PolicyCase, monkeypatch, surface, rules
+) -> None:
+    case = policy_case
+    _freeze_admin_clock(monkeypatch, case.now)
+    for rule in rules:
+        target_id = _block(db_session, case, rule, monkeypatch)
+    before = _money_counts(db_session)
+    preview = _admin_preview(db_session, case, surface, target_id)
+    item = preview if surface == "single" else preview["items"][0]
+    expected = [
+        v.as_dict()
+        for v in resolve_plan_change_policy(
+            db_session,
+            PlanChangePolicyQuery(
+                subscription_id=case.subscription.id,
+                target_offer_id=target_id,
+                effective_at=datetime(2026, 6, 1, tzinfo=UTC),
+                include_outstanding_request=True,
+            ),
+        ).violations
+    ]
+    assert expected and item["policy_violations"] == expected
+    assert not item["eligible"]
+    result = _admin_submit(db_session, case, surface, target_id, preview)
+    assert result["policy_violations"] == expected
+    assert result["error_code"] == expected[0]["code"]
+    assert result["message"] == expected[0]["message"]
+    assert all(v["message"] and v["next_action"] for v in result["policy_violations"])
+    db_session.refresh(case.subscription)
+    assert case.subscription.offer_id == case.current.id
+    assert case.subscription.next_billing_at.replace(tzinfo=UTC) == datetime(
+        2026, 6, 1, tzinfo=UTC
+    )
+    assert _money_counts(db_session) == before
+
+
+@pytest.mark.parametrize("surface", ["single", "bulk"])
+def test_admin_rechecks_policy_changed_after_preview_and_refreshes_current_reason(
+    db_session: Session, policy_case: PolicyCase, monkeypatch, surface
+) -> None:
+    case = policy_case
+    _freeze_admin_clock(monkeypatch, case.now)
+    before = _money_counts(db_session)
+    reviewed = _admin_preview(db_session, case, surface, case.target.id)
+    item = reviewed if surface == "single" else reviewed["items"][0]
+    assert item["eligible"] and not item["policy_violations"]
+    _block(db_session, case, "treatment", monkeypatch)
+    rejected = _admin_submit(db_session, case, surface, case.target.id, reviewed)
+    assert (
+        rejected["policy_violations"][0]["code"] == "sponsored_billing_review_required"
+    )
+    monkeypatch.setattr(
+        "app.services.subscription_billing_treatments.subscription_has_open_billing_treatment",
+        lambda *_args: False,
+    )
+    _block(db_session, case, "inactive", monkeypatch)
+    refreshed = _admin_preview(db_session, case, surface, case.target.id)
+    item = refreshed if surface == "single" else refreshed["items"][0]
+    assert [v["code"] for v in item["policy_violations"]] == ["target_offer_inactive"]
+    assert not item["eligible"]
+    assert _money_counts(db_session) == before
+    db_session.refresh(case.subscription)
+    assert case.subscription.offer_id == case.current.id
+
+
+def test_admin_bulk_keeps_blocked_service_unchanged_while_scheduling_eligible_service(
+    db_session: Session, policy_case: PolicyCase, monkeypatch
+) -> None:
+    from app.services import web_catalog_subscription_workflows as admin
+    from app.services.subscription_lifecycle import SubscriptionEffectiveTiming
+
+    case = policy_case
+    _freeze_admin_clock(monkeypatch, case.now)
+    eligible = _make_subscription(
+        db_session,
+        case.subscription.subscriber,
+        case.current,
+        start_at=datetime(2026, 5, 1, tzinfo=UTC),
+        next_billing_at=datetime(2026, 6, 1, tzinfo=UTC),
+    )
+    blocked_id = case.subscription.id
+    monkeypatch.setattr(
+        "app.services.subscription_billing_treatments.subscription_has_open_billing_treatment",
+        lambda _db, subscription_id: subscription_id == blocked_id,
+    )
+    before = _money_counts(db_session)
+    common = {
+        "subscription_ids": f"{blocked_id},{eligible.id}",
+        "kind": SubscriptionCommandKind.change_plan,
+        "target_offer_id": str(case.target.id),
+        "effective_timing": SubscriptionEffectiveTiming.next_cycle,
+        "actor_id": "test-operator",
+    }
+    preview, _ = admin.preview_bulk_lifecycle_response(db_session, **common)
+    assert preview["eligible_count"] == 1
+    outcome, status = admin.execute_bulk_lifecycle_response(
+        db_session,
+        reviewed_heads=preview["reviewed_heads"],
+        idempotency_key=f"partial-policy-{uuid4()}",
+        **common,
+    )
+    assert status == 200 and outcome["status"] == "partial"
+    rejected, scheduled = outcome["items"]
+    assert rejected["policy_violations"] == preview["items"][0]["policy_violations"]
+    assert scheduled["status"] == "scheduled" and not scheduled["policy_violations"]
+    assert (
+        not db_session.query(SubscriptionChangeRequest)
+        .filter_by(subscription_id=blocked_id)
+        .count()
+    )
+    assert (
+        db_session.query(SubscriptionChangeRequest)
+        .filter_by(subscription_id=eligible.id)
+        .count()
+        == 1
+    )
+    assert _money_counts(db_session)[:4] == before[:4]
+    db_session.refresh(case.subscription)
+    assert case.subscription.offer_id == case.current.id
+
+
+@pytest.mark.parametrize("execution_error", [False, True])
+def test_tariff_failure_refreshes_policy_and_keeps_both_selected_offers(
+    db_session: Session, policy_case: PolicyCase, monkeypatch, execution_error: bool
+) -> None:
+    from starlette.datastructures import FormData
+
+    from app.services import web_bulk_tariff_change as web
+    from app.services.plan_change_policy import plan_change_violation
+    from app.services.subscription_lifecycle_batch import SubscriptionBatchOutcomeItem
+
+    case = policy_case
+    _freeze_admin_clock(monkeypatch, case.now)
+    violation = plan_change_violation(PlanChangeViolationCode.billing_treatment)
+
+    def rejected(*_args, **_kwargs):
+        _block(db_session, case, "inactive", monkeypatch)
+        if execution_error:
+            raise HTTPException(status_code=409, detail="Preview facts changed")
+        return {
+            "changed": 0,
+            "skipped": 1,
+            "errors": 0,
+            "failed_ids": [],
+            "outcomes": [
+                SubscriptionBatchOutcomeItem(
+                    subscription_id=str(case.subscription.id),
+                    status=SubscriptionCommandOutcomeStatus.rejected,
+                    message=violation.message,
+                    error_code=violation.code.value,
+                    policy_violations=(violation,),
+                )
+            ],
+        }
+
+    monkeypatch.setattr(web.bulk_tariff_change, "execute", rejected)
+    monkeypatch.setattr(web, "get_actor_id", lambda _request: "test-operator")
+    before = _money_counts(db_session)
+    page = web.execute_context(
+        Mock(),
+        db_session,
+        FormData(
+            {
+                "source_offer_id": str(case.current.id),
+                "target_offer_id": str(case.target.id),
+                "preview_fingerprint": "reviewed",
+                "idempotency_key": "reviewed-tariff",
+            }
+        ),
+    )
+    assert page["step"] == "result"
+    assert page["form_source_offer_id"] == str(case.current.id)
+    assert page["form_target_offer_id"] == str(case.target.id)
+    fresh = page["preview"]["lifecycle_by_id"][str(case.subscription.id)]
+    assert [v.code for v in fresh.policy_violations] == [
+        PlanChangeViolationCode.inactive_offer
+    ]
+    assert not fresh.eligible
+    assert _money_counts(db_session) == before
+    assert case.subscription.offer_id == case.current.id
+
+
+def test_tariff_preview_renders_every_owner_explanation_and_next_action(
+    db_session: Session, policy_case: PolicyCase, monkeypatch
+) -> None:
+    from pathlib import Path
+
+    from jinja2 import Environment
+
+    from app.services.bulk_tariff_change import bulk_tariff_change
+
+    case = policy_case
+    _freeze_admin_clock(monkeypatch, case.now)
+    for rule in ("treatment", "inactive", "service_class"):
+        _block(db_session, case, rule, monkeypatch)
+    preview = bulk_tariff_change.preview(
+        db_session,
+        source_offer_id=str(case.current.id),
+        target_offer_id=str(case.target.id),
+    )
+    item = preview["lifecycle_by_id"][str(case.subscription.id)]
+    assert len(item.policy_violations) == 3
+    source = Path("templates/admin/catalog/bulk_tariff_change.html").read_text()
+    block = source.split("{% elif lifecycle %}", 1)[1].split("{% else %}", 1)[0]
+    rendered = Environment(autoescape=True).from_string(block).render(lifecycle=item)
+    for violation in item.policy_violations:
+        assert violation.message in rendered
+        assert violation.next_action in rendered
+        assert violation.code.value not in rendered

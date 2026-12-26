@@ -46,9 +46,26 @@ subscription writers, treatment approvals, and production records are unchanged.
 adapter retains `code` and `message`, with `details.next_action` and an ordered
 `details.violations` array of `{code, message, next_action}`. The HTTP exception
 also carries these fields directly for adapters using FastAPI's default envelope.
-Customer `/me`, reseller API, customer web, reseller web and admin preview all
+Customer `/me`, reseller API, customer web, reseller web and admin preview/submit all
 consume the same owner vocabulary. Page/options responses expose the additive
 `policy_violations` array even when no offers are available.
+
+Admin single-subscription responses and `SubscriptionBatchPreviewItem` /
+`SubscriptionBatchOutcomeItem` preserve the same typed violation tuple. Batch
+serialization includes every violation's code, message and next action for each
+subscription. The detail modal, selected-subscription bulk modal and tariff
+wizard render the owner's explanations/actions; code humanization is reserved
+for other lifecycle reasons and never replaces a typed policy explanation.
+
+After a failed admin plan confirmation, the selected offer remains visible.
+The detail and bulk modals clear the old preview/head and idempotency key before
+fetching a fresh policy preview. A refresh failure leaves confirmation disabled;
+late responses cannot replace a newer selection. A cleared blocker requires
+review of the fresh preview. Bulk results retain the submitted outcome and show
+the current decision for rejected/superseded/failed items. The tariff wizard
+retains source/target selections, refreshes the preview after errors or skipped
+items, and preserves each outcome's full reasons/actions. Successful execution,
+partial-batch isolation, scheduling and financial computation are unchanged.
 
 Preview eligibility includes policy gates rather than only financial
 `can_apply_immediately`. Confirmation recomputes the decision before dispatch
@@ -113,6 +130,14 @@ absence of billing/subscription mutations on rejection. It also covers scoped
 failure projection, separate current/proposed addresses, invalid-address refresh,
 retained address-only policy behavior, and avoiding pricing of ineligible offers. These are fast unit
 behavior tests, not migration or deployed-schema acceptance.
+
+The same behavior module covers admin single/bulk policy responses, changed
+conditions, multiple blockers, rejection without mutation, mixed eligible and
+blocked batches, and tariff-wizard refresh/rendering. The Node tests invoked by
+`tests/test_admin_plan_change_javascript.py` execute the actual admin template
+methods with network/DOM doubles for stale, cleared and failed refreshes,
+retained selections, double-submit suppression and successful execution. These
+are JavaScript behavior checks, not visual browser acceptance.
 
 `tests/test_subscription_billing_treatments.py` also checks an actual approved
 treatment through the validator. `tests/architecture/test_plan_change_policy_boundary.py`

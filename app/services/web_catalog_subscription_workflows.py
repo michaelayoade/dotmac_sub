@@ -437,6 +437,7 @@ def execute_lifecycle_command_response(
             "current_head": outcome.current_head,
             "artifact_ids": list(outcome.artifact_ids),
             "error_code": outcome.error_code,
+            "policy_violations": [v.as_dict() for v in outcome.policy_violations],
             "replayed": outcome.replayed,
         },
         status_code,

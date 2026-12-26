@@ -46,6 +46,14 @@ The same owner supplies equivalent state and action hints to web, API, and
 mobile surfaces. Clients may adapt layout to their viewport and audience, but
 must not recalculate business meaning.
 
+Admin plan-change detail, selected-subscription bulk actions and the tariff
+wizard render every owner-provided policy explanation and next action. A code
+label is not a substitute for those fields. Failed confirmations retain the
+selected offer(s), invalidate the old confirmation preview, and fetch the
+current policy decision. Refresh failure keeps confirmation disabled. Batch
+results retain per-subscription submission outcomes and distinguish them from
+the refreshed current decision. See `designs/PLAN_CHANGE_POLICY_REJECTIONS.md`.
+
 ## Information Depth
 
 Every item belongs to one of four depths:
