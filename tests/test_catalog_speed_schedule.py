@@ -79,7 +79,8 @@ def test_disable_uneditable_offer_through_reviewed_owner(
             )
             db_session.add(OfferRadiusProfile(offer=catalog_offer, profile=profile))
     db_session.flush()
-    item = next(o for o in list_schedule_offers(db_session) if o.id == catalog_offer.id)
+    assert list_schedule_offers(db_session, offer_id=uuid4()) == []
+    [item] = list_schedule_offers(db_session, offer_id=catalog_offer.id)
     assert item.has_policy and not item.can_enable
     if issue in {"missing_rate", "ambiguous", "bad_profile"}:
         assert (item.download_mbps, item.upload_mbps) == (0, 0)

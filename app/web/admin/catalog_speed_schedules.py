@@ -4,6 +4,7 @@ import hmac
 import json
 from datetime import UTC, datetime, time
 from decimal import Decimal
+from functools import partial
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -115,6 +116,7 @@ def _render(
     selected: set[str],
     values: dict[str, object],
     *,
+    fup_offer_id: UUID | None = None,
     preview: SpeedSchedule | None = None,
     confirmation: str = "",
     error: str = "",
@@ -139,9 +141,19 @@ def _render(
         except DomainError as exc:
             preview, confirmation, error, status = None, "", exc.message, 422
     now = datetime.now(UTC)
-    context = _base_context(request, db, "catalog")
+    inline = (
+        fup_offer_id is not None
+        and request.method == "GET"
+        and request.headers.get("HX-Request") == "true"
+    )
+    context: dict[str, object] = (
+        {"request": request} if inline else _base_context(request, db, "catalog")
+    )
     context.update(
-        execution=speed_schedule_worker.execution_summary(db=db, now=now),
+        fup_offer_id=fup_offer_id,
+        execution=None
+        if fup_offer_id
+        else speed_schedule_worker.execution_summary(db=db, now=now),
         checked_at=now.strftime("%d %b %Y %H:%M UTC"),
         extra_down=format(down, ",.3f").rstrip("0").rstrip("."),
         extra_up=format(up, ",.3f").rstrip("0").rstrip("."),
@@ -159,7 +171,12 @@ def _render(
         fields=_FIELDS,
     )
     return templates.TemplateResponse(
-        "admin/catalog/speed_schedules.html", context, status_code=status
+        request=request,
+        name="admin/catalog/_speed_schedule_form.html"
+        if inline
+        else "admin/catalog/speed_schedules.html",
+        context=context,
+        status_code=status,
     )
 
 
@@ -180,10 +197,18 @@ def _default_schedule(*, enabled: bool) -> SpeedSchedule:
 
 @router.get(_PATH, response_class=HTMLResponse)
 def schedule_editor(
-    request: Request, offer_id: UUID | None = None, db: Session = Depends(get_db)
+    request: Request,
+    offer_id: UUID | None = None,
+    db: Session = Depends(get_db),
+    fup_offer_id: UUID | None = None,
 ) -> Response:
-    offers = schedules.list_schedule_offers(db=db)
+    offer_id = fup_offer_id or offer_id
+    offers = schedules.list_schedule_offers(db=db, offer_id=fup_offer_id)
     current = next((o for o in offers if o.id == offer_id), None)
+    if fup_offer_id and current is None:
+        return HTMLResponse(
+            "<p role='status'>Speed boost unavailable. Check the plan status and base speeds.</p>"
+        )
     if offer_id and current is None:
         raise HTTPException(404, "Offer unavailable for speed schedules")
     schedule = (current.schedule if current else None) or _default_schedule(
@@ -197,6 +222,7 @@ def schedule_editor(
         offers,
         {str(offer_id)} if offer_id else set(),
         schedule.model_dump(mode="json"),
+        fup_offer_id=fup_offer_id,
     )
 
 
@@ -205,12 +231,18 @@ def schedule_submit(
     request: Request,
     form: FormData = Depends(parse_form_data),
     actor: AuditActor = Depends(_actor),
+    fup_offer_id: UUID | None = None,
     db: Session = Depends(get_db),
 ) -> Response:
-    offers = schedules.list_schedule_offers(db=db)
+    offers = schedules.list_schedule_offers(db=db, offer_id=fup_offer_id)
     submitted = [str(item).partition(":") for item in form.getlist("offer")]
+    if fup_offer_id and (len(submitted) != 1 or submitted[0][0] != str(fup_offer_id)):
+        raise HTTPException(409, "Review the schedule from the selected plan.")
     selected = {item[0] for item in submitted}
     values = _values(form)
+    render = partial(
+        _render, request, db, offers, selected, values, fup_offer_id=fup_offer_id
+    )
     versions = {o.id: o.version for o in offers if str(o.id) in selected}
     if (
         not selected
@@ -220,12 +252,7 @@ def schedule_submit(
             for key, version in versions.items()
         )
     ):
-        return _render(
-            request,
-            db,
-            offers,
-            selected,
-            values,
+        return render(
             error="Select available offers and review their current settings.",
             status=409 if selected else 422,
         )
@@ -241,17 +268,21 @@ def schedule_submit(
             f"{'.'.join(map(str, e['loc'])) or 'Schedule'} – {e['msg']}"
             for e in exc.errors()
         )
-        return _render(request, db, offers, selected, values, error=errors, status=422)
+        return render(
+            error=errors,
+            status=422,
+        )
     if form.get("action") == "edit":
-        return _render(request, db, offers, selected, values)
+        return render()
     command = schedules.SaveSchedules(
         offer_versions=versions, schedule=schedule, actor=actor
     )
     now = int(datetime.now(UTC).timestamp())
     if form.get("action") != "save":
         token = _confirmation(db, command=command, offers=offers, expires=now + 900)
-        return _render(
-            request, db, offers, selected, values, preview=schedule, confirmation=token
+        return render(
+            preview=schedule,
+            confirmation=token,
         )
     token = str(form.get("confirmation", ""))
     stamp = token.partition(".")[0]
@@ -260,12 +291,7 @@ def schedule_submit(
         token.encode(),
         _confirmation(db, command=command, offers=offers, expires=expires).encode(),
     ):
-        return _render(
-            request,
-            db,
-            offers,
-            selected,
-            values,
+        return render(
             error="This preview expired or changed. Review the speeds again.",
             status=409,
         )
@@ -276,7 +302,13 @@ def schedule_submit(
                 command=command,
             )
     except DomainError as exc:
-        return _render(
-            request, db, offers, selected, values, error=exc.message, status=409
+        return render(
+            error=exc.message,
+            status=409,
+        )
+    if fup_offer_id:
+        return RedirectResponse(
+            f"/admin/catalog/offers/{fup_offer_id}?boost_saved=1#plan-fup",
+            status_code=303,
         )
     return RedirectResponse("/admin/catalog/speed-schedules?saved=1", status_code=303)

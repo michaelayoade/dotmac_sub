@@ -181,19 +181,15 @@ def _view(
     return result
 
 
-def list_schedule_offers(db: Session) -> list[ScheduleOffer]:
-    offers = list(
-        db.scalars(
-            select(CatalogOffer)
-            .where(
-                or_(
-                    CatalogOffer.is_active.is_(True),
-                    CatalogOffer.speed_schedule.is_not(None),
-                )
-            )
-            .order_by(CatalogOffer.name, CatalogOffer.id)
-        )
+def list_schedule_offers(
+    db: Session, *, offer_id: UUID | None = None
+) -> list[ScheduleOffer]:
+    query = select(CatalogOffer).where(
+        or_(CatalogOffer.is_active.is_(True), CatalogOffer.speed_schedule.is_not(None))
     )
+    if offer_id is not None:
+        query = query.where(CatalogOffer.id == offer_id)
+    offers = list(db.scalars(query.order_by(CatalogOffer.name, CatalogOffer.id)))
     return _view(db, offers)
 
 

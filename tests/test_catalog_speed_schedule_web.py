@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from jinja2 import ChoiceLoader, DictLoader
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
@@ -29,7 +30,13 @@ def editor(
         ScheduleOffer(uuid4(), "Compact", 10.0, 5.0, 8, None, "v1"),
         ScheduleOffer(uuid4(), "Fiber", 20.0, 10.0, 4, None, "v2"),
     ]
-    monkeypatch.setattr(web.schedules, "list_schedule_offers", lambda db: offers)
+    monkeypatch.setattr(
+        web.schedules,
+        "list_schedule_offers",
+        lambda db, offer_id=None: [
+            o for o in offers if offer_id is None or o.id == offer_id
+        ],
+    )
     monkeypatch.setattr(
         web.speed_schedule_worker,
         "execution_summary",
@@ -184,3 +191,95 @@ def test_unavailable_offer_only_allows_confirmed_removal(
     assert submit(action="save", confirmation=token).status_code == 303
     save.assert_called_once()
     assert not save.call_args.kwargs["command"].schedule.enabled
+
+
+def test_inline_fup_boost_reviews_and_writes_only_the_open_offer(
+    editor: tuple[Session, AuditActor, list[ScheduleOffer], Mock, Request],
+) -> None:
+    db, actor, offers, save, request = editor
+    plan, other = offers
+    get = Request(
+        {**request.scope, "method": "GET", "headers": [(b"hx-request", b"true")]}
+    )
+    get.state.csrf_token = "test-csrf"
+    page = web.schedule_editor(request=get, db=db, fup_offer_id=plan.id)
+    html = bytes(page.body).decode()
+    assert f"speed-schedules?fup_offer_id={plan.id}" in html
+    assert 'name="_csrf_token" value="test-csrf"' in html
+    assert f"{plan.id}:v1" in html and str(other.id) not in html
+    assert "Select offers" not in html and "Threshold" not in html
+    assert "Network updates across all offers" not in html
+    assert isinstance(web.speed_schedule_worker.execution_summary, Mock)
+    web.speed_schedule_worker.execution_summary.assert_not_called()
+
+    data = {
+        "offer": f"{plan.id}:v1",
+        "enabled": "yes",
+        "name": "Night Boost",
+        "method": "multiply",
+        "download": "2",
+        "upload": "2",
+        "start": "22:00",
+        "end": "05:00",
+        "timezone": "Africa/Lagos",
+        "days": "0",
+    }
+
+    def submit(**changes: str) -> Response:
+        return web.schedule_submit(
+            request=request,
+            form=FormData({**data, **changes}),
+            actor=actor,
+            db=db,
+            fup_offer_id=plan.id,
+        )
+
+    with pytest.raises(HTTPException) as exc:
+        submit(offer=f"{other.id}:v2")
+    assert exc.value.status_code == 409
+    with pytest.raises(HTTPException):
+        web.schedule_submit(
+            request=request,
+            form=FormData([*data.items(), ("offer", f"{other.id}:v2")]),
+            actor=actor,
+            db=db,
+            fup_offer_id=plan.id,
+        )
+    assert submit(offer=f"{plan.id}:old").status_code == 409
+    assert submit(end="22:00").status_code == 422
+    preview = bytes(submit().body).decode()
+    assert "20.0 / 10.0" in preview and "next day" in preview
+    assert str(other.id) not in preview
+    token = preview.split('name="confirmation" value="')[1].split('"')[0]
+    assert submit(action="save", confirmation=token, upload="3").status_code == 409
+    save.assert_not_called()
+    saved = submit(action="save", confirmation=token)
+    assert saved.status_code == 303
+    assert (
+        saved.headers["location"]
+        == f"/admin/catalog/offers/{plan.id}?boost_saved=1#plan-fup"
+    )
+    save.assert_called_once()
+    assert save.call_args.kwargs["command"].offer_versions == {plan.id: plan.version}
+
+
+@pytest.mark.parametrize("missing", ["catalog:write", "catalog:billing_write", None])
+def test_fup_section_keeps_usage_rules_and_checks_both_boost_permissions(
+    editor: tuple[Session, AuditActor, list[ScheduleOffer], Mock, Request],
+    missing: str | None,
+) -> None:
+    _, _, offers, _, request = editor
+    plan = offers[0]
+    html = catalog.templates.env.get_template(
+        "admin/catalog/_fup_sections.html"
+    ).render(
+        request=request,
+        offer=plan,
+        can=lambda request, permission: permission != missing,
+        fup_policy={"rules": []},
+    )
+    assert "Add Rule" in html and "Save Accounting Settings" in html
+    assert ("Manage speed boost" in html) == (missing is None)
+    assert (
+        f'hx-get="/admin/catalog/speed-schedules?fup_offer_id={plan.id}"' in html
+    ) == (missing is None)

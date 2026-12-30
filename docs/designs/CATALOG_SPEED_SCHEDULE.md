@@ -4,6 +4,12 @@
 
 Catalogue staff with catalog:write and catalog:billing_write open Speed Schedule from an offer or select several offers from the catalogue. The editor shows each plan's normal download and upload limits and active subscription count. Preview the new rates, then confirm within 15 minutes. A change to the selection, offer version, count, rate, or policy requires a fresh preview. Saving replaces the selected offers' schedules in one transaction. Disable a schedule in the same editor.
 
+### Scheduled Speed Boost in FUP Management
+
+Open an offer and choose **FUP Management → Manage speed boost**. The dedicated FUP page offers the same control. The editor loads only the current plan on demand. A new plan starts with an unsaved example of double speed from 22:00 to 05:00 in Africa/Lagos every day. Preview and confirm before leaving the page. Clear **Enable scheduled speed** and review removal to restore the ordinary plan rate.
+
+The time window needs no consumption threshold. Traffic accounting and usage rules remain independent. Both editors submit to the same catalogue command and use the same scheduled reconciliation. Use Speed Schedules for bulk changes and network status.
+
 ## Authority and recovery
 
 Archiving an offer stops new sales. Existing lines retain their schedule until staff remove it or it expires. The editor includes archived offers, malformed rules and unusable profiles with stored schedules for removal. Removal uses the same reviewed, audited command, clears the policy and leaves any outstanding network cleanup to the worker. Repair an ambiguous base profile through its owner before expecting the normal speed to be confirmed.
