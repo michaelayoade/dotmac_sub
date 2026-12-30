@@ -1,42 +1,45 @@
 """Fast unit coverage of authoritative accounting selection and live rechecks."""
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.models.catalog import NasVendor
 from app.services import enforcement, external_radius_targets
 
 
-def test_one_read_per_page_then_recheck_live_session_before_update() -> None:
-    db = Mock(spec=Session)
-    engine = create_engine("sqlite://")
-    with engine.begin() as conn:
-        conn.exec_driver_sql(
-            "CREATE TABLE configured_acct (username TEXT, acctsessionid TEXT, "
-            "nasipaddress TEXT, framedipaddress TEXT, acctstoptime DATETIME)"
-        )
-        conn.exec_driver_sql(
-            "INSERT INTO configured_acct VALUES (?, ?, '192.0.2.5', NULL, ?)",
-            [
-                ("line0", "old1", None),
-                ("line0", "old2", None),
-                ("line1", "ended", "2026-07-01"),
-                ("unrelated", "other", None),
-            ],
-        )
-    statements = Mock()
-    event.listen(engine, "before_cursor_execute", statements)
+def test_one_read_per_page_then_recheck_live_session_before_update(
+    db_session: Session,
+) -> None:
+    db = db_session
+    conn = db.connection()
+    # Use the fixture transaction for both reads. PostgreSQL's host() expects inet.
+    engine = Mock(spec=Engine, dialect=conn.dialect)
+    engine.connect.return_value = nullcontext(conn)
+    address = "INET" if conn.dialect.name == "postgresql" else "TEXT"
+    conn.exec_driver_sql(
+        "CREATE TEMPORARY TABLE configured_acct (username TEXT, acctsessionid TEXT, "
+        f"nasipaddress {address}, framedipaddress {address}, acctstoptime TIMESTAMP)"
+    )
+    conn.exec_driver_sql(
+        "INSERT INTO configured_acct VALUES "
+        "('line0', 'old1', '192.0.2.5', NULL, NULL), "
+        "('line0', 'old2', '192.0.2.5', NULL, NULL), "
+        "('line1', 'ended', '192.0.2.5', NULL, '2026-07-01'), "
+        "('unrelated', 'other', '192.0.2.5', NULL, NULL)"
+    )
     query = enforcement.OpenSessionQuery(
         usernames=frozenset(f"line{i}" for i in range(250))
     )
     target = {"db_url": "sqlite://", "radacct_table": "configured_acct"}
     nas = SimpleNamespace(id=uuid4(), vendor=NasVendor.mikrotik)
     with (
+        patch.object(conn, "scalars", wraps=conn.scalars) as statements,
         patch.object(
             external_radius_targets,
             "authoritative_accounting_target",
@@ -57,13 +60,10 @@ def test_one_read_per_page_then_recheck_live_session_before_update() -> None:
         )
         assert statements.call_count == 1
         send.assert_not_called()
-        with engine.begin() as conn:
-            conn.exec_driver_sql(
-                "UPDATE configured_acct SET acctstoptime = '2026-07-02'"
-            )
-            conn.exec_driver_sql(
-                "INSERT INTO configured_acct VALUES ('line0','new','192.0.2.5',NULL,NULL)"
-            )
+        conn.exec_driver_sql("UPDATE configured_acct SET acctstoptime = '2026-07-02'")
+        conn.exec_driver_sql(
+            "INSERT INTO configured_acct VALUES ('line0','new','192.0.2.5',NULL,NULL)"
+        )
         assert enforcement.apply_projected_session_rate(
             db, username="line0", rate_limit="20M/20M"
         )
