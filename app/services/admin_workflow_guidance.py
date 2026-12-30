@@ -1287,6 +1287,10 @@ HELP_ONLY_GUIDANCE: tuple[AdminWorkflowGuidance, ...] = (
         "Search and filter the list, then open the exact catalog record to confirm pricing, billing, availability, and lifecycle state.",
         "When creating or editing a tariff, enter speeds in Mbps and compare them with the selected RADIUS profile notice before saving; verify the effective plan rate on the detail page.",
         "Deactivate instead of deleting an item that is already referenced by customer service history.",
+        "Open Speed Schedules, select one or more offers, then set the adjustment, days, local hours and time zone. Preview the affected lines and rates before saving. This replaces each selected offer's schedule. To restore normal speeds, clear the enable option and confirm the preview.",
+        notes=(
+            "Check live sessions after each switch. Existing fair usage and collections restrictions still apply.",
+        ),
     ),
     _guide(
         "vpn",
@@ -2617,6 +2621,12 @@ _ACTION_SPECS: dict[str, tuple[_ActionSpec, ...]] = {
             "Deactivate a catalog item",
             3,
             permission="catalog:write",
+        ),
+        _action(
+            "schedule-offer-speeds",
+            "Preview and apply a speed schedule",
+            4,
+            permission="catalog:billing_write",
         ),
     ),
     "vpn": (
