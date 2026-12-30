@@ -1,5 +1,7 @@
 import logging
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy.exc import OperationalError
 
@@ -12,6 +14,23 @@ logger = logging.getLogger(__name__)
 SessionLocal = db_session_adapter.create_session
 
 
+def _due_speed_lines() -> Iterator[UUID]:
+    from app.services import speed_schedule_worker as worker
+
+    after = None
+    while True:
+        # Release the read connection before any router calls. Advance even
+        # on failure so a retry never blocks later lines in the same sweep.
+        with db_session_adapter.read_session() as db:
+            page = worker.pending_subscriptions(
+                db=db, now=datetime.now(UTC), after=after
+            )
+        yield from page
+        if len(page) < worker.PAGE_SIZE:
+            return
+        after = page[-1]
+
+
 @celery_app.task(name="app.tasks.radius.reconcile_speed_schedules")
 def reconcile_speed_schedules() -> dict[str, int]:
     """Run the schedule owner once at a time, dropping overlapping ticks."""
@@ -20,10 +39,10 @@ def reconcile_speed_schedules() -> dict[str, int]:
     with postgres_session_advisory_lock(0x535045454453) as acquired:
         if not acquired:
             return {"overlap": 1}
-        with db_session_adapter.read_session() as db:
-            ids = worker.pending_subscriptions(db=db, now=datetime.now(UTC))
+        candidates = 0
         failed = 0
-        for subscription_id in ids:
+        for subscription_id in _due_speed_lines():
+            candidates += 1
             try:
                 with db_session_adapter.owner_command_session() as db:
                     outcome = worker.reconcile_speed_schedule(
@@ -39,7 +58,7 @@ def reconcile_speed_schedules() -> dict[str, int]:
                 failed += 1
         if failed:
             logger.warning("Speed schedules awaiting retry: %d", failed)
-        return {"candidates": len(ids), "failed": failed}
+        return {"candidates": candidates, "failed": failed}
 
 
 @celery_app.task(name="app.tasks.radius.reap_radacct_ghosts")

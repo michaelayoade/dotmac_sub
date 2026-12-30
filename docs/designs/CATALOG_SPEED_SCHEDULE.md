@@ -10,7 +10,9 @@ catalog.speed_schedule stores one validated policy per offer. No schedule means 
 
 The existing rate resolver calculates each direction from the current plan, after checking access restrictions. Multiplication, percentage increase, additional Mbps and fixed Mbps all use the original rate. A fixed rate cannot reduce either direction. Local time includes the start and excludes the end. A window crossing midnight belongs to its start weekday and start date, including on its final valid day.
 
-access.speed_schedule_worker compares current policy and time with the previous line outcome every minute. It retries failures using current state. New logins use projected RADIUS records. For active sessions the worker requests an in-place update on supported MikroTik devices. An acknowledgement is evidence of acceptance, not a throughput measurement. Unsupported routers and unconfirmed requests must never trigger a disconnect. Investigate failed task counts and speed_schedule_states.error before expanding coverage.
+The existing access.rate_profile resolver owns the effective speed. The access.radius_projection service writes the login records and returns typed evidence of the selected login, subscription and rate. The worker checks all three before asking access.session_enforcement to update a live MikroTik session. Acknowledgement confirms acceptance only. Unsupported routers and unconfirmed requests must never trigger a disconnect.
+
+The existing Celery queue checks for changes every minute. With no configured policies and no saved outcomes to clean up, it skips the subscription query. Otherwise the database compares each line with the expected offer fingerprint. It returns only due IDs in pages of 250, including retries and lines moved off scheduled offers. Each sweep advances by subscription ID and releases the page read connection before processing lines. Each line is rechecked under lock against the current time. Failed lines remain eligible on the next sweep. Inspect failed task counts and speed_schedule_states.error before expanding coverage.
 
 ## Release and rollback
 

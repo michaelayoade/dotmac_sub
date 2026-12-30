@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import (
@@ -57,39 +57,51 @@ def _fingerprint(offer: CatalogOffer, now: datetime) -> str:
     return hashlib.sha256(material.encode()).hexdigest()
 
 
-def pending_subscriptions(db: Session, *, now: datetime) -> tuple[UUID, ...]:
-    """Compare one fingerprint per offer, including removals and plan moves."""
+PAGE_SIZE = 250
+
+
+def pending_subscriptions(
+    db: Session, *, now: datetime, after: UUID | None = None
+) -> tuple[UUID, ...]:
+    """Page only due lines. An unchanged line never leaves the database."""
     expected = {
         offer.id: _fingerprint(offer, now)
         for offer in db.scalars(
             select(CatalogOffer).where(CatalogOffer.speed_schedule.is_not(None))
         )
     }
-    rows = db.execute(
-        select(
-            Subscription.id,
-            Subscription.offer_id,
-            SpeedScheduleState.fingerprint,
-            SpeedScheduleState.error,
+    return _due_page(db, expected=expected, after=after)
+
+
+def _due_page(
+    db: Session, *, expected: dict[UUID, str], after: UUID | None
+) -> tuple[UUID, ...]:
+    link = SpeedScheduleState.subscription_id == Subscription.id
+    if expected:
+        # A missing state means first application. A missing offer in the
+        # CASE means cleanup after a plan move or removal (NULL vs old hash).
+        desired = case(expected, value=Subscription.offer_id)
+        query = (
+            select(Subscription.id)
+            .outerjoin(SpeedScheduleState, link)
+            .where(
+                or_(
+                    SpeedScheduleState.error.is_not(None),
+                    SpeedScheduleState.fingerprint.is_distinct_from(desired),
+                )
+            )
         )
-        .outerjoin(
-            SpeedScheduleState, SpeedScheduleState.subscription_id == Subscription.id
-        )
-        .where(
-            Subscription.status == SubscriptionStatus.active,
-            Subscription.login.is_not(None),
-            or_(
-                Subscription.offer_id.in_(expected.keys()),
-                SpeedScheduleState.subscription_id.is_not(None),
-            ),
-        )
-        .order_by(SpeedScheduleState.updated_at.asc().nulls_first(), Subscription.id)
+    else:
+        if db.scalar(select(SpeedScheduleState.subscription_id).limit(1)) is None:
+            return ()
+        query = select(Subscription.id).join(SpeedScheduleState, link)
+    query = query.where(
+        Subscription.status == SubscriptionStatus.active,
+        Subscription.login.is_not(None),
     )
-    return tuple(
-        sub_id
-        for sub_id, offer_id, previous, error in rows
-        if error or previous != expected.get(offer_id)
-    )
+    if after is not None:
+        query = query.where(Subscription.id > after)
+    return tuple(db.scalars(query.order_by(Subscription.id).limit(PAGE_SIZE)))
 
 
 def _project(db: Session, subscription: Subscription, now: datetime) -> str | None:
@@ -104,21 +116,11 @@ def _project(db: Session, subscription: Subscription, now: datetime) -> str | No
         or not rate.rate_limit
     ):
         return "plan_unavailable"
-    result = radius_population.populate(
-        dry_run=False,
-        only_usernames={login},
-        source_db=db,
-        include_projection_plan=True,
+    projected = radius_population.project_login_rate(
+        db=db, command=radius_population.ProjectLoginRate(username=login)
     )
-    radius_population.require_complete_projection(result)
-    plan = result.get("projection_plan")
-    item = plan.get(login) if isinstance(plan, dict) else None
-    if (
-        not isinstance(item, dict)
-        or item.get("mode") != "active"
-        or item.get("test_access") is not False
-        or item.get("subscription_id") != str(subscription.id)
-        or item.get("rate") != rate.rate_limit
+    if projected != radius_population.ProjectedActiveRate(
+        username=login, subscription_id=subscription.id, rate_limit=rate.rate_limit
     ):
         return "projection_mismatch"
     if not enforcement.apply_projected_session_rate(

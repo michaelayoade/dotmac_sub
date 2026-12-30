@@ -1657,6 +1657,7 @@ DOMAIN = DomainSOT(
                 "access.radius_reject",
                 "access.radius_target_registry",
                 "access.test_connection",
+                "access.rate_profile",
                 "control.settings_spec",
             ),
             notes=(

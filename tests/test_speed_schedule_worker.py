@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models.catalog import (
@@ -13,7 +14,7 @@ from app.models.catalog import (
     Subscription,
     SubscriptionStatus,
 )
-from app.services import enforcement
+from app.services import enforcement, radius_population
 from app.services import speed_schedule_worker as worker
 from app.services.access_rate_profile import EffectiveRate, RateLayer
 
@@ -35,18 +36,61 @@ def offer() -> CatalogOffer:
     )
 
 
-def test_due_when_window_changes_or_policy_removed() -> None:
+def test_no_policy_or_cleanup_skips_subscription_query() -> None:
+    db = Mock(spec=Session)
+    db.scalars.return_value = []
+    db.scalar.return_value = None
+    assert worker.pending_subscriptions(db, now=datetime.now(UTC)) == ()
+    db.scalars.assert_called_once()
+    db.execute.assert_not_called()
+
+
+def test_due_lines_across_pages_retries_and_window_changes() -> None:
+    """Fast SQL selection unit test only, independent of the deployed schema."""
     plan = offer()
     start = datetime(2026, 1, 1, 21, tzinfo=UTC)
     close = datetime(2026, 1, 2, 4, tzinfo=UTC)
-    sub = uuid4()
-    db = Mock(spec=Session)
-    db.scalars.return_value = [plan]
-    db.execute.return_value = [(sub, plan.id, worker._fingerprint(plan, start), None)]
-    assert worker.pending_subscriptions(db, now=start) == ()
-    assert worker.pending_subscriptions(db, now=close) == (sub,)
-    db.scalars.return_value = []
-    assert worker.pending_subscriptions(db, now=start) == (sub,)
+    current = worker._fingerprint(plan, start)
+    lines = sorted(uuid4() for _ in range(7))
+    other = uuid4()
+    with Session(create_engine("sqlite://")) as db:
+        connection = db.connection()
+        connection.exec_driver_sql(
+            "CREATE TABLE subscriptions (id TEXT, offer_id TEXT, status TEXT, login TEXT)"
+        )
+        connection.exec_driver_sql(
+            "CREATE TABLE speed_schedule_states (subscription_id TEXT, fingerprint TEXT, error TEXT)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO subscriptions VALUES (?, ?, ?, ?)",
+            [
+                (
+                    line.hex,
+                    (other if i in (3, 4) else plan.id).hex,
+                    "inactive" if i == 5 else "active",
+                    None if i == 6 else "user",
+                )
+                for i, line in enumerate(lines)
+            ],
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO speed_schedule_states VALUES (?, ?, ?)",
+            [(lines[i].hex, current, "retry" if i == 2 else None) for i in (0, 2, 3)],
+        )
+
+        def due(
+            now: datetime, *, removed: bool = False, after: UUID | None = None
+        ) -> tuple[UUID, ...]:
+            expected = {} if removed else {plan.id: worker._fingerprint(plan, now)}
+            return worker._due_page(db, expected=expected, after=after)
+
+        assert due(start) == tuple(lines[1:4])
+        assert due(close) == tuple(lines[:4])
+        assert due(start, removed=True) == (lines[0], lines[2], lines[3])
+        with patch.object(worker, "PAGE_SIZE", 2):
+            first = due(start)
+            assert first == tuple(lines[1:3])
+            assert due(start, after=first[-1]) == (lines[3],)
 
 
 def test_retry_and_cleanup_on_offer_move() -> None:
@@ -101,8 +145,8 @@ def test_retry_and_cleanup_on_offer_move() -> None:
         assert emit.call_count == 3
 
 
-@pytest.mark.parametrize("mode", ["reject", "captive", "active"])
-def test_live_change_requires_matching_projection(mode: str) -> None:
+@pytest.mark.parametrize("mismatch", ["login", "subscription", "rate", "missing", None])
+def test_live_change_requires_matching_projection(mismatch: str | None) -> None:
     sub = Subscription(
         id=uuid4(),
         status=SubscriptionStatus.active,
@@ -111,28 +155,29 @@ def test_live_change_requires_matching_projection(mode: str) -> None:
     )
     db = Mock(spec=Session)
     rate = EffectiveRate(None, "20M/20M", RateLayer.plan, "offer")
-    result = {
-        "projection_complete": True,
-        "projection_plan": {
-            "line": {
-                "mode": mode,
-                "rate": "20M/20M",
-                "subscription_id": str(sub.id),
-                "test_access": False,
-            }
-        },
-    }
+    result = radius_population.ProjectedActiveRate(
+        username="other" if mismatch == "login" else "line",
+        subscription_id=uuid4() if mismatch == "subscription" else sub.id,
+        rate_limit="10M/10M" if mismatch == "rate" else "20M/20M",
+    )
     with (
         patch.object(
             worker.access_rate_profile, "resolve_effective_rate", return_value=rate
         ),
-        patch.object(worker.radius_population, "populate", return_value=result),
+        patch.object(
+            radius_population,
+            "project_login_rate",
+            return_value=None if mismatch == "missing" else result,
+        ) as project,
         patch.object(
             enforcement, "apply_projected_session_rate", return_value=True
         ) as live,
     ):
         error = worker._project(db, sub, datetime.now(UTC))
-        if mode == "active":
+        project.assert_called_once_with(
+            db=db, command=radius_population.ProjectLoginRate(username="line")
+        )
+        if mismatch is None:
             assert error is None
             live.assert_called_once_with(db, username="line", rate_limit="20M/20M")
         else:

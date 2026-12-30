@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
+from uuid import UUID
 
 import psycopg
 from sqlalchemy import (
@@ -38,7 +39,7 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from app.db import SessionLocal
 from app.models.catalog import (
@@ -1369,6 +1370,58 @@ def populate(
     }
     logger.info("done: %s", log_stats)
     return stats
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectLoginRate:
+    """Scope a real projection to one login, never the entire fleet."""
+
+    username: str
+
+    def __post_init__(self) -> None:
+        if not self.username.strip():
+            raise ValueError("A login is required for rate projection")
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectedActiveRate:
+    """Evidence for an ordinary active login after all targets succeeded."""
+
+    username: str
+    subscription_id: UUID
+    rate_limit: str
+
+
+def project_login_rate(
+    db: Session, *, command: ProjectLoginRate
+) -> ProjectedActiveRate | None:
+    """Keep the legacy statistics format internal to the RADIUS owner."""
+    result = populate(
+        dry_run=False,
+        only_usernames={command.username},
+        source_db=db,
+        include_projection_plan=True,
+    )
+    require_complete_projection(result)
+    plan = result.get("projection_plan")
+    item = plan.get(command.username) if isinstance(plan, dict) else None
+    if (
+        not isinstance(item, dict)
+        or item.get("mode") != "active"
+        or item.get("test_access") is not False
+    ):
+        return None
+    rate = item.get("rate")
+    selected = item.get("subscription_id")
+    if not isinstance(rate, str) or not rate or not isinstance(selected, str):
+        return None
+    try:
+        subscription_id = UUID(selected)
+    except ValueError:
+        return None
+    return ProjectedActiveRate(
+        username=command.username, subscription_id=subscription_id, rate_limit=rate
+    )
 
 
 def reconcile_usernames(

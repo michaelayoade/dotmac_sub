@@ -18,6 +18,7 @@ from app.services.sot_manifest import (
 )
 
 CATALOG = "catalog.speed_schedule"
+RATE = "access.rate_profile"
 WORKER = "access.speed_schedule_worker"
 POLICY = "offer speed schedule"
 REPAIR = "scheduled rate reconciliation"
@@ -79,10 +80,97 @@ SERVICES = (
         ),
     ),
     SOTService(
+        name=RATE,
+        module="app.services.access_rate_profile",
+        owns=("effective access limit",),
+        depends_on=(
+            CATALOG,
+            "service_intent.catalog_policy",
+            "access.fup_runtime_state",
+            "control.settings_spec",
+            "financial.dunning",
+            "service_intent.subscription_change_execution",
+        ),
+        notes="Resolve the rate before RADIUS projection and live session enforcement. No network writes.",
+        contract=ServiceContract(
+            concerns=(
+                ConcernContract(
+                    name="effective access limit",
+                    role=OwnerRole.RESOLVER,
+                    input_names=(
+                        "plan rate",
+                        "committed speed policy",
+                        "FUP state",
+                        "collections marker",
+                        "staged plan",
+                    ),
+                ),
+            ),
+            authoritative_inputs=(
+                AuthorityInput(
+                    name="plan rate",
+                    owner="service_intent.catalog_policy",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Offer and linked RADIUS profile",
+                ),
+                AuthorityInput(
+                    name="committed speed policy",
+                    owner=CATALOG,
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="catalog_offers.speed_schedule evaluated at the projection instant",
+                ),
+                AuthorityInput(
+                    name="FUP state",
+                    owner="access.fup_runtime_state",
+                    kind=AuthorityKind.DERIVED_PROJECTION,
+                    source="Active per-subscription FUP throttle",
+                ),
+                AuthorityInput(
+                    name="collections marker",
+                    owner="financial.dunning",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="Credential throttle marker and configured collections profile",
+                ),
+                AuthorityInput(
+                    name="staged plan",
+                    owner="service_intent.subscription_change_execution",
+                    kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                    source="In-flight remote plan change",
+                ),
+            ),
+            transaction=TransactionContract(
+                mode=TransactionMode.READ_ONLY,
+                boundary="Derive from the caller's current subscription and loaded rate context.",
+                locking="Read only. The calling command controls row locks.",
+                idempotency="Equal inputs at the same instant yield the same effective limit.",
+                retries="Reload the context and evaluate at the new instant.",
+            ),
+            errors=ErrorContract(
+                domain_codes=(),
+                mapping_owner=RATE,
+                fail_closed_on=("ambiguous schedule target", "invalid speed schedule"),
+            ),
+            migration=MigrationContract(
+                state=AuthorityMigrationState.NATIVE, new_owner=RATE
+            ),
+            steward="network access",
+            design_refs=DOCS,
+            test_refs=(
+                "tests/unit/test_speed_schedule_policy.py",
+                "tests/architecture/test_rate_owner_boundary.py",
+            ),
+        ),
+    ),
+    SOTService(
         name=WORKER,
         module="app.services.speed_schedule_worker",
         owns=(REPAIR,),
-        depends_on=(CATALOG, "access.radius_projection", "access.session_enforcement"),
+        depends_on=(
+            CATALOG,
+            RATE,
+            "access.radius_projection",
+            "access.session_enforcement",
+        ),
         notes="Reconcile effective rates without changing commercial plans or disconnecting customers.",
         contract=ServiceContract(
             concerns=(
@@ -102,7 +190,7 @@ SERVICES = (
                 ),
                 AuthorityInput(
                     name="effective access limit",
-                    owner="access.radius_projection",
+                    owner=RATE,
                     kind=AuthorityKind.DERIVED_PROJECTION,
                     source="Access rate resolver with current restrictions and plan",
                 ),
