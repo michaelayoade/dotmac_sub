@@ -49,6 +49,7 @@ from app.services.subscription_lifecycle import (
     SubscriptionEffectiveTiming,
 )
 from app.services.topology.customer_path import resolve_customer_path
+from app.web.admin import catalog_speed_schedules
 from app.web.request_parsing import parse_form_data, parse_form_data_sync
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ ADDITIONAL_IP_WRITE_PERMISSION = "subscription:additional_ip:write"
 CREDENTIAL_UPDATE_PERMISSION = "subscription:credential:update"
 templates = Jinja2Templates(directory="templates")
 router = APIRouter(prefix="/catalog", tags=["web-admin-catalog"])
+router.include_router(catalog_speed_schedules.router)
 
 
 def _base_context(

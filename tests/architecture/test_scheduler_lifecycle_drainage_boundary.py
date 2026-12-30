@@ -21,6 +21,7 @@ REQUIRED_PERMANENT_TASKS = frozenset(
         "app.tasks.provisioning.retry_pending_compensation_failures",
         "app.tasks.usage.lift_expired_fup_enforcement",
         "app.tasks.radius.reconcile_active_sessions",
+        "app.tasks.radius.reconcile_speed_schedules",
         "app.tasks.radius_population.sync_device_login",
         "app.tasks.campaigns.process_due_campaigns",
         "app.tasks.campaigns.process_due_campaign_steps",

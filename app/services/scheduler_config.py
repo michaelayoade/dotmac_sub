@@ -718,6 +718,13 @@ def build_beat_schedule() -> dict:
             enabled=usage_admission_enabled,
             interval_seconds=usage_metering_interval_seconds,
         )
+        _sync_scheduled_task(
+            session,
+            name="speed_schedule_reconciliation",
+            task_name="app.tasks.radius.reconcile_speed_schedules",
+            enabled=True,
+            interval_seconds=60,
+        )
         # Evaluate FUP rules against the metered usage and apply / auto-lift
         # throttle/block. Keep this separate from daily usage rating; capped
         # plans need near-real-time enforcement.

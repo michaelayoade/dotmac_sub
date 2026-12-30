@@ -12,6 +12,36 @@ logger = logging.getLogger(__name__)
 SessionLocal = db_session_adapter.create_session
 
 
+@celery_app.task(name="app.tasks.radius.reconcile_speed_schedules")
+def reconcile_speed_schedules() -> dict[str, int]:
+    """Run the schedule owner once at a time, dropping overlapping ticks."""
+    from app.services import speed_schedule_worker as worker
+
+    with postgres_session_advisory_lock(0x535045454453) as acquired:
+        if not acquired:
+            return {"overlap": 1}
+        with db_session_adapter.read_session() as db:
+            ids = worker.pending_subscriptions(db=db, now=datetime.now(UTC))
+        failed = 0
+        for subscription_id in ids:
+            try:
+                with db_session_adapter.owner_command_session() as db:
+                    outcome = worker.reconcile_speed_schedule(
+                        db=db, subscription_id=subscription_id
+                    )
+                failed += int(outcome == worker.Outcome.retry)
+            except Exception as exc:
+                logger.error(
+                    "Speed reconciliation failed for %s (%s)",
+                    subscription_id,
+                    type(exc).__name__,
+                )
+                failed += 1
+        if failed:
+            logger.warning("Speed schedules awaiting retry: %d", failed)
+        return {"candidates": len(ids), "failed": failed}
+
+
 @celery_app.task(name="app.tasks.radius.reap_radacct_ghosts")
 def reap_radacct_ghosts() -> dict:
     """Close stale-open radacct sessions (dead NAS / lost Acct-Stop) so phantom

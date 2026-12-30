@@ -33,6 +33,9 @@ from app.services.sot_registry.model import DomainSOT
 from app.services.sot_registry.rate_switch_contract import (
     SERVICES as RATE_SWITCH_SERVICES,
 )
+from app.services.sot_registry.speed_schedule_contracts import (
+    SERVICES as SPEED_SCHEDULE_SERVICES,
+)
 from app.services.sot_registry.test_connection_contracts import (
     SERVICE as TEST_CONNECTION_SERVICE,
 )
@@ -1597,6 +1600,7 @@ DOMAIN = DomainSOT(
         ),
         *CAPTIVE_ACCESS_SERVICES,
         *RATE_SWITCH_SERVICES,
+        *SPEED_SCHEDULE_SERVICES,
         SOTService(
             name="access.radius_state",
             module="app.services.radius_access_state",

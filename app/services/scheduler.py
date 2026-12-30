@@ -38,6 +38,7 @@ PERMANENT_LIFECYCLE_TASKS = frozenset(
         "app.tasks.integration_inbox.reclaim_stale_claims",
         "app.tasks.radius.run_enforcement_reconciler",
         "app.tasks.radius.reconcile_active_sessions",
+        "app.tasks.radius.reconcile_speed_schedules",
         "app.tasks.radius_population.sync_device_login",
         "app.tasks.usage.lift_expired_fup_enforcement",
         "app.tasks.provisioning.retry_pending_compensation_failures",

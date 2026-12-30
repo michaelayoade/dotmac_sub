@@ -648,6 +648,8 @@ def _attempt_coa_update(
     session_id: str | None,
     profile: RadiusProfile | None,
     rate_limit: str | None = None,
+    *,
+    rate_only: bool = False,
 ) -> tuple[bool, str]:
     """Send a RADIUS CoA-Update to change session attributes in-place.
 
@@ -709,6 +711,8 @@ def _attempt_coa_update(
         try:
             req["Mikrotik-Rate-Limit"] = rate_limit
         except KeyError:
+            if rate_only:
+                return False, CoADisconnectDisposition.invalid_dictionary.value
             logger.debug("Mikrotik-Rate-Limit attribute not in dictionary, skipping.")
     if profile is not None and profile.download_speed:
         try:
@@ -716,7 +720,9 @@ def _attempt_coa_update(
         except KeyError:
             pass
     try:
-        client.SendPacket(req)
+        response = client.SendPacket(req)
+        if rate_only and response.code != 44:  # RFC 5176 CoA-ACK
+            return False, CoADisconnectDisposition.rejected.value
         _mark_coa_supported(nas_device.id)
         logger.info(
             "CoA update sent for user=%s on NAS %s (profile=%s).",
@@ -753,6 +759,34 @@ def _send_coa_update(
     )
     _record_coa_evidence(nas_device.id, CoaKind.update, disposition)
     return sent
+
+
+def apply_projected_session_rate(
+    db: Session, *, username: str, rate_limit: str
+) -> bool:
+    """Apply only an already projected rate. Never disconnect a failed session."""
+    if not username or not rate_limit:
+        return False
+    for row in _open_radacct_sessions_for_username(db, username, fail_closed=True):
+        if not row["session_id"] or not row["nas_ip"]:
+            return False
+        nas = _nas_device_by_ip(db, row["nas_ip"])
+        if nas is None or nas.vendor != NasVendor.mikrotik:
+            return False
+        sent, disposition = _attempt_coa_update(
+            db,
+            nas,
+            username,
+            row["framed_ip"],
+            row["session_id"],
+            None,
+            rate_limit,
+            rate_only=True,
+        )
+        _record_coa_evidence(nas.id, CoaKind.update, disposition)
+        if not sent:
+            return False
+    return True
 
 
 def update_subscription_sessions(

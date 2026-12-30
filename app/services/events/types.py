@@ -284,6 +284,8 @@ class EventType(enum.Enum):
     catalog_offer_access_requirement_classified = (
         "catalog.offer_access_requirement_classified"
     )
+    catalog_speed_schedule_updated = "catalog.speed_schedule.updated"
+    speed_schedule_reconciled = "access.speed_schedule.reconciled"
     catalog_offer_version_admitted = "catalog.offer_version_admitted"
     ncc_weekly_delivery_configuration_changed = (
         "ncc.weekly_delivery_configuration_changed"

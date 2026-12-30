@@ -822,6 +822,7 @@ def populate(
         rate_owner_ctx = access_rate_profile.RateContext.load(
             db, cohort_subscription_ids if scoped else None
         )
+        rate_evaluated_at = datetime.now(UTC)
 
         # Pre-fetch additional routed IP blocks,
         # keyed by subscriber_id, so each user's Framed-Routes are O(1) in the
@@ -1155,7 +1156,13 @@ def populate(
             # Credential-level profile (throttle/FUP) takes precedence over the
             # subscription profile, so an applied throttle actually shapes the
             # radreply instead of being reverted to full offer speed each sweep.
-            owner_rate = access_rate_profile.derive(rate_owner_ctx, sub, cred)
+            owner_rate = access_rate_profile.derive(
+                rate_owner_ctx,
+                sub,
+                cred,
+                now=rate_evaluated_at,
+                include_schedule=not normal_projection.blocked,
+            )
             plan_owner_rate = access_rate_profile.derive(
                 rate_owner_ctx, sub, cred, include_enforcement=False
             )
