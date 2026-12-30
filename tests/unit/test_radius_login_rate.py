@@ -1,72 +1,91 @@
-"""The projection owner alone translates its existing per-target statistics."""
+"""Typed evidence for live rate changes from the existing RADIUS owner."""
 
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
+from app.models.catalog import SubscriptionStatus
 from app.services import radius_population as radius
+from app.services.test_connection_policy import TestConnectionAccess as Grant
 
 
-@pytest.mark.parametrize(
-    "mode,test_access,selected,rate,accepted",
-    [
-        ("active", False, True, "20M/20M", True),
-        ("active", True, True, "20M/20M", False),
-        ("active", None, True, "20M/20M", False),
-        ("active", False, False, "20M/20M", False),
-        ("active", False, True, None, False),
-        ("reject", False, True, "20M/20M", False),
-        ("captive", False, True, "20M/20M", False),
-    ],
-)
-def test_only_normal_active_projection_supplies_rate_evidence(
-    mode: str,
-    test_access: bool | None,
-    selected: bool,
-    rate: str | None,
-    accepted: bool,
-) -> None:
-    db = Mock(spec=Session)
-    sub_id = uuid4()
-    stats = {
-        "projection_complete": True,
-        "projection_plan": {
-            "line": {
-                "mode": mode,
-                "test_access": test_access,
-                "subscription_id": str(sub_id) if selected else "invalid",
-                "rate": rate,
-            }
-        },
-    }
-    with patch.object(radius, "populate", return_value=stats) as populate:
-        result = radius.project_login_rate(
-            db=db, command=radius.ProjectLoginRate(username="line")
-        )
-    populate.assert_called_once_with(
-        dry_run=False,
-        only_usernames={"line"},
-        source_db=db,
-        include_projection_plan=True,
+def _item(name: str) -> radius.RadiusProjectionWorkItem:
+    return radius.RadiusProjectionWorkItem(
+        username=name,
+        cleartext_password="",
+        check_attrs=(),
+        reply_attrs=(("Mikrotik-Rate-Limit", ":=", "20M/20M"),),
+        blocked=False,
+        status=SubscriptionStatus.active,
+        mode="active",
+        profile_group=None,
+        subscription_id=str(uuid4()),
     )
-    if accepted:
-        assert result == radius.ProjectedActiveRate("line", sub_id, "20M/20M")
-    else:
-        assert result is None
 
 
-def test_incomplete_projection_cannot_supply_evidence() -> None:
+def test_mixed_batch_retains_only_confirmed_ordinary_rates() -> None:
+    sub_id = uuid4()
+    now = datetime.now(UTC)
+    grant = Grant(uuid4(), uuid4(), now, now + timedelta(minutes=15))
+    work = (
+        _item("unbuildable"),
+        _item("ambiguous"),
+        replace(_item("normal"), subscription_id=str(sub_id)),
+        replace(_item("blocked"), blocked=True),
+        replace(_item("pending"), status=SubscriptionStatus.pending),
+        replace(_item("captive"), mode="captive"),
+        replace(_item("reject"), mode="reject"),
+        replace(_item("grant"), test_access=grant),
+        replace(_item("missing-rate"), reply_attrs=()),
+        replace(_item("invalid"), subscription_id="invalid"),
+        replace(_item("missing"), subscription_id=None),
+    )
+    assert radius._active_rate_evidence(
+        work, excluded={"unbuildable", "ambiguous"}
+    ) == (radius.ProjectedActiveRate("normal", sub_id, "20M/20M"),)
+
+
+def test_one_scoped_projection_per_batch() -> None:
+    db = Mock(spec=Session)
+    command = radius.ProjectLoginRates(usernames=frozenset({"line", "missing"}))
+    receipt = radius.ProjectedActiveRate("line", uuid4(), "20M/20M")
+
+    def write(
+        *,
+        dry_run: bool,
+        only_usernames: set[str],
+        source_db: Session,
+        _active_rates: list[radius.ProjectedActiveRate],
+    ) -> None:
+        assert not dry_run
+        assert only_usernames == {"line", "missing"}
+        assert source_db is db
+        _active_rates.append(receipt)
+
+    with patch.object(radius, "populate", side_effect=write) as populate:
+        assert radius.project_login_rates(db=db, command=command) == (receipt,)
+        populate.assert_called_once()
+
+
+def test_target_failure_blocks_entire_batch() -> None:
+    failure = radius.RadiusProjectionIncomplete(
+        [{"target_name": "primary", "ok": True}, {"target_name": "other", "ok": False}]
+    )
     with (
-        patch.object(radius, "populate", return_value={"projection_complete": False}),
-        pytest.raises(radius.RadiusProjectionUnbuildable),
+        patch.object(radius, "populate", side_effect=failure),
+        pytest.raises(radius.RadiusProjectionIncomplete),
     ):
-        radius.project_login_rate(
-            db=Mock(spec=Session), command=radius.ProjectLoginRate(username="line")
+        radius.project_login_rates(
+            db=Mock(spec=Session),
+            command=radius.ProjectLoginRates(usernames=frozenset({"line", "other"})),
         )
 
 
-def test_empty_login_cannot_trigger_unscoped_projection() -> None:
+@pytest.mark.parametrize("names", [frozenset(), frozenset({"line", "  "})])
+def test_empty_login_cannot_trigger_unscoped_projection(names: frozenset[str]) -> None:
     with pytest.raises(ValueError, match="login"):
-        radius.ProjectLoginRate(username="  ")
+        radius.ProjectLoginRates(usernames=names)

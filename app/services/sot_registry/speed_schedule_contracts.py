@@ -23,7 +23,10 @@ WORKER = "access.speed_schedule_worker"
 POLICY = "offer speed schedule"
 REPAIR = "scheduled rate reconciliation"
 DOCS = ("docs/designs/CATALOG_SPEED_SCHEDULE.md",)
-TESTS = ("tests/test_catalog_speed_schedule.py",)
+TESTS = (
+    "tests/test_catalog_speed_schedule.py",
+    "tests/unit/test_speed_schedule_dispatch.py",
+)
 
 SERVICES = (
     SOTService(
@@ -68,8 +71,8 @@ SERVICES = (
                 event_types=("catalog.speed_schedule.updated",),
                 schema_version=1,
                 delivery_owner="events.dispatcher",
-                compatibility="Stable subject identifiers and status only.",
-                replay="Informational only. Reconciliation always reads current policy.",
+                compatibility="Optional wake flag on the first changed offer per batch.",
+                replay="EnforcementHandler requests a fresh sweep only for wake=true. The worker reads committed policy.",
             ),
             migration=MigrationContract(
                 state=AuthorityMigrationState.NATIVE, new_owner=CATALOG
@@ -197,10 +200,10 @@ SERVICES = (
             ),
             transaction=TransactionContract(
                 mode=TransactionMode.OWNER_MANAGED,
-                boundary="Record the reconciliation outcome for each line.",
-                locking="Serialize concurrent reconciliation of a subscription.",
+                boundary="Project each page through the RADIUS owner. Record each live result in its own command.",
+                locking="Lock each page in subscription ID order, then recheck each line under its own lock.",
                 idempotency="Fingerprint derived state and retry incomplete work.",
-                retries="Recalculate from current time on every retry.",
+                retries="Back off from one minute to one hour. Changed policy or window overrides the delay.",
             ),
             errors=ErrorContract(
                 domain_codes=owner_command_boundary_error_codes(WORKER),
@@ -212,7 +215,7 @@ SERVICES = (
                     name="scheduled speed status",
                     input_names=("committed speed policy", "effective access limit"),
                     writer=WORKER,
-                    freshness="Periodic worker sweep",
+                    freshness="Committed edits and timed boundaries with 15-minute recovery",
                     stale_behavior="Recompute using current policy and time",
                     drift_signal="Error or changed fingerprint",
                     rebuild_operation="Run scheduled rate reconciliation",

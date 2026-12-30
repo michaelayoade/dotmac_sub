@@ -131,6 +131,7 @@ def _render(
         selected=selected,
         values=values,
         preview=preview,
+        overnight=preview is not None and preview.end < preview.start,
         confirmation=confirmation,
         chosen=chosen,
         rates=rates,

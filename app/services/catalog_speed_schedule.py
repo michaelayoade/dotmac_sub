@@ -27,7 +27,12 @@ from app.services.owner_commands import (
     OwnerCommandDefinition,
     execute_owner_command,
 )
-from app.services.speed_schedule import MAX_SPEED_MBPS, SpeedSchedule, adjusted_mbps
+from app.services.speed_schedule import (
+    MAX_SPEED_MBPS,
+    SpeedSchedule,
+    adjusted_mbps,
+    offer_revision_time,
+)
 
 _SAVE = OwnerCommandDefinition(
     owner="catalog.speed_schedule",
@@ -52,6 +57,15 @@ class SaveSchedules:
     offer_versions: dict[UUID, str]
     schedule: SpeedSchedule
     actor: AuditActor
+
+
+@dataclass(frozen=True, slots=True)
+class SaveSchedulesResult:
+    """Committed policy changes and the active population at review time."""
+
+    changed_offer_ids: tuple[UUID, ...]
+    unchanged_offer_ids: tuple[UUID, ...]
+    affected_active_subscriptions: int
 
 
 def _conflict(message: str) -> DomainError:
@@ -99,7 +113,14 @@ def _view(
         raw = offer.speed_schedule
         version = hashlib.sha256(
             json.dumps(
-                [str(offer.id), offer.name, rate, active, raw, str(offer.updated_at)],
+                [
+                    str(offer.id),
+                    offer.name,
+                    rate,
+                    active,
+                    raw,
+                    offer_revision_time(offer.updated_at),
+                ],
                 sort_keys=True,
             ).encode()
         ).hexdigest()
@@ -128,12 +149,12 @@ def list_schedule_offers(db: Session) -> list[ScheduleOffer]:
     return _view(db, offers)
 
 
-def save_schedules(db: Session, *, command: SaveSchedules) -> None:
+def save_schedules(db: Session, *, command: SaveSchedules) -> SaveSchedulesResult:
     actor = command.actor
     if actor.actor_type != AuditActorType.user or not actor.actor_id or not actor.label:
         raise _conflict("A verified staff account is required.")
 
-    def operation() -> None:
+    def operation() -> SaveSchedulesResult:
         versions = command.offer_versions
         offers = list(
             db.scalars(
@@ -165,9 +186,15 @@ def save_schedules(db: Session, *, command: SaveSchedules) -> None:
                             "Choose a rate at least as high as every selected offer's base speed."
                         )
         policy = schedule.model_dump(mode="json")
-        for offer in offers:
+        changed: list[UUID] = []
+        unchanged: list[UUID] = []
+        affected = 0
+        for offer, reviewed in zip(offers, current, strict=True):
             if offer.speed_schedule == policy:
+                unchanged.append(offer.id)
                 continue
+            changed.append(offer.id)
+            affected += reviewed.active_count
             previous = offer.speed_schedule
             offer.speed_schedule = policy
             emit_event(
@@ -177,6 +204,7 @@ def save_schedules(db: Session, *, command: SaveSchedules) -> None:
                     "schema_version": 1,
                     "offer_id": str(offer.id),
                     "enabled": schedule.enabled,
+                    "wake": len(changed) == 1,
                 },
                 actor=actor.actor_id,
             )
@@ -189,8 +217,9 @@ def save_schedules(db: Session, *, command: SaveSchedules) -> None:
                 details={"before": previous, "after": policy},
             )
         db.flush()
+        return SaveSchedulesResult(tuple(changed), tuple(unchanged), affected)
 
-    execute_owner_command(
+    return execute_owner_command(
         db,
         definition=_SAVE,
         context=CommandContext.system(

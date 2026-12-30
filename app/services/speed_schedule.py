@@ -1,6 +1,6 @@
 """Validated recurring local-time adjustments to the ordinary plan ceiling."""
 
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # RadiusProfile stores Kbps in signed PostgreSQL INTEGER columns.
 MAX_SPEED_MBPS = 2_147_483.647
+RECOVERY_SECONDS = 15 * 60
+
+
+def offer_revision_time(updated_at: datetime) -> str:
+    """Keep the same revision when a UTC model timestamp is reloaded by SQLite."""
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=UTC)
+    return updated_at.astimezone(UTC).isoformat()
 
 
 def adjusted_mbps(base: float, amount: float, method: str) -> float:
@@ -77,3 +85,37 @@ class SpeedSchedule(BaseModel):
         return day.weekday() in self.days and (
             self.valid_until is None or day <= self.valid_until
         )
+
+    def next_boundary(self, *, now: datetime) -> datetime | None:
+        """Find the first UTC state change before or at the next recovery sweep."""
+        if now.utcoffset() is None:
+            raise ValueError("Speed evaluation requires a timezone-aware instant")
+        if not self.enabled:
+            return None
+        start = now.astimezone(UTC)
+        end = start + timedelta(seconds=RECOVERY_SECONDS)
+        zone = ZoneInfo(self.timezone)
+        first, last = start.astimezone(zone), end.astimezone(zone)
+        # Either occurrence of a repeated local time can change the state.
+        candidates = {
+            datetime.combine(day, clock, zone).replace(fold=fold).astimezone(UTC)
+            for day in {first.date(), last.date()}
+            for clock in (self.start, self.end)
+            for fold in (0, 1)
+        }
+        # A clock jump can cross a boundary without visiting the scheduled time.
+        if first.utcoffset() != last.utcoffset():
+            left, right = start, end
+            while right - left > timedelta.resolution:
+                mid = left + (right - left) // 2
+                if mid.astimezone(zone).utcoffset() == first.utcoffset():
+                    left = mid
+                else:
+                    right = mid
+            candidates.add(right)
+        for instant in sorted(candidates):
+            if start < instant <= end and self.active_at(instant) != self.active_at(
+                instant - timedelta.resolution
+            ):
+                return instant
+        return None

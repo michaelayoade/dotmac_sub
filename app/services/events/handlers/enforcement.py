@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.catalog import Subscription, SubscriptionStatus
 from app.models.fup_state import FupActionStatus
-from app.services import fup_enforcement
+from app.services import fup_enforcement, queue_adapter
 from app.services import radius as radius_service
 from app.services import radius_reject as radius_reject_service
 from app.services.enforcement import (
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 HANDLED_EVENT_TYPES = frozenset(
     {
+        EventType.catalog_speed_schedule_updated,
         EventType.subscription_suspended,
         EventType.subscription_paused,
         EventType.subscription_pause_resumed,
@@ -80,7 +81,17 @@ class EnforcementHandler:
     """Handler that applies session enforcement based on events."""
 
     def handle(self, db: Session, event: Event) -> None:
-        if event.event_type == EventType.subscription_suspended:
+        if event.event_type == EventType.catalog_speed_schedule_updated:
+            # One durable event per bulk edit requests a sweep of committed policy.
+            if event.payload.get("wake") is True:
+                result = queue_adapter.enqueue_task(
+                    task_name="app.tasks.radius.reconcile_speed_schedules",
+                    correlation_id=str(event.event_id),
+                    source=event.event_type.value,
+                )
+                if not result.queued:
+                    raise EnforcementProjectionError("Speed schedule wake-up failed")
+        elif event.event_type == EventType.subscription_suspended:
             self._handle_subscription_block(db, event, "suspended")
         elif event.event_type == EventType.subscription_paused:
             self._handle_subscription_block(db, event, "paused")

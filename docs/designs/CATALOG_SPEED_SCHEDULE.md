@@ -12,7 +12,13 @@ The existing rate resolver calculates each direction from the current plan, afte
 
 The existing access.rate_profile resolver owns the effective speed. The access.radius_projection service writes the login records and returns typed evidence of the selected login, subscription and rate. The worker checks all three before asking access.session_enforcement to update a live MikroTik session. Acknowledgement confirms acceptance only. Unsupported routers and unconfirmed requests must never trigger a disconnect.
 
-The existing Celery queue checks for changes every minute. With no configured policies and no saved outcomes to clean up, it skips the subscription query. Otherwise the database compares each line with the expected offer fingerprint. It returns only due IDs in pages of 250, including retries and lines moved off scheduled offers. Each sweep advances by subscription ID and releases the page read connection before processing lines. Each line is rechecked under lock against the current time. Failed lines remain eligible on the next sweep. Inspect failed task counts and speed_schedule_states.error before expanding coverage.
+The first changed offer in a save requests one sweep through the existing enforcement event handler after commit. A no-op save emits no wake-up. The command returns changed and unchanged IDs and the number of active subscriptions on changed offers. This count describes the reviewed population, not measured throughput.
+
+The existing Celery worker schedules the next local start or end as a UTC wake-up within the current 15-minute recovery interval. A periodic sweep recovers missed edits, lost timers and subscription moves. Timers carry no speed instructions. Each run reads current policy. The PostgreSQL advisory lock serializes runs and an overlapping request is rescheduled.
+
+The worker computes one selection snapshot per sweep. The database returns only due IDs in pages of 250. With no configured policies and no saved outcomes it skips subscriber selection. The existing RADIUS writer projects each eligible page in one call. After releasing the page locks, the worker checks each line under its own lock against its current login, subscription, access and speed before contacting MikroTik. Missing or mismatched evidence prevents a live update.
+
+Failures retry after 1, 2, 4, 8, 16, 32 and then 60 minutes, subject to queue availability. One timer can serve multiple due retries. Retry runs use the indexed retry time. A changed fingerprint overrides the delay. Success clears the retry state. Inspect failed task counts, speed_schedule_states.error, failures and retry_at before expanding coverage.
 
 ## Release and rollback
 

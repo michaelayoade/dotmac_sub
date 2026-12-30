@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.services.audit_adapter import AuditActor
-from app.services.catalog_speed_schedule import ScheduleOffer
+from app.services.catalog_speed_schedule import SaveSchedulesResult, ScheduleOffer
 from app.web.admin import catalog
 from app.web.admin import catalog_speed_schedules as web
 
@@ -28,7 +28,7 @@ def test_bulk_preview_binds_staff_schedule_and_offer_versions(
         ScheduleOffer(uuid4(), "Fiber", 20.0, 10.0, 4, None, "v2"),
     ]
     monkeypatch.setattr(web.schedules, "list_schedule_offers", lambda db: offers)
-    save = Mock()
+    save = Mock(return_value=SaveSchedulesResult((offers[0].id, offers[1].id), (), 12))
     monkeypatch.setattr(web.schedules, "save_schedules", save)
     monkeypatch.setattr(
         web, "db_session_adapter", Mock(owner_command_session=lambda: nullcontext(db))
@@ -79,6 +79,7 @@ def test_bulk_preview_binds_staff_schedule_and_offer_versions(
     preview = submit()
     html = bytes(preview.body).decode()
     assert "12 active subscriptions" in html
+    assert "next day" in html
     assert "20.0 / 10.0" in html and "40.0 / 20.0" in html
     assert "_csrf_token" in html
     assert submit(action="save").status_code == 409

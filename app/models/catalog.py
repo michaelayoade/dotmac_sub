@@ -1606,6 +1606,10 @@ class SpeedScheduleState(Base):
         nullable=False,
     )
     error: Mapped[str | None] = mapped_column(Text)
+    failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class OfferRadiusProfile(Base):

@@ -26,6 +26,11 @@ def upgrade() -> None:
         sa.Column("fingerprint", sa.String(64), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("failures", sa.Integer(), nullable=False),
+        sa.Column("retry_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index(
+        "ix_speed_schedule_states_retry_at", "speed_schedule_states", ["retry_at"]
     )
 
 

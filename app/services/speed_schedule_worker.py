@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
-from sqlalchemy import case, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import (
@@ -26,7 +29,11 @@ from app.services.owner_commands import (
     OwnerCommandDefinition,
     execute_owner_command,
 )
-from app.services.speed_schedule import SpeedSchedule
+from app.services.speed_schedule import (
+    RECOVERY_SECONDS,
+    SpeedSchedule,
+    offer_revision_time,
+)
 
 logger = logging.getLogger(__name__)
 _COMMAND = OwnerCommandDefinition(
@@ -44,57 +51,95 @@ class Outcome(StrEnum):
 
 def _fingerprint(offer: CatalogOffer, now: datetime) -> str:
     raw = offer.speed_schedule
+    if raw is None:
+        return _REMOVED
     active = False
-    if raw is not None:
-        try:
-            active = SpeedSchedule.model_validate(raw).active_at(now)
-        except ValueError:
-            # The rate owner also falls back to the ordinary rate for invalid JSON.
-            logger.warning("Invalid speed schedule for offer %s", offer.id)
+    try:
+        active = SpeedSchedule.model_validate(raw).active_at(now)
+    except ValueError:
+        logger.warning("Invalid speed schedule for offer %s", offer.id)
     material = json.dumps(
-        [str(offer.id), str(offer.updated_at), raw, active], sort_keys=True
+        [str(offer.id), offer_revision_time(offer.updated_at), raw, active],
+        sort_keys=True,
     )
     return hashlib.sha256(material.encode()).hexdigest()
 
 
 PAGE_SIZE = 250
+_REMOVED = "removed"
 
 
-def pending_subscriptions(
-    db: Session, *, now: datetime, after: UUID | None = None
-) -> tuple[UUID, ...]:
-    """Page only due lines. An unchanged line never leaves the database."""
+@dataclass(frozen=True, slots=True)
+class Sweep:
+    at: datetime
+    expected: Mapping[UUID, str]
+    retry_only: bool
+
+
+def plan_sweep(db: Session, *, now: datetime, retry_only: bool = False) -> Sweep:
+    """One immutable selection snapshot per sweep. Writes recheck current state."""
+    if retry_only:
+        return Sweep(now, MappingProxyType({}), True)
     expected = {
         offer.id: _fingerprint(offer, now)
         for offer in db.scalars(
             select(CatalogOffer).where(CatalogOffer.speed_schedule.is_not(None))
         )
     }
-    return _due_page(db, expected=expected, after=after)
+    return Sweep(now, MappingProxyType(expected), False)
+
+
+def pending_subscriptions(
+    db: Session, *, sweep: Sweep, after: UUID | None = None
+) -> tuple[UUID, ...]:
+    return _due_page(
+        db,
+        expected=sweep.expected,
+        after=after,
+        now=sweep.at,
+        retry_only=sweep.retry_only,
+    )
 
 
 def _due_page(
-    db: Session, *, expected: dict[UUID, str], after: UUID | None
+    db: Session,
+    *,
+    expected: Mapping[UUID, str],
+    after: UUID | None,
+    now: datetime,
+    retry_only: bool = False,
 ) -> tuple[UUID, ...]:
     link = SpeedScheduleState.subscription_id == Subscription.id
-    if expected:
-        # A missing state means first application. A missing offer in the
-        # CASE means cleanup after a plan move or removal (NULL vs old hash).
-        desired = case(expected, value=Subscription.offer_id)
+    state = SpeedScheduleState
+    due_retry = and_(
+        state.error.is_not(None), or_(state.retry_at.is_(None), state.retry_at <= now)
+    )
+    if retry_only:
+        query = select(Subscription.id).join(state, link).where(due_retry)
+    elif expected:
+        desired = case(dict(expected), value=Subscription.offer_id, else_=_REMOVED)
         query = (
             select(Subscription.id)
             .outerjoin(SpeedScheduleState, link)
             .where(
                 or_(
-                    SpeedScheduleState.error.is_not(None),
+                    Subscription.offer_id.in_(expected.keys()),
+                    state.subscription_id.is_not(None),
+                ),
+                or_(
+                    due_retry,
                     SpeedScheduleState.fingerprint.is_distinct_from(desired),
-                )
+                ),
             )
         )
     else:
         if db.scalar(select(SpeedScheduleState.subscription_id).limit(1)) is None:
             return ()
-        query = select(Subscription.id).join(SpeedScheduleState, link)
+        query = (
+            select(Subscription.id)
+            .join(state, link)
+            .where(or_(state.fingerprint != _REMOVED, due_retry))
+        )
     query = query.where(
         Subscription.status == SubscriptionStatus.active,
         Subscription.login.is_not(None),
@@ -104,11 +149,75 @@ def _due_page(
     return tuple(db.scalars(query.order_by(Subscription.id).limit(PAGE_SIZE)))
 
 
-def _project(db: Session, subscription: Subscription, now: datetime) -> str | None:
+def next_retry(db: Session, *, now: datetime) -> datetime | None:
+    """One near-term timer for all outstanding retries, backed by the recovery sweep."""
+    retry = db.scalar(
+        select(SpeedScheduleState.retry_at)
+        .join(Subscription, Subscription.id == SpeedScheduleState.subscription_id)
+        .where(
+            SpeedScheduleState.retry_at <= now + timedelta(seconds=RECOVERY_SECONDS),
+            Subscription.status == SubscriptionStatus.active,
+            Subscription.login.is_not(None),
+        )
+        .order_by(SpeedScheduleState.retry_at)
+        .limit(1)
+    )
+    if retry is None:
+        return None
+    if retry.tzinfo is None:
+        retry = retry.replace(tzinfo=UTC)
+    return max(retry, now + timedelta(seconds=10))
+
+
+def project_page(
+    db: Session, *, ids: tuple[UUID, ...]
+) -> tuple[radius_population.ProjectedActiveRate, ...]:
+    """Keep the RADIUS writer scoped and release locks before any live calls."""
+    if not ids or len(ids) > PAGE_SIZE:
+        raise ValueError("Expected one nonempty page of subscriptions")
+
+    def operation() -> tuple[radius_population.ProjectedActiveRate, ...]:
+        logins = db.scalars(
+            select(Subscription.login)
+            .where(
+                Subscription.id.in_(ids),
+                Subscription.status == SubscriptionStatus.active,
+                Subscription.access_state == AccessState.active.value,
+            )
+            .order_by(Subscription.id)
+            .with_for_update()
+        )
+        names = frozenset(login for login in logins if login and login.strip())
+        if not names:
+            return ()
+        return radius_population.project_login_rates(
+            db=db, command=radius_population.ProjectLoginRates(usernames=names)
+        )
+
+    return execute_owner_command(
+        db,
+        definition=_COMMAND,
+        context=CommandContext.system(
+            actor="scheduler",
+            scope=_COMMAND.concern,
+            reason=f"Project scheduled rates for {len(ids)} subscriptions",
+        ),
+        operation=operation,
+    )
+
+
+def _project(
+    db: Session,
+    subscription: Subscription,
+    now: datetime,
+    projected: radius_population.ProjectedActiveRate | None,
+) -> str | None:
     """A CoA must match the actual selected login, mode and projected rate."""
     login = subscription.login
     if not login or subscription.access_state != AccessState.active.value:
         return "access_restricted"
+    if projected is None:
+        return "projection_mismatch"
     rate = access_rate_profile.resolve_effective_rate(db, subscription, now=now)
     if (
         rate.layer != access_rate_profile.RateLayer.plan
@@ -116,9 +225,6 @@ def _project(db: Session, subscription: Subscription, now: datetime) -> str | No
         or not rate.rate_limit
     ):
         return "plan_unavailable"
-    projected = radius_population.project_login_rate(
-        db=db, command=radius_population.ProjectLoginRate(username=login)
-    )
     if projected != radius_population.ProjectedActiveRate(
         username=login, subscription_id=subscription.id, rate_limit=rate.rate_limit
     ):
@@ -130,7 +236,12 @@ def _project(db: Session, subscription: Subscription, now: datetime) -> str | No
     return None
 
 
-def reconcile_speed_schedule(db: Session, *, subscription_id: UUID) -> Outcome:
+def reconcile_speed_schedule(
+    db: Session,
+    *,
+    subscription_id: UUID,
+    projected: radius_population.ProjectedActiveRate | None,
+) -> Outcome:
     """Serialize with service changes and re-evaluate the clock after waiting."""
 
     def operation() -> Outcome:
@@ -143,10 +254,15 @@ def reconcile_speed_schedule(db: Session, *, subscription_id: UUID) -> Outcome:
             return Outcome.unchanged
         now = datetime.now(UTC)
         desired = _fingerprint(offer, now)
-        if state is not None and state.fingerprint == desired and not state.error:
-            return Outcome.unchanged
+        same = state is not None and state.fingerprint == desired
+        if same and state is not None:
+            retry_at = state.retry_at
+            if retry_at is not None and retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=UTC)
+            if not state.error or (retry_at and retry_at > now):
+                return Outcome.unchanged
         try:
-            error = _project(db, sub, now)
+            error = _project(db, sub, now, projected)
         except Exception as exc:
             # Transport errors may contain bind values. Store only the class.
             error = type(exc).__name__
@@ -158,6 +274,13 @@ def reconcile_speed_schedule(db: Session, *, subscription_id: UUID) -> Outcome:
             if state is None:
                 state = SpeedScheduleState(subscription_id=sub.id)
                 db.add(state)
+            failures = (state.failures or 0) if same else 0
+            state.failures = min(failures + 1, 7) if error else 0
+            state.retry_at = (
+                (now + timedelta(minutes=min(60, 2 ** (state.failures - 1))))
+                if error
+                else None
+            )
             state.fingerprint = desired
             state.updated_at = now
             state.error = error

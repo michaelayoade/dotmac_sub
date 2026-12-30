@@ -24,7 +24,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:701"
+        "app/services/scheduler_config.py:704"
       ]
     },
     {
@@ -436,7 +436,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/credential_rotation_schedule.py:188",
-        "app/services/scheduler_config.py:514"
+        "app/services/scheduler_config.py:517"
       ]
     },
     {
@@ -1526,7 +1526,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1436"
+        "app/services/scheduler_config.py:1446"
       ]
     },
     {
@@ -1576,7 +1576,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1448",
+        "app/services/scheduler_config.py:1458",
         "app/services/web_system_config.py:768",
         "app/services/web_system_config.py:811",
         "app/services/web_system_config.py:843",
@@ -1682,7 +1682,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1424"
+        "app/services/scheduler_config.py:1434"
       ]
     },
     {
@@ -1706,7 +1706,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1460"
+        "app/services/scheduler_config.py:1470"
       ]
     },
     {
@@ -1879,7 +1879,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:878"
+        "app/services/scheduler_config.py:888"
       ]
     },
     {
@@ -2024,7 +2024,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:752"
+        "app/services/scheduler_config.py:762"
       ]
     },
     {
@@ -2122,7 +2122,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:847"
+        "app/services/scheduler_config.py:857"
       ]
     },
     {
@@ -2145,7 +2145,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:850"
+        "app/services/scheduler_config.py:860"
       ]
     },
     {
@@ -2561,7 +2561,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:862"
+        "app/services/scheduler_config.py:872"
       ]
     },
     {
@@ -2584,7 +2584,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:867"
+        "app/services/scheduler_config.py:877"
       ]
     },
     {
@@ -2930,7 +2930,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:778"
+        "app/services/scheduler_config.py:788"
       ]
     },
     {
@@ -3550,7 +3550,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:684"
+        "app/services/scheduler_config.py:687"
       ]
     },
     {
@@ -5718,7 +5718,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:904"
+        "app/services/scheduler_config.py:914"
       ]
     },
     {
@@ -6496,7 +6496,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1010"
+        "app/services/scheduler_config.py:1020"
       ]
     },
     {
@@ -6572,7 +6572,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1226"
+        "app/services/scheduler_config.py:1236"
       ]
     },
     {
@@ -6673,7 +6673,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1025"
+        "app/services/scheduler_config.py:1035"
       ]
     },
     {
@@ -6696,7 +6696,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1041"
+        "app/services/scheduler_config.py:1051"
       ]
     },
     {
@@ -6721,7 +6721,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:988"
+        "app/services/scheduler_config.py:998"
       ]
     },
     {
@@ -6770,7 +6770,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1125"
+        "app/services/scheduler_config.py:1135"
       ]
     },
     {
@@ -6793,7 +6793,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:890"
+        "app/services/scheduler_config.py:900"
       ]
     },
     {
@@ -7107,7 +7107,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:791"
+        "app/services/scheduler_config.py:801"
       ]
     },
     {
@@ -7203,7 +7203,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:804"
+        "app/services/scheduler_config.py:814"
       ]
     },
     {
@@ -7299,7 +7299,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:827"
+        "app/services/scheduler_config.py:837"
       ]
     },
     {
@@ -7440,9 +7440,9 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/access_rate_profile.py:1048",
-        "app/services/access_rate_profile.py:393",
-        "app/services/access_rate_profile.py:830",
+        "app/services/access_rate_profile.py:1114",
+        "app/services/access_rate_profile.py:397",
+        "app/services/access_rate_profile.py:889",
         "app/services/collections/_core.py:1195",
         "app/services/collections/_core.py:640"
       ]
@@ -7470,7 +7470,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1333"
+        "app/services/scheduler_config.py:1343"
       ]
     },
     {
@@ -7695,7 +7695,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1181"
+        "app/services/scheduler_config.py:1191"
       ]
     },
     {
@@ -7837,7 +7837,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1318"
+        "app/services/scheduler_config.py:1328"
       ]
     },
     {
@@ -7863,7 +7863,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1309"
+        "app/services/scheduler_config.py:1319"
       ]
     },
     {
@@ -8374,7 +8374,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1243"
+        "app/services/scheduler_config.py:1253"
       ]
     },
     {
@@ -9034,6 +9034,7 @@
         "app/services/ai_intake_rollout_readiness.py:1357",
         "app/services/autopay.py:97",
         "app/services/billing/collection_accounts.py:39",
+        "app/services/catalog_speed_schedule.py:206",
         "app/services/channel_health_contracts.py:111",
         "app/services/channel_health_contracts.py:125",
         "app/services/channel_health_contracts.py:139",
@@ -9141,8 +9142,8 @@
         "app/services/router_health/runtime_checks.py:603",
         "app/services/sales/selfserve.py:127",
         "app/services/sales/selfserve.py:488",
-        "app/services/scheduler.py:151",
-        "app/services/scheduler.py:156",
+        "app/services/scheduler.py:152",
+        "app/services/scheduler.py:157",
         "app/services/sole_approver_exception.py:155",
         "app/services/support.py:1233",
         "app/services/support_ticket_settings.py:767",
@@ -9202,6 +9203,7 @@
         "app/services/web_walled_garden_settings.py:98",
         "app/tasks/ont_bulk.py:109",
         "app/tasks/ont_bulk.py:89",
+        "app/web/admin/catalog_speed_schedules.py:67",
         "app/web/admin/inbox.py:4324",
         "app/web/admin/inbox.py:4328",
         "app/web/admin/inbox.py:4339",
@@ -9223,6 +9225,8 @@
         "app/web/admin/system.py:1340",
         "app/web/admin/system.py:1571",
         "app/web/public/referrals.py:24",
+        "templates/admin/catalog/speed_schedules.html:22",
+        "templates/admin/catalog/speed_schedules.html:50",
         "templates/admin/customers/detail.html:1378",
         "templates/admin/inbox/email_routes.html:441",
         "templates/admin/inbox/email_routes.html:442",
@@ -9904,7 +9908,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:504"
+        "app/services/scheduler_config.py:507"
       ]
     },
     {
@@ -10120,7 +10124,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2381"
+        "app/services/scheduler_config.py:2391"
       ]
     },
     {
@@ -10143,7 +10147,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2399"
+        "app/services/scheduler_config.py:2409"
       ]
     },
     {
@@ -10166,7 +10170,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2356"
+        "app/services/scheduler_config.py:2366"
       ]
     },
     {
@@ -10189,7 +10193,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2438"
+        "app/services/scheduler_config.py:2448"
       ]
     },
     {
@@ -11182,7 +11186,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:160"
+        "app/tasks/radius.py:244"
       ]
     },
     {
@@ -11208,7 +11212,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:163"
+        "app/tasks/radius.py:247"
       ]
     },
     {
@@ -11232,7 +11236,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:961"
+        "app/services/scheduler_config.py:971"
       ]
     },
     {
@@ -11257,7 +11261,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:155"
+        "app/tasks/radius.py:239"
       ]
     },
     {
@@ -11406,7 +11410,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1955",
+        "app/services/scheduler_config.py:1965",
         "app/services/web_network_olt_profiles.py:618"
       ]
     },
@@ -11889,7 +11893,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2074"
+        "app/services/scheduler_config.py:2084"
       ]
     },
     {
@@ -11915,7 +11919,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2042"
+        "app/services/scheduler_config.py:2052"
       ]
     },
     {
@@ -11938,7 +11942,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2093"
+        "app/services/scheduler_config.py:2103"
       ]
     },
     {
@@ -11961,7 +11965,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2058"
+        "app/services/scheduler_config.py:2068"
       ]
     },
     {
@@ -11984,7 +11988,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2111"
+        "app/services/scheduler_config.py:2121"
       ]
     },
     {
@@ -12007,7 +12011,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2127"
+        "app/services/scheduler_config.py:2137"
       ]
     },
     {
@@ -12056,7 +12060,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2026"
+        "app/services/scheduler_config.py:2036"
       ]
     },
     {
@@ -12230,7 +12234,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1992"
+        "app/services/scheduler_config.py:2002"
       ]
     },
     {
@@ -12279,7 +12283,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2008"
+        "app/services/scheduler_config.py:2018"
       ]
     },
     {
@@ -12457,7 +12461,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2498"
+        "app/services/scheduler_config.py:2508"
       ]
     },
     {
@@ -12482,7 +12486,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1601"
+        "app/services/scheduler_config.py:1611"
       ]
     },
     {
@@ -12555,7 +12559,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2261"
+        "app/services/scheduler_config.py:2271"
       ]
     },
     {
@@ -12609,7 +12613,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1111"
+        "app/services/scheduler_config.py:1121"
       ]
     },
     {
@@ -12635,7 +12639,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1644",
+        "app/services/scheduler_config.py:1654",
         "app/tasks/forwarding_control_observations.py:57"
       ]
     },
@@ -12685,7 +12689,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1574"
+        "app/services/scheduler_config.py:1584"
       ]
     },
     {
@@ -12709,7 +12713,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1085"
+        "app/services/scheduler_config.py:1095"
       ]
     },
     {
@@ -12732,7 +12736,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1090"
+        "app/services/scheduler_config.py:1100"
       ]
     },
     {
@@ -12756,7 +12760,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1061"
+        "app/services/scheduler_config.py:1071"
       ]
     },
     {
@@ -12779,7 +12783,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1066"
+        "app/services/scheduler_config.py:1076"
       ]
     },
     {
@@ -12830,7 +12834,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/infrastructure_polling.py:379",
-        "app/services/scheduler_config.py:1530"
+        "app/services/scheduler_config.py:1540"
       ]
     },
     {
@@ -12928,7 +12932,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1476"
+        "app/services/scheduler_config.py:1486"
       ]
     },
     {
@@ -12951,7 +12955,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2243"
+        "app/services/scheduler_config.py:2253"
       ]
     },
     {
@@ -12974,7 +12978,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1937"
+        "app/services/scheduler_config.py:1947"
       ]
     },
     {
@@ -13061,7 +13065,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1802"
+        "app/services/scheduler_config.py:1812"
       ]
     },
     {
@@ -13086,7 +13090,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1790"
+        "app/services/scheduler_config.py:1800"
       ]
     },
     {
@@ -13109,7 +13113,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1847"
+        "app/services/scheduler_config.py:1857"
       ]
     },
     {
@@ -13132,7 +13136,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1490"
+        "app/services/scheduler_config.py:1500"
       ]
     },
     {
@@ -13178,7 +13182,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1552"
+        "app/services/scheduler_config.py:1562"
       ]
     },
     {
@@ -13224,7 +13228,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1540"
+        "app/services/scheduler_config.py:1550"
       ]
     },
     {
@@ -13397,7 +13401,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1699",
+        "app/services/scheduler_config.py:1709",
         "app/services/topology/outage_auto_notify.py:78",
         "app/services/web_system_config.py:1009",
         "app/services/web_system_config.py:962",
@@ -13427,7 +13431,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1689",
+        "app/services/scheduler_config.py:1699",
         "app/services/web_system_config.py:967",
         "templates/admin/system/config/outage_notifications.html:60"
       ]
@@ -13885,7 +13889,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1671"
+        "app/services/scheduler_config.py:1681"
       ]
     },
     {
@@ -13960,7 +13964,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1587"
+        "app/services/scheduler_config.py:1597"
       ]
     },
     {
@@ -14008,7 +14012,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1862"
+        "app/services/scheduler_config.py:1872"
       ]
     },
     {
@@ -14141,7 +14145,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/router_health/settings.py:74",
-        "app/services/scheduler_config.py:1906"
+        "app/services/scheduler_config.py:1916"
       ]
     },
     {
@@ -14506,7 +14510,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/router_health/settings.py:66",
-        "app/services/scheduler_config.py:1878"
+        "app/services/scheduler_config.py:1888"
       ]
     },
     {
@@ -14637,7 +14641,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/router_health/settings.py:80",
-        "app/services/scheduler_config.py:1920"
+        "app/services/scheduler_config.py:1930"
       ]
     },
     {
@@ -14716,7 +14720,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/router_health/settings.py:69",
-        "app/services/scheduler_config.py:1892"
+        "app/services/scheduler_config.py:1902"
       ]
     },
     {
@@ -15083,7 +15087,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1629"
+        "app/services/scheduler_config.py:1639"
       ]
     },
     {
@@ -15108,7 +15112,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1778"
+        "app/services/scheduler_config.py:1788"
       ]
     },
     {
@@ -15131,7 +15135,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1615"
+        "app/services/scheduler_config.py:1625"
       ]
     },
     {
@@ -15154,7 +15158,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1717"
+        "app/services/scheduler_config.py:1727"
       ]
     },
     {
@@ -15177,7 +15181,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1762"
+        "app/services/scheduler_config.py:1772"
       ]
     },
     {
@@ -15440,7 +15444,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/ncc_report_email.py:61",
-        "app/services/scheduler_config.py:2516"
+        "app/services/scheduler_config.py:2526"
       ]
     },
     {
@@ -15802,7 +15806,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1150"
+        "app/services/scheduler_config.py:1160"
       ]
     },
     {
@@ -15945,7 +15949,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1202"
+        "app/services/scheduler_config.py:1212"
       ]
     },
     {
@@ -15968,7 +15972,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1207"
+        "app/services/scheduler_config.py:1217"
       ]
     },
     {
@@ -16433,7 +16437,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1165",
+        "app/services/scheduler_config.py:1175",
         "app/services/zeptomail_delivery_transport.py:49"
       ]
     },
@@ -16459,7 +16463,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1170"
+        "app/services/scheduler_config.py:1180"
       ]
     },
     {
@@ -17228,7 +17232,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:763"
+        "app/services/scheduler_config.py:773"
       ]
     },
     {
@@ -17400,7 +17404,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1229"
+        "app/services/scheduler_config.py:1239"
       ]
     },
     {
@@ -17424,7 +17428,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1246"
+        "app/services/scheduler_config.py:1256"
       ]
     },
     {
@@ -17776,7 +17780,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/radius_population.py:744"
+        "app/services/radius_population.py:747"
       ]
     },
     {
@@ -17800,8 +17804,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/radius_population.py:725",
-        "app/tasks/radius.py:383"
+        "app/services/radius_population.py:728",
+        "app/tasks/radius.py:467"
       ]
     },
     {
@@ -17896,8 +17900,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/radius_population.py:737",
-        "app/tasks/radius.py:385"
+        "app/services/radius_population.py:740",
+        "app/tasks/radius.py:469"
       ]
     },
     {
@@ -18082,7 +18086,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:971"
+        "app/services/scheduler_config.py:981"
       ]
     },
     {
@@ -18105,7 +18109,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:974"
+        "app/services/scheduler_config.py:984"
       ]
     },
     {
@@ -18250,7 +18254,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:371"
+        "app/tasks/radius.py:455"
       ]
     },
     {
@@ -18275,7 +18279,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:355"
+        "app/tasks/radius.py:439"
       ]
     },
     {
@@ -18300,7 +18304,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:363"
+        "app/tasks/radius.py:447"
       ]
     },
     {
@@ -18374,7 +18378,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:939"
+        "app/services/scheduler_config.py:949"
       ]
     },
     {
@@ -18397,7 +18401,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:942"
+        "app/services/scheduler_config.py:952"
       ]
     },
     {
@@ -18603,7 +18607,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2313"
+        "app/services/scheduler_config.py:2323"
       ]
     },
     {
@@ -18626,7 +18630,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2316"
+        "app/services/scheduler_config.py:2326"
       ]
     },
     {
@@ -18651,9 +18655,9 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/access_rate_profile.py:79",
+        "app/services/access_rate_profile.py:83",
         "app/services/access_rate_switch.py:991",
-        "app/services/radius_population.py:1249"
+        "app/services/radius_population.py:1272"
       ]
     },
     {
@@ -18702,8 +18706,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/radius_population.py:160",
-        "app/services/radius_population.py:721"
+        "app/services/radius_population.py:162",
+        "app/services/radius_population.py:724"
       ]
     },
     {
@@ -18751,8 +18755,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/radius_population.py:731",
-        "app/tasks/radius.py:384"
+        "app/services/radius_population.py:734",
+        "app/tasks/radius.py:468"
       ]
     },
     {
@@ -18776,7 +18780,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:921"
+        "app/services/scheduler_config.py:931"
       ]
     },
     {
@@ -18801,7 +18805,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:924"
+        "app/services/scheduler_config.py:934"
       ]
     },
     {
@@ -19000,7 +19004,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:207"
+        "app/services/scheduler_config.py:210"
       ]
     },
     {
@@ -19023,7 +19027,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:210"
+        "app/services/scheduler_config.py:213"
       ]
     },
     {
@@ -19047,8 +19051,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:195",
-        "app/services/scheduler_config.py:234"
+        "app/services/scheduler_config.py:198",
+        "app/services/scheduler_config.py:237"
       ]
     },
     {
@@ -19074,8 +19078,8 @@
       "source_references": [
         "app/celery_scheduler.py:20",
         "app/celery_scheduler.py:79",
-        "app/services/scheduler_config.py:198",
-        "app/services/scheduler_config.py:235"
+        "app/services/scheduler_config.py:201",
+        "app/services/scheduler_config.py:238"
       ]
     },
     {
@@ -19231,7 +19235,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2155"
+        "app/services/scheduler_config.py:2165"
       ]
     },
     {
@@ -19283,7 +19287,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2150"
+        "app/services/scheduler_config.py:2160"
       ]
     },
     {
@@ -19307,7 +19311,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2275"
+        "app/services/scheduler_config.py:2285"
       ]
     },
     {
@@ -19330,7 +19334,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2278"
+        "app/services/scheduler_config.py:2288"
       ]
     },
     {
@@ -19353,7 +19357,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2176"
+        "app/services/scheduler_config.py:2186"
       ]
     },
     {
@@ -19376,7 +19380,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2189"
+        "app/services/scheduler_config.py:2199"
       ]
     },
     {
@@ -19399,7 +19403,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:213"
+        "app/services/scheduler_config.py:216"
       ]
     },
     {
@@ -19422,7 +19426,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:216"
+        "app/services/scheduler_config.py:219"
       ]
     },
     {
@@ -19445,7 +19449,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2208"
+        "app/services/scheduler_config.py:2218"
       ]
     },
     {
@@ -19468,7 +19472,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:222"
+        "app/services/scheduler_config.py:225"
       ]
     },
     {
@@ -19492,7 +19496,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2224"
+        "app/services/scheduler_config.py:2234"
       ]
     },
     {
@@ -19515,7 +19519,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:2229"
+        "app/services/scheduler_config.py:2239"
       ]
     },
     {
@@ -19538,7 +19542,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:201"
+        "app/services/scheduler_config.py:204"
       ]
     },
     {
@@ -19561,7 +19565,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:204"
+        "app/services/scheduler_config.py:207"
       ]
     },
     {
@@ -19609,8 +19613,8 @@
         "app/services/ncc_report_email.py:556",
         "app/services/ncc_report_email.py:583",
         "app/services/prepaid_billing_calendar_reconciliation.py:1245",
-        "app/services/scheduler_config.py:193",
-        "app/services/scheduler_config.py:232",
+        "app/services/scheduler_config.py:196",
+        "app/services/scheduler_config.py:235",
         "app/services/team_inbox_manager_ai_chat.py:281",
         "app/services/user_profile.py:114",
         "app/services/user_profile.py:52",
@@ -19618,8 +19622,10 @@
         "app/services/web_customer_actions.py:2821",
         "app/services/web_subscriber_actions.py:128",
         "app/services/workforce_attendance.py:110",
+        "app/web/admin/catalog_speed_schedules.py:42",
         "app/web/admin/customers.py:1176",
         "app/web/admin/inbox_sla.py:50",
+        "templates/admin/catalog/speed_schedules.html:63",
         "templates/admin/notifications/oncall_form.html:55",
         "templates/admin/notifications/oncall_rotations.html:142",
         "templates/admin/notifications/oncall_rotations.html:143",
@@ -19646,8 +19652,8 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:219",
-        "app/services/scheduler_config.py:238"
+        "app/services/scheduler_config.py:222",
+        "app/services/scheduler_config.py:241"
       ]
     },
     {
@@ -20312,7 +20318,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:1419"
+        "app/services/scheduler_config.py:1429"
       ]
     },
     {
@@ -20383,7 +20389,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:596"
+        "app/services/scheduler_config.py:599"
       ]
     },
     {
@@ -20406,7 +20412,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:649"
+        "app/services/scheduler_config.py:652"
       ]
     },
     {
@@ -20456,7 +20462,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:537"
+        "app/services/scheduler_config.py:540"
       ]
     },
     {
@@ -20506,7 +20512,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:551"
+        "app/services/scheduler_config.py:554"
       ]
     },
     {
@@ -20554,7 +20560,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:627"
+        "app/services/scheduler_config.py:630"
       ]
     },
     {
@@ -20578,7 +20584,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:569"
+        "app/services/scheduler_config.py:572"
       ]
     },
     {
@@ -20626,7 +20632,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:533"
+        "app/services/scheduler_config.py:536"
       ]
     },
     {
@@ -20649,7 +20655,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:526"
+        "app/services/scheduler_config.py:529"
       ]
     },
     {
@@ -20673,7 +20679,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/scheduler_config.py:529"
+        "app/services/scheduler_config.py:532"
       ]
     },
     {
@@ -23575,7 +23581,7 @@
       },
       "disposition": "Preserve control registry owner; do not revive historical aliases",
       "source_references": [
-        "app/services/scheduler_config.py:507",
+        "app/services/scheduler_config.py:510",
         "app/tasks/gis.py:101"
       ]
     },
