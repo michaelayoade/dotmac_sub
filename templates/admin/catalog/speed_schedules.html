@@ -13,6 +13,26 @@
     {% elif request.query_params.get('saved') and request.method == 'GET' %}
     <p role="status" class="rounded-lg bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Schedule saved. Network updates may take time to reach active sessions.</p>
     {% endif %}
+    <section class="rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700" aria-labelledby="schedule-status">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="schedule-status" class="font-semibold">Network updates across all offers</h2>
+            <span class="text-xs text-slate-600 dark:text-slate-300">{{ checked_at }} · <a class="underline" href="/admin/catalog/speed-schedules" target="_blank" rel="noopener">Refresh in new tab</a></span>
+        </div>
+        {% if execution.eligible %}
+        <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {% for label, count in [("Active logins", execution.eligible), ("Applied", execution.applied), ("Pending", execution.pending), ("Retrying", execution.retries), ("Restricted", execution.restricted), ("Unsupported", execution.unsupported)] %}
+            <div><dt class="text-xs text-slate-600 dark:text-slate-300">{{ label }}</dt><dd class="text-lg font-semibold tabular-nums">{{ count }}</dd></div>
+            {% endfor %}
+        </dl>
+        <p class="mt-2">Of these, {{ execution.restoring }} are waiting to return to normal speeds. Applied counts reflect network updates, not measured throughput.</p>
+        {% if execution.retries or execution.unsupported %}
+        <p class="mt-2 text-amber-800 dark:text-amber-200">Check persistent retries and unsupported routers with Network Operations before expanding the rollout.</p>
+        {% endif %}
+        {% if execution.restricted %}<p class="mt-2">Restricted logins keep their existing access limits.</p>{% endif %}
+        {% else %}
+        <p class="mt-2">No active logins have a scheduled speed or a pending restoration.</p>
+        {% endif %}
+    </section>
     <form method="post" action="/admin/catalog/speed-schedules" class="space-y-5 text-sm">
         {% include "components/forms/csrf_input.html" %}
         {% if preview %}
@@ -20,25 +40,34 @@
             {% for key in fields %}<input type="hidden" name="{{ key }}" value="{{ values[key] if values[key] is not none else '' }}">{% endfor %}
             {% for day in days %}<input type="hidden" name="days" value="{{ day }}">{% endfor %}
             {% if preview.enabled %}<input type="hidden" name="enabled" value="yes">{% endif %}
-            {% call card(title=preview.name) %}
+            {% call card(title=preview.name if preview.enabled else "Remove speed schedules") %}
                 <p class="font-semibold">{{ chosen|length }} offers · {{ active_count }} active subscriptions</p>
                 {% if preview.enabled %}
                 <p class="mt-2">{{ methods[values.method] }} · {{ values.download }} down / {{ values.upload }} up</p>
                 <p>{{ values.start }} – {{ values.end }}{% if overnight %} next day{% endif %} · {{ values.timezone }} · {% for day in preview.days %}{{ weekdays[day] }}{{ ", " if not loop.last }}{% endfor %} · {{ "Until " ~ values.valid_until if values.valid_until else "Until disabled" }}</p>
-                {% else %}
-                <p class="mt-2">This disables scheduled speeds for the selected offers. Normal limits will apply.</p>
-                {% endif %}
+                <div class="mt-3 rounded-lg bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+                    <p class="font-semibold">Additional bandwidth at full use · {{ extra_down }} Mbps down / {{ extra_up }} Mbps up</p>
+                    <p class="mt-1">This assumes every active subscription on the selected offers uses its full speed at once. It does not measure traffic or available capacity. Check spare capacity on each affected OLT, NAS and uplink before saving.</p>
+                </div>
                 <p class="mt-3">Saving replaces any existing schedule on these offers. Fair usage and collections limits still apply.</p>
+                {% else %}
+                <p class="mt-2">Saving removes the selected schedules. The network will restore normal plan limits where available. Existing access restrictions still apply.</p>
+                {% endif %}
                 <div class="mt-4 overflow-x-auto">
                     <table class="w-full text-left">
                         <caption class="pb-2 text-left">Speed preview in Mbps · download / upload</caption>
-                        <thead><tr><th>Offer</th><th>Active</th><th>Base</th><th>During window</th></tr></thead>
+                        <thead><tr><th>Offer</th><th>Active</th><th>Base</th><th>{{ "During window" if preview.enabled else "After removal" }}</th></tr></thead>
                         <tbody>
                         {% for offer in chosen %}
                         <tr class="border-t dark:border-slate-700">
                             <th scope="row" class="py-3 pr-3">{{ offer.name }}<input type="hidden" name="offer" value="{{ offer.id }}:{{ offer.version }}"></th>
-                            <td>{{ offer.active_count }}</td><td>{{ offer.download_mbps }} / {{ offer.upload_mbps }}</td>
+                            <td>{{ offer.active_count }}</td>
+                            {% if offer.id in unavailable %}
+                            <td colspan="2">Base speed unavailable · verify restoration with Network Operations</td>
+                            {% else %}
+                            <td>{{ offer.download_mbps }} / {{ offer.upload_mbps }}</td>
                             <td class="font-semibold">{{ rates[offer.id][0] }} / {{ rates[offer.id][1] }}</td>
+                            {% endif %}
                         </tr>
                         {% endfor %}
                         </tbody>
@@ -48,7 +77,7 @@
         {% else %}
             {% call card(title="Schedule settings") %}
                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="enabled" value="yes" {% if values.enabled %}checked{% endif %}> Enable scheduled speed</label>
-                <p class="mt-1 text-slate-500">Clear this checkbox to disable the schedule on the selected offers.</p>
+                <p class="mt-1 text-slate-500">Clear this checkbox to remove the selected schedules. Removal ignores the adjustment and time fields.</p>
                 <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <label class="sm:col-span-2">Schedule name<input class="{{ control }}" name="name" value="{{ values.name }}" required></label>
                     <label class="sm:col-span-2">Adjustment<select name="method" class="{{ control }}">
@@ -75,9 +104,10 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 py-3">
                     <label class="flex flex-1 items-center gap-3">
                         <input type="checkbox" name="offer" value="{{ offer.id }}:{{ offer.version }}" {% if offer.id|string in selected %}checked{% endif %}>
-                        <span><strong>{{ offer.name }}</strong><br>{{ offer.download_mbps }} down / {{ offer.upload_mbps }} up Mbps · {{ offer.active_count }} active</span>
+                        <span><strong>{{ offer.name }}</strong><br>{% if offer.id in unavailable %}Base speed unavailable{% else %}{{ offer.download_mbps }} down / {{ offer.upload_mbps }} up Mbps{% endif %} · {{ offer.active_count }} active
+                        {% if not offer.can_enable %}<br><strong class="text-amber-800 dark:text-amber-200">Removal only</strong> · Check the offer status, base speed and saved rule before enabling.{% endif %}</span>
                     </label>
-                    {% if offer.schedule %}<a class="text-violet-700 underline dark:text-violet-300" href="?offer_id={{ offer.id }}">{{ offer.schedule.name }} · {{ "Enabled" if offer.schedule.enabled else "Disabled" }}</a>{% endif %}
+                    {% if offer.has_policy or offer.schedule %}<a class="text-violet-700 underline dark:text-violet-300" href="?offer_id={{ offer.id }}">{% if not offer.can_enable %}Review removal{% elif offer.schedule %}{{ offer.schedule.name }} · {{ "Enabled" if offer.schedule.enabled else "Disabled" }}{% else %}Review schedule{% endif %}</a>{% endif %}
                 </div>
                 {% else %}<p>No offers available for speed schedules.</p>{% endfor %}
             </div>
@@ -86,7 +116,7 @@
         <div class="flex flex-wrap items-center justify-end gap-5">
             <a href="/admin/catalog">Cancel</a>
             {% if preview %}<button type="submit" name="action" value="edit">Edit settings</button>{% endif %}
-            <button type="submit" name="action" value="{{ 'save' if preview else 'preview' }}" class="rounded-lg bg-violet-700 px-4 py-2 font-semibold text-white hover:bg-violet-800" {% if not offers %}disabled{% endif %}>{{ "Save Schedule" if preview else "Preview speeds" }}</button>
+            <button type="submit" name="action" value="{{ 'save' if preview else 'preview' }}" class="rounded-lg bg-violet-700 px-4 py-2 font-semibold text-white hover:bg-violet-800" {% if not offers %}disabled{% endif %}>{{ ("Save Schedule" if preview.enabled else "Remove schedules") if preview else "Preview changes" }}</button>
         </div>
     </form>
 </div>

@@ -1,5 +1,6 @@
 import logging
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from uuid import UUID
 
 from sqlalchemy.exc import OperationalError
@@ -52,22 +53,46 @@ def reconcile_speed_schedules(
         if boundary is not None and boundary.timestamp() <= horizon:
             _wake_speed_worker(boundary, retry_only=False, until=horizon)
 
-        candidates = failed = 0
+        started = monotonic()
+        candidates = failed = idle_count = 0
         after: UUID | None = None
         while True:
             with db_session_adapter.read_session() as db:
                 page = worker.pending_subscriptions(db=db, sweep=sweep, after=after)
             if not page:
                 break
+            after = page[-1]
             candidates += len(page)
             try:
                 with db_session_adapter.owner_command_session() as db:
-                    receipts = worker.project_page(db=db, ids=page)
+                    prepared = worker.prepare_page(db=db, ids=page)
+            except Exception as exc:
+                logger.error("Speed preparation failed (%s)", type(exc).__name__)
+                failed += len(page)
+                continue
+            if not prepared:
+                continue
+            try:
+                with db_session_adapter.owner_command_session() as db:
+                    receipts = worker.project_page(db=db, ids=prepared)
             except Exception as exc:
                 logger.error("Speed projection failed (%s)", type(exc).__name__)
                 receipts = ()
+            idle: frozenset[UUID] = frozenset()
+            if receipts:
+                try:
+                    with db_session_adapter.owner_command_session() as db:
+                        idle = worker.finish_idle_page(db=db, receipts=receipts)
+                except Exception as exc:
+                    logger.warning(
+                        "Rechecking speed sessions individually (%s)",
+                        type(exc).__name__,
+                    )
+            idle_count += len(idle)
             evidence = {item.subscription_id: item for item in receipts}
-            for subscription_id in page:
+            for subscription_id in prepared:
+                if subscription_id in idle:
+                    continue
                 try:
                     with db_session_adapter.owner_command_session() as db:
                         outcome = worker.reconcile_speed_schedule(
@@ -85,7 +110,6 @@ def reconcile_speed_schedules(
                     failed += 1
             if len(page) < worker.PAGE_SIZE:
                 break
-            after = page[-1]
         if failed:
             logger.warning("Speed schedules awaiting retry: %d", failed)
         if candidates or not retry_only:
@@ -93,6 +117,14 @@ def reconcile_speed_schedules(
                 retry = worker.next_retry(db=db, now=datetime.now(UTC))
             if retry is not None:
                 _wake_speed_worker(retry, retry_only=True, until=None)
+        if candidates:
+            logger.info(
+                "Speed reconciliation candidates=%d idle=%d failed=%d seconds_per_1000=%.3f",
+                candidates,
+                idle_count,
+                failed,
+                (monotonic() - started) * 1000 / candidates,
+            )
         return {"candidates": candidates, "failed": failed}
 
 

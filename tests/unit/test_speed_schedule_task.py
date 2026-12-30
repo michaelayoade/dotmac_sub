@@ -36,6 +36,8 @@ def test_boundary_dispatch_and_failure_isolation() -> None:
         patch.object(
             worker, "pending_subscriptions", side_effect=[(first, second), (third,)]
         ) as pages,
+        patch.object(worker, "prepare_page", side_effect=[(first, second), (third,)]),
+        patch.object(worker, "finish_idle_page", return_value=frozenset()),
         patch.object(
             worker, "project_page", side_effect=[RuntimeError(), (receipt,)]
         ) as project,
@@ -74,3 +76,31 @@ def test_overlap_defers_instead_of_losing_a_transition() -> None:
     ):
         assert radius.reconcile_speed_schedules.run() == {"overlap": 1}
         wake.assert_called_once()
+
+
+def test_failed_preparation_cannot_reach_either_network_writer() -> None:
+    db = Mock(spec=Session)
+    adapter = Mock(
+        read_session=lambda: nullcontext(db),
+        owner_command_session=lambda: nullcontext(db),
+    )
+    with (
+        patch.object(
+            radius, "postgres_session_advisory_lock", return_value=nullcontext(True)
+        ),
+        patch.object(radius, "db_session_adapter", adapter),
+        patch.object(
+            worker, "plan_sweep", return_value=worker.Sweep(datetime.now(UTC), {}, True)
+        ),
+        patch.object(worker, "pending_subscriptions", side_effect=[(uuid4(),), ()]),
+        patch.object(worker, "prepare_page", side_effect=RuntimeError("commit failed")),
+        patch.object(worker, "project_page") as project,
+        patch.object(worker, "reconcile_speed_schedule") as apply,
+        patch.object(worker, "next_retry", return_value=None),
+    ):
+        assert radius.reconcile_speed_schedules.run(retry_only=True) == {
+            "candidates": 1,
+            "failed": 1,
+        }
+        project.assert_not_called()
+        apply.assert_not_called()

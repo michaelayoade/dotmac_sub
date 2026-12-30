@@ -1904,6 +1904,7 @@ DOMAIN = DomainSOT(
                         "access.session_enforcement.accounting_observation_unavailable",
                         "access.session_enforcement.terminal_session_timeout",
                         "access.session_enforcement.subscription_not_found",
+                        "access.session_enforcement.unsupported_session_router",
                     ),
                     mapping_owner=(
                         "app.services.events.handlers (enforcement, "

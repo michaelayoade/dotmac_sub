@@ -86,6 +86,15 @@ class SpeedSchedule(BaseModel):
             self.valid_until is None or day <= self.valid_until
         )
 
+    def retired_at(self, now: datetime) -> bool:
+        """An overnight window can outlive the last permitted start date."""
+        if not self.enabled:
+            return True
+        if self.valid_until is None:
+            return False
+        local = now.astimezone(ZoneInfo(self.timezone))
+        return local.date() > self.valid_until and not self.active_at(now)
+
     def next_boundary(self, *, now: datetime) -> datetime | None:
         """Find the first UTC state change before or at the next recovery sweep."""
         if now.utcoffset() is None:

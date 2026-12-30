@@ -7,7 +7,8 @@ import json
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import func, select
+from pydantic import ValidationError
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditActorType
@@ -50,6 +51,8 @@ class ScheduleOffer:
     active_count: int
     schedule: SpeedSchedule | None
     version: str
+    can_enable: bool = True
+    has_policy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +74,28 @@ class SaveSchedulesResult:
 def _conflict(message: str) -> DomainError:
     return DomainError(
         code="catalog.speed_schedule.conflict", message=message, retryable=False
+    )
+
+
+def preview_rate(offer: ScheduleOffer, schedule: SpeedSchedule) -> tuple[float, float]:
+    """Apply the same eligibility and rate checks at preview and under lock."""
+    if not schedule.enabled:
+        return offer.download_mbps, offer.upload_mbps
+    if not offer.can_enable:
+        raise _conflict("This offer can only have its existing schedule disabled.")
+
+    def target(base: float, amount: float) -> float:
+        value = adjusted_mbps(base=base, amount=amount, method=schedule.method)
+        if value > MAX_SPEED_MBPS:
+            raise _conflict("Scheduled rate exceeds the supported maximum.")
+        if value < base:
+            raise _conflict(
+                "Choose a rate at least as high as every selected offer's base speed."
+            )
+        return value
+
+    return target(offer.download_mbps, schedule.download), target(
+        offer.upload_mbps, schedule.upload
     )
 
 
@@ -105,17 +130,33 @@ def _view(
     result = []
     for offer in offers:
         linked = profiles.get(offer.id, [])
+        raw = offer.speed_schedule
+        try:
+            schedule = SpeedSchedule.model_validate(raw) if raw is not None else None
+        except ValidationError:
+            # A malformed policy must remain removable from the same audited editor.
+            schedule = None
         rate = rate_limit_for(linked[0] if linked else None, offer)
         pair = parse_rate_limit_speed_mbps(rate) if len(linked) <= 1 else None
-        if not pair or not pair.download_mbps or not pair.upload_mbps:
+        download = float(pair.download_mbps) if pair and pair.download_mbps else 0.0
+        upload = float(pair.upload_mbps) if pair and pair.upload_mbps else 0.0
+        can_enable = (
+            offer.is_active
+            and all(profile.is_active for profile in linked)
+            and 0 < download <= MAX_SPEED_MBPS
+            and 0 < upload <= MAX_SPEED_MBPS
+            and (raw is None or schedule is not None)
+        )
+        if not can_enable and raw is None:
             continue
         active = counts.get(offer.id, 0)
-        raw = offer.speed_schedule
         version = hashlib.sha256(
             json.dumps(
                 [
                     str(offer.id),
                     offer.name,
+                    offer.is_active,
+                    [(str(profile.id), profile.is_active) for profile in linked],
                     rate,
                     active,
                     raw,
@@ -128,11 +169,13 @@ def _view(
             ScheduleOffer(
                 offer.id,
                 offer.name,
-                float(pair.download_mbps),
-                float(pair.upload_mbps),
+                download,
+                upload,
                 active,
-                SpeedSchedule.model_validate(raw) if raw else None,
+                schedule,
                 version,
+                can_enable=can_enable,
+                has_policy=raw is not None,
             )
         )
     return result
@@ -142,7 +185,12 @@ def list_schedule_offers(db: Session) -> list[ScheduleOffer]:
     offers = list(
         db.scalars(
             select(CatalogOffer)
-            .where(CatalogOffer.is_active.is_(True))
+            .where(
+                or_(
+                    CatalogOffer.is_active.is_(True),
+                    CatalogOffer.speed_schedule.is_not(None),
+                )
+            )
             .order_by(CatalogOffer.name, CatalogOffer.id)
         )
     )
@@ -159,7 +207,7 @@ def save_schedules(db: Session, *, command: SaveSchedules) -> SaveSchedulesResul
         offers = list(
             db.scalars(
                 select(CatalogOffer)
-                .where(CatalogOffer.id.in_(versions), CatalogOffer.is_active.is_(True))
+                .where(CatalogOffer.id.in_(versions))
                 .order_by(CatalogOffer.id)
                 .with_for_update()
             )
@@ -170,22 +218,9 @@ def save_schedules(db: Session, *, command: SaveSchedules) -> SaveSchedulesResul
                 "Offers or their active subscription counts changed. Review the selection again."
             )
         schedule = command.schedule
-        if schedule.enabled:
-            for row in current:
-                for base, amount in (
-                    (row.download_mbps, schedule.download),
-                    (row.upload_mbps, schedule.upload),
-                ):
-                    target = adjusted_mbps(
-                        base=base, amount=amount, method=schedule.method
-                    )
-                    if target > MAX_SPEED_MBPS:
-                        raise _conflict("Scheduled rate exceeds the supported maximum.")
-                    if target < base:
-                        raise _conflict(
-                            "Choose a rate at least as high as every selected offer's base speed."
-                        )
-        policy = schedule.model_dump(mode="json")
+        for row in current:
+            preview_rate(offer=row, schedule=schedule)
+        policy = schedule.model_dump(mode="json") if schedule.enabled else None
         changed: list[UUID] = []
         unchanged: list[UUID] = []
         affected = 0

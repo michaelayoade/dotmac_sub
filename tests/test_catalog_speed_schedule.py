@@ -7,13 +7,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.catalog import CatalogOffer
+from app.models.catalog import CatalogOffer, OfferRadiusProfile, RadiusProfile
 from app.services.audit_adapter import AuditActor
 from app.services.catalog_speed_schedule import (
     SaveSchedules,
     SaveSchedulesResult,
     ScheduleOffer,
     list_schedule_offers,
+    preview_rate,
     save_schedules,
 )
 from app.services.domain_errors import DomainError
@@ -38,6 +39,73 @@ def test_offer_revision_survives_utc_timestamp_round_trip() -> None:
     version = offer_revision_time(timestamp)
     assert offer_revision_time(timestamp.replace(tzinfo=None)) == version
     assert offer_revision_time(timestamp + timedelta(microseconds=1)) != version
+
+
+def test_preview_rate_enforces_eligibility_and_speed_bounds() -> None:
+    offer = ScheduleOffer(uuid4(), "Basic", 10, 5, 0, None, "v1")
+    schedule = _schedule()
+    assert preview_rate(offer, schedule) == (20, 10)
+    for change in ({"method": "fixed", "upload": 1}, {"download": 1_000_000}):
+        with pytest.raises(DomainError):
+            preview_rate(offer, schedule.model_copy(update=change))
+    locked = ScheduleOffer(
+        uuid4(), "Retired", 0, 0, 0, None, "v2", can_enable=False, has_policy=True
+    )
+    with pytest.raises(DomainError, match="disabled"):
+        preview_rate(locked, schedule)
+    assert preview_rate(locked, schedule.model_copy(update={"enabled": False})) == (
+        0,
+        0,
+    )
+
+
+@pytest.mark.parametrize(
+    "issue", ["inactive", "missing_rate", "invalid_policy", "ambiguous", "bad_profile"]
+)
+def test_disable_uneditable_offer_through_reviewed_owner(
+    db_session: Session, catalog_offer: CatalogOffer, issue: str
+) -> None:
+    schedule = _schedule()
+    previous = {} if issue == "invalid_policy" else schedule.model_dump(mode="json")
+    catalog_offer.speed_schedule = previous
+    catalog_offer.speed_download_mbps = 10 if issue != "missing_rate" else None
+    catalog_offer.speed_upload_mbps = 5
+    catalog_offer.is_active = issue != "inactive"
+    if issue in {"ambiguous", "bad_profile"}:
+        for index in range(2 if issue == "ambiguous" else 1):
+            profile = RadiusProfile(
+                name=f"Schedule test {index}",
+                mikrotik_rate_limit="bad" if issue == "bad_profile" else "5M/10M",
+            )
+            db_session.add(OfferRadiusProfile(offer=catalog_offer, profile=profile))
+    db_session.flush()
+    item = next(o for o in list_schedule_offers(db_session) if o.id == catalog_offer.id)
+    assert item.has_policy and not item.can_enable
+    if issue in {"missing_rate", "ambiguous", "bad_profile"}:
+        assert (item.download_mbps, item.upload_mbps) == (0, 0)
+    actor = AuditActor.user(str(uuid4()), label="Catalogue operator")
+    versions = {item.id: item.version}
+    db_session.commit()
+    with pytest.raises(DomainError, match="disabled"):
+        save_schedules(db_session, command=SaveSchedules(versions, schedule, actor))
+    disabled = schedule.model_copy(update={"enabled": False})
+    command = SaveSchedules(versions, disabled, actor)
+    with (
+        patch("app.services.catalog_speed_schedule.emit_event") as event,
+        patch("app.services.catalog_speed_schedule.stage_audit_event") as audit,
+    ):
+        result = save_schedules(db_session, command=command)
+        assert result.changed_offer_ids == (item.id,)
+        event.assert_called_once()
+        assert event.call_args.args[2]["wake"] is True
+        assert event.call_args.args[2]["enabled"] is False
+        audit.assert_called_once()
+        assert audit.call_args.kwargs["details"] == {"before": previous, "after": None}
+    db_session.refresh(catalog_offer)
+    assert catalog_offer.speed_schedule is None
+    db_session.commit()
+    with pytest.raises(DomainError, match="Review"):
+        save_schedules(db_session, command=command)
 
 
 def test_offer_save_preserves_base_and_rejects_stale_edits(

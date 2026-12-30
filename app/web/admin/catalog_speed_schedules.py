@@ -3,6 +3,7 @@
 import hmac
 import json
 from datetime import UTC, datetime, time
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,12 +14,13 @@ from starlette.datastructures import FormData
 
 from app.db import get_db
 from app.services import catalog_speed_schedule as schedules
+from app.services import speed_schedule_worker
 from app.services.audit_adapter import AuditActor
 from app.services.auth_dependencies import require_permission, require_user_auth
 from app.services.auth_token_signing import jwt_secret
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
-from app.services.speed_schedule import SpeedSchedule, adjusted_mbps
+from app.services.speed_schedule import SpeedSchedule
 from app.services.staff_provisioning import (
     StaffDisplayIdentityQuery,
     resolve_staff_display_identities,
@@ -78,7 +80,15 @@ def _confirmation(
     expires: int,
 ) -> str:
     impact = sorted(
-        (str(o.id), o.version, o.active_count, o.download_mbps, o.upload_mbps)
+        (
+            str(o.id),
+            o.version,
+            o.active_count,
+            o.download_mbps,
+            o.upload_mbps,
+            o.can_enable,
+            o.has_policy,
+        )
         for o in offers
         if o.id in command.offer_versions
     )
@@ -113,20 +123,29 @@ def _render(
     from app.web.admin.catalog import _base_context, templates
 
     chosen = [o for o in offers if str(o.id) in selected]
-    rates = {}
+    rates: dict[UUID, tuple[float, float]] = {}
+    down = up = Decimal(0)
     if preview:
-        for offer in chosen:
-            rates[offer.id] = tuple(
-                adjusted_mbps(base=rate, amount=amount, method=preview.method)
-                if preview.enabled
-                else rate
-                for rate, amount in (
-                    (offer.download_mbps, preview.download),
-                    (offer.upload_mbps, preview.upload),
-                )
-            )
+        try:
+            for offer in chosen:
+                rates[offer.id] = schedules.preview_rate(offer=offer, schedule=preview)
+                download, upload = rates[offer.id]
+                down += (
+                    Decimal(str(download)) - Decimal(str(offer.download_mbps))
+                ) * offer.active_count
+                up += (
+                    Decimal(str(upload)) - Decimal(str(offer.upload_mbps))
+                ) * offer.active_count
+        except DomainError as exc:
+            preview, confirmation, error, status = None, "", exc.message, 422
+    now = datetime.now(UTC)
     context = _base_context(request, db, "catalog")
     context.update(
+        execution=speed_schedule_worker.execution_summary(db=db, now=now),
+        checked_at=now.strftime("%d %b %Y %H:%M UTC"),
+        extra_down=format(down, ",.3f").rstrip("0").rstrip("."),
+        extra_up=format(up, ",.3f").rstrip("0").rstrip("."),
+        unavailable={o.id for o in offers if not o.download_mbps or not o.upload_mbps},
         offers=offers,
         selected=selected,
         values=values,
@@ -144,17 +163,10 @@ def _render(
     )
 
 
-@router.get(_PATH, response_class=HTMLResponse)
-def schedule_editor(
-    request: Request, offer_id: UUID | None = None, db: Session = Depends(get_db)
-) -> Response:
-    offers = schedules.list_schedule_offers(db=db)
-    current = next((o for o in offers if o.id == offer_id), None)
-    if offer_id and current is None:
-        raise HTTPException(404, "Offer unavailable for speed schedules")
-    schedule = (current.schedule if current else None) or SpeedSchedule(
+def _default_schedule(*, enabled: bool) -> SpeedSchedule:
+    return SpeedSchedule(
         name="Night Boost",
-        enabled=True,
+        enabled=enabled,
         method="multiply",
         download=2,
         upload=2,
@@ -164,6 +176,21 @@ def schedule_editor(
         days=tuple(range(7)),
         valid_until=None,
     )
+
+
+@router.get(_PATH, response_class=HTMLResponse)
+def schedule_editor(
+    request: Request, offer_id: UUID | None = None, db: Session = Depends(get_db)
+) -> Response:
+    offers = schedules.list_schedule_offers(db=db)
+    current = next((o for o in offers if o.id == offer_id), None)
+    if offer_id and current is None:
+        raise HTTPException(404, "Offer unavailable for speed schedules")
+    schedule = (current.schedule if current else None) or _default_schedule(
+        enabled=True
+    )
+    if current and not current.can_enable:
+        schedule = schedule.model_copy(update={"enabled": False})
     return _render(
         request,
         db,
@@ -203,7 +230,12 @@ def schedule_submit(
             status=409 if selected else 422,
         )
     try:
-        schedule = SpeedSchedule.model_validate(values)
+        # Removing a policy must still work when the old rate or rule is invalid.
+        schedule = (
+            SpeedSchedule.model_validate(values)
+            if values["enabled"]
+            else _default_schedule(enabled=False)
+        )
     except ValidationError as exc:
         errors = " ".join(
             f"{'.'.join(map(str, e['loc'])) or 'Schedule'} – {e['msg']}"

@@ -200,7 +200,7 @@ SERVICES = (
             ),
             transaction=TransactionContract(
                 mode=TransactionMode.OWNER_MANAGED,
-                boundary="Project each page through the RADIUS owner. Record each live result in its own command.",
+                boundary="Commit pending lines before RADIUS projection. Confirm idle lines together and live sessions individually.",
                 locking="Lock each page in subscription ID order, then recheck each line under its own lock.",
                 idempotency="Fingerprint derived state and retry incomplete work.",
                 retries="Back off from one minute to one hour. Changed policy or window overrides the delay.",
@@ -217,7 +217,7 @@ SERVICES = (
                     writer=WORKER,
                     freshness="Committed edits and timed boundaries with 15-minute recovery",
                     stale_behavior="Recompute using current policy and time",
-                    drift_signal="Error or changed fingerprint",
+                    drift_signal="Pending operation, retryable failure or changed fingerprint",
                     rebuild_operation="Run scheduled rate reconciliation",
                     repair_owner=WORKER,
                 ),

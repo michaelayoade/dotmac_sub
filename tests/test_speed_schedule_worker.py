@@ -101,6 +101,54 @@ def test_due_lines_across_pages_retries_and_window_changes(
         assert due(start, after=first[-1]) == (lines[3],)
 
 
+def test_execution_summary_distinguishes_current_work_from_stale_results(
+    db_session: Session, catalog_offer: CatalogOffer, subscriber: Subscriber
+) -> None:
+    db = db_session
+    now = datetime(2026, 1, 1, 21, tzinfo=UTC)
+    catalog_offer.speed_schedule = offer().speed_schedule
+    lines = [uuid4() for _ in range(6)]
+    for key in lines:
+        db.add(
+            Subscription(
+                id=key,
+                subscriber_id=subscriber.id,
+                offer_id=catalog_offer.id,
+                login=str(key),
+                status=SubscriptionStatus.active,
+                access_state="active",
+            )
+        )
+    db.flush()
+    fingerprint = worker._fingerprint(catalog_offer, now)
+    errors = (
+        None,
+        worker._PENDING,
+        "coa_unconfirmed",
+        "access_restricted",
+        "unsupported_router",
+        None,
+    )
+    for key, error in zip(lines, errors, strict=True):
+        db.add(
+            SpeedScheduleState(
+                subscription_id=key,
+                fingerprint="old" if key == lines[-1] else fingerprint,
+                error=error,
+            )
+        )
+    db.flush()
+    assert worker.execution_summary(db=db, now=now) == worker.ExecutionSummary(
+        eligible=6,
+        applied=1,
+        pending=2,
+        retries=1,
+        restricted=1,
+        unsupported=1,
+        restoring=0,
+    )
+
+
 def test_retry_and_cleanup_on_offer_move() -> None:
     plan = offer()
     sub = Subscription(
@@ -111,7 +159,7 @@ def test_retry_and_cleanup_on_offer_move() -> None:
         access_state="active",
     )
     db = Mock(spec=Session)
-    state = SpeedScheduleState(subscription_id=sub.id)
+    state = SpeedScheduleState(subscription_id=sub.id, error=worker._PENDING)
     db.get.side_effect = lambda model, key, **kw: {
         Subscription: sub,
         CatalogOffer: plan,
@@ -141,13 +189,14 @@ def test_retry_and_cleanup_on_offer_move() -> None:
             worker.reconcile_speed_schedule(db, subscription_id=sub.id, projected=None)
             == worker.Outcome.unchanged
         )
-        state.retry_at = state.updated_at
+        assert worker._waiting(state, state.updated_at)
+        state.error, state.retry_at = worker._PENDING, None
         assert (
             worker.reconcile_speed_schedule(db, subscription_id=sub.id, projected=None)
             == worker.Outcome.retry
         )
         assert (state.retry_at - state.updated_at).total_seconds() == 120
-        state.retry_at = state.updated_at
+        state.error, state.retry_at = worker._PENDING, None
         assert (
             worker.reconcile_speed_schedule(db, subscription_id=sub.id, projected=None)
             == worker.Outcome.applied
@@ -159,6 +208,7 @@ def test_retry_and_cleanup_on_offer_move() -> None:
             == worker.Outcome.unchanged
         )
         plan.speed_schedule = None
+        state.error = worker._PENDING
         sub.offer_id = plan.id = uuid4()
         assert (
             worker.reconcile_speed_schedule(db, subscription_id=sub.id, projected=None)
@@ -167,6 +217,138 @@ def test_retry_and_cleanup_on_offer_move() -> None:
         db.delete.assert_called_once_with(state)
         assert apply.call_count == 4
         assert emit.call_count == 3
+
+
+def test_recover_after_router_ack_without_commit(
+    db_session: Session, catalog_offer: CatalogOffer, subscriber: Subscriber
+) -> None:
+    db = db_session
+    start = datetime(2026, 1, 1, 21, tzinfo=UTC)
+    close = datetime(2026, 1, 2, 4, tzinfo=UTC)
+    key = uuid4()
+    catalog_offer.speed_schedule = offer().speed_schedule
+    db.add(
+        Subscription(
+            id=key,
+            subscriber_id=subscriber.id,
+            offer_id=catalog_offer.id,
+            login="night-recovery",
+            status=SubscriptionStatus.active,
+            access_state="active",
+        )
+    )
+    db.flush()
+    # The last successful state before the boost matches the post-window rate.
+    db.add(
+        SpeedScheduleState(
+            subscription_id=key, fingerprint=worker._fingerprint(catalog_offer, close)
+        )
+    )
+    db.commit()
+    boosted = radius_population.ProjectedActiveRate("night-recovery", key, "20M/20M")
+    normal = radius_population.ProjectedActiveRate("night-recovery", key, "10M/10M")
+    with (
+        patch.object(worker, "datetime") as clock,
+        patch.object(
+            worker.access_rate_profile,
+            "resolve_effective_rate",
+            side_effect=[
+                EffectiveRate(None, "20M/20M", RateLayer.plan, "offer"),
+                EffectiveRate(None, "10M/10M", RateLayer.plan, "offer"),
+            ],
+        ),
+        patch.object(
+            enforcement, "apply_projected_session_rate", return_value=True
+        ) as live,
+        patch.object(
+            worker, "emit_event", side_effect=[RuntimeError("crash after ACK"), None]
+        ),
+    ):
+        clock.now.return_value = start
+        assert worker.prepare_page(db=db, ids=(key,)) == (key,)
+        with pytest.raises(RuntimeError, match="crash after ACK"):
+            worker.reconcile_speed_schedule(
+                db=db, subscription_id=key, projected=boosted
+            )
+        db.expire_all()
+        assert db.get(SpeedScheduleState, key).error == worker._PENDING
+        clock.now.return_value = close
+        sweep = worker.plan_sweep(db=db, now=close)
+        assert key in worker.pending_subscriptions(db=db, sweep=sweep)
+        db.commit()
+        assert worker.prepare_page(db=db, ids=(key,)) == (key,)
+        assert (
+            worker.reconcile_speed_schedule(
+                db=db, subscription_id=key, projected=normal
+            )
+            == worker.Outcome.applied
+        )
+        assert [c.kwargs["rate_limit"] for c in live.call_args_list] == [
+            "20M/20M",
+            "10M/10M",
+        ]
+        assert key not in worker.pending_subscriptions(db=db, sweep=sweep)
+
+
+def test_expired_policy_restores_only_tracked_lines_and_retires_state(
+    db_session: Session, catalog_offer: CatalogOffer, subscriber: Subscriber
+) -> None:
+    db = db_session
+    before = datetime(2026, 1, 2, 3, 59, tzinfo=UTC)
+    close = datetime(2026, 1, 2, 4, tzinfo=UTC)
+    catalog_offer.speed_schedule = {
+        **(offer().speed_schedule or {}),
+        "valid_until": "2026-01-01",
+    }
+    tracked, new = uuid4(), uuid4()
+    for key in (tracked, new):
+        db.add(
+            Subscription(
+                id=key,
+                subscriber_id=subscriber.id,
+                offer_id=catalog_offer.id,
+                login=str(key),
+                status=SubscriptionStatus.active,
+                access_state="active",
+            )
+        )
+    db.flush()
+    current = worker._fingerprint(catalog_offer, before)
+    assert current != worker._REMOVED
+    db.add(SpeedScheduleState(subscription_id=tracked, fingerprint=current))
+    db.commit()
+    sweep = worker.plan_sweep(db=db, now=close)
+    assert catalog_offer.id not in sweep.expected
+    assert worker.pending_subscriptions(db=db, sweep=sweep) == (tracked,)
+    assert worker.execution_summary(db=db, now=close).restoring == 1
+    db.commit()
+    with (
+        patch.object(worker, "datetime") as clock,
+        patch.object(enforcement, "open_session_logins", return_value=frozenset()),
+        patch.object(worker, "emit_event"),
+    ):
+        clock.now.return_value = close
+        assert worker.prepare_page(db=db, ids=(tracked, new)) == (tracked,)
+        receipt = radius_population.ProjectedActiveRate(
+            str(tracked), tracked, "10M/10M"
+        )
+        assert worker.finish_idle_page(db=db, receipts=(receipt,)) == {tracked}
+        assert db.get(SpeedScheduleState, tracked) is None
+        assert worker.pending_subscriptions(db=db, sweep=sweep) == ()
+        assert worker.execution_summary(db=db, now=close).restoring == 0
+
+
+@pytest.mark.parametrize("raw", [None, {"bad": True}, {"enabled": False}])
+def test_retired_policy_is_excluded_from_routine_selection(
+    raw: dict[str, bool] | None,
+) -> None:
+    plan = offer()
+    plan.speed_schedule = (
+        {**(plan.speed_schedule or {}), **raw} if raw and "enabled" in raw else raw
+    )
+    db = Mock(spec=Session)
+    db.scalars.return_value = [plan]
+    assert not worker.plan_sweep(db=db, now=datetime.now(UTC)).expected
 
 
 @pytest.mark.parametrize("mismatch", ["login", "subscription", "rate", "missing", None])

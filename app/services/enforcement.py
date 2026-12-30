@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from pyrad.client import Client, Timeout
 from pyrad.dictionary import Dictionary
 from pyrad.packet import CoARequest, DisconnectACK, DisconnectNAK, DisconnectRequest
-from sqlalchemy import or_
+from sqlalchemy import Engine, Table, or_
 from sqlalchemy.orm import Session
 
 from app.logging import sanitize_exception
@@ -146,6 +146,17 @@ class ConfirmedSessionDisconnectOutcome:
 
 class SessionEnforcementError(DomainError):
     """Fail-closed session command or authoritative-observation failure."""
+
+
+class UnsupportedSessionRouter(SessionEnforcementError):
+    """An identified router does not support this rate-only update."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            code="access.session_enforcement.unsupported_session_router",
+            message="Live rate updates require a MikroTik router.",
+            retryable=False,
+        )
 
 
 def _disconnect_error_cause(response: object) -> int | None:
@@ -771,8 +782,14 @@ def apply_projected_session_rate(
         if not row["session_id"] or not row["nas_ip"]:
             return False
         nas = _nas_device_by_ip(db, row["nas_ip"])
-        if nas is None or nas.vendor != NasVendor.mikrotik:
+        if (
+            nas is None
+            or not isinstance(nas.vendor, NasVendor)
+            or nas.vendor == NasVendor.other
+        ):
             return False
+        if nas.vendor != NasVendor.mikrotik:
+            raise UnsupportedSessionRouter()
         sent, disposition = _attempt_coa_update(
             db,
             nas,
@@ -1261,6 +1278,70 @@ def _enforce_address_list_on_nas(
     return bool(api_ok)
 
 
+@dataclass(frozen=True, slots=True)
+class OpenSessionQuery:
+    """Limit an accounting observation to the logins just projected."""
+
+    usernames: frozenset[str]
+
+    def __post_init__(self) -> None:
+        if any(not name.strip() for name in self.usernames):
+            raise ValueError("Session lookups require nonempty logins")
+
+
+def _authoritative_radacct(db: Session) -> tuple[Engine, Table]:
+    """Use the same configured accounting source for batch and final checks."""
+    from sqlalchemy import Column, DateTime, String
+
+    from app.services.external_radius_targets import (
+        authoritative_accounting_target,
+        external_radius_table,
+        get_external_engine,
+    )
+
+    target = authoritative_accounting_target(db)
+    if not target:
+        raise SessionEnforcementError(
+            code="access.session_enforcement.accounting_target_unavailable",
+            message="Authoritative RADIUS accounting is not configured.",
+        )
+    return get_external_engine(target["db_url"]), external_radius_table(
+        target["radacct_table"],
+        Column("username", String),
+        Column("acctsessionid", String),
+        Column("nasipaddress", String),
+        Column("framedipaddress", String),
+        Column("acctstoptime", DateTime),
+    )
+
+
+def open_session_logins(db: Session, *, query: OpenSessionQuery) -> frozenset[str]:
+    """Find live candidates after projection. Re-read session IDs before CoA."""
+    if not query.usernames:
+        return frozenset()
+    from sqlalchemy import select
+
+    try:
+        engine, radacct = _authoritative_radacct(db)
+        statement = (
+            select(radacct.c.username)
+            .distinct()
+            .where(
+                radacct.c.username.in_(query.usernames),
+                radacct.c.acctstoptime.is_(None),
+            )
+        )
+        with engine.connect() as conn:
+            return frozenset(conn.scalars(statement))
+    except SessionEnforcementError:
+        raise
+    except Exception as exc:
+        raise SessionEnforcementError(
+            code="access.session_enforcement.accounting_observation_unavailable",
+            message="Authoritative RADIUS session state could not be read.",
+        ) from exc
+
+
 def _open_radacct_sessions_for_username(
     db: Session,
     username: str,
@@ -1277,31 +1358,9 @@ def _open_radacct_sessions_for_username(
     if not username:
         return []
     try:
-        from sqlalchemy import Column, DateTime, String, func, select
+        from sqlalchemy import func, select
 
-        from app.services.external_radius_targets import (
-            authoritative_accounting_target,
-            external_radius_table,
-            get_external_engine,
-        )
-
-        target = authoritative_accounting_target(db)
-        if not target:
-            if fail_closed:
-                raise SessionEnforcementError(
-                    code="access.session_enforcement.accounting_target_unavailable",
-                    message="Authoritative RADIUS accounting is not configured.",
-                )
-            return []
-        engine = get_external_engine(target["db_url"])
-        radacct = external_radius_table(
-            target["radacct_table"],
-            Column("username", String),
-            Column("acctsessionid", String),
-            Column("nasipaddress", String),
-            Column("framedipaddress", String),
-            Column("acctstoptime", DateTime),
-        )
+        engine, radacct = _authoritative_radacct(db)
         nas_ip = (
             func.host(radacct.c.nasipaddress)
             if engine.dialect.name == "postgresql"
@@ -1324,7 +1383,9 @@ def _open_radacct_sessions_for_username(
             for r in rows
         ]
     except SessionEnforcementError:
-        raise
+        if fail_closed:
+            raise
+        return []
     except Exception as exc:  # noqa: BLE001
         logger.warning("radacct open-session lookup failed for %s: %s", username, exc)
         if fail_closed:

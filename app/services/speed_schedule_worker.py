@@ -12,7 +12,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
 
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import (
@@ -53,11 +53,14 @@ def _fingerprint(offer: CatalogOffer, now: datetime) -> str:
     raw = offer.speed_schedule
     if raw is None:
         return _REMOVED
-    active = False
     try:
-        active = SpeedSchedule.model_validate(raw).active_at(now)
+        schedule = SpeedSchedule.model_validate(raw)
     except ValueError:
         logger.warning("Invalid speed schedule for offer %s", offer.id)
+        return _REMOVED
+    if schedule.retired_at(now):
+        return _REMOVED
+    active = schedule.active_at(now)
     material = json.dumps(
         [str(offer.id), offer_revision_time(offer.updated_at), raw, active],
         sort_keys=True,
@@ -67,6 +70,7 @@ def _fingerprint(offer: CatalogOffer, now: datetime) -> str:
 
 PAGE_SIZE = 250
 _REMOVED = "removed"
+_PENDING = "pending_projection"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +85,79 @@ def plan_sweep(db: Session, *, now: datetime, retry_only: bool = False) -> Sweep
     if retry_only:
         return Sweep(now, MappingProxyType({}), True)
     expected = {
-        offer.id: _fingerprint(offer, now)
+        offer.id: fingerprint
         for offer in db.scalars(
             select(CatalogOffer).where(CatalogOffer.speed_schedule.is_not(None))
         )
+        if (fingerprint := _fingerprint(offer, now)) != _REMOVED
     }
     return Sweep(now, MappingProxyType(expected), False)
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionSummary:
+    """Current policy outcomes. Restoring is a subset of outstanding lines."""
+
+    eligible: int = 0
+    applied: int = 0
+    pending: int = 0
+    retries: int = 0
+    restricted: int = 0
+    unsupported: int = 0
+    restoring: int = 0
+
+
+def execution_summary(db: Session, *, now: datetime) -> ExecutionSummary:
+    """Group by current intent in SQL without fetching subscriber identities."""
+    expected = plan_sweep(db=db, now=now).expected
+    state = SpeedScheduleState
+    covered = Subscription.offer_id.in_(expected.keys())
+    desired = (
+        case(dict(expected), value=Subscription.offer_id, else_=_REMOVED)
+        if expected
+        else _REMOVED
+    )
+    status = case(
+        (
+            Subscription.access_state.is_distinct_from(AccessState.active.value),
+            "restricted",
+        ),
+        (state.fingerprint.is_distinct_from(desired), "pending"),
+        (state.error == _PENDING, "pending"),
+        (state.error == "unsupported_router", "unsupported"),
+        (state.error.in_(("access_restricted", "plan_unavailable")), "restricted"),
+        (state.error.is_not(None), "retries"),
+        else_="applied",
+    )
+    grouped = (
+        select(status.label("outcome"), (~covered).label("restoring"))
+        .outerjoin(state, state.subscription_id == Subscription.id)
+        .where(
+            Subscription.status == SubscriptionStatus.active,
+            Subscription.login.is_not(None),
+            or_(covered, state.subscription_id.is_not(None)),
+        )
+        .subquery()
+    )
+    counts: dict[str, int] = {}
+    restoring = 0
+    for outcome, cleanup, total in db.execute(
+        select(grouped.c.outcome, grouped.c.restoring, func.count()).group_by(
+            grouped.c.outcome, grouped.c.restoring
+        )
+    ):
+        counts[outcome] = counts.get(outcome, 0) + total
+        if cleanup:
+            restoring += total
+    return ExecutionSummary(
+        eligible=sum(counts.values()),
+        applied=counts.get("applied", 0),
+        pending=counts.get("pending", 0),
+        retries=counts.get("retries", 0),
+        restricted=counts.get("restricted", 0),
+        unsupported=counts.get("unsupported", 0),
+        restoring=restoring,
+    )
 
 
 def pending_subscriptions(
@@ -169,6 +240,76 @@ def next_retry(db: Session, *, now: datetime) -> datetime | None:
     return max(retry, now + timedelta(seconds=10))
 
 
+def prepare_page(db: Session, *, ids: tuple[UUID, ...]) -> tuple[UUID, ...]:
+    """Commit recoverable work before either external writer can run."""
+    if not ids or len(ids) > PAGE_SIZE:
+        raise ValueError("Expected one nonempty page of subscriptions")
+
+    def operation() -> tuple[UUID, ...]:
+        lines = db.execute(
+            select(Subscription.id, CatalogOffer)
+            .join(CatalogOffer, CatalogOffer.id == Subscription.offer_id)
+            .where(
+                Subscription.id.in_(ids),
+                Subscription.status == SubscriptionStatus.active,
+                Subscription.login.is_not(None),
+            )
+            .order_by(Subscription.id)
+            .with_for_update(of=Subscription)
+        ).all()
+        states = {
+            s.subscription_id: s
+            for s in db.scalars(
+                select(SpeedScheduleState).where(
+                    SpeedScheduleState.subscription_id.in_(ids)
+                )
+            )
+        }
+        now = datetime.now(UTC)
+        prepared: list[UUID] = []
+        versions: dict[UUID, str] = {}
+        for line_id, offer in lines:
+            if offer.id not in versions:
+                versions[offer.id] = _fingerprint(offer, now)
+            desired = versions[offer.id]
+            state = states.get(line_id)
+            if state is None:
+                if desired == _REMOVED:
+                    continue
+                state = SpeedScheduleState(subscription_id=line_id)
+                db.add(state)
+            if state.fingerprint != desired:
+                state.failures = 0
+            elif not state.error or _waiting(state, now):
+                continue
+            state.fingerprint = desired
+            state.error = _PENDING
+            state.retry_at = None
+            state.updated_at = now
+            prepared.append(line_id)
+        return tuple(prepared)
+
+    return execute_owner_command(
+        db,
+        definition=_COMMAND,
+        context=CommandContext.system(
+            actor="scheduler",
+            scope=_COMMAND.concern,
+            reason=f"Prepare scheduled rate recovery for {len(ids)} lines",
+        ),
+        operation=operation,
+    )
+
+
+def _waiting(state: SpeedScheduleState, now: datetime) -> bool:
+    retry = state.retry_at
+    if retry is None:
+        return False
+    if retry.tzinfo is None:
+        retry = retry.replace(tzinfo=UTC)
+    return retry > now
+
+
 def project_page(
     db: Session, *, ids: tuple[UUID, ...]
 ) -> tuple[radius_population.ProjectedActiveRate, ...]:
@@ -179,7 +320,12 @@ def project_page(
     def operation() -> tuple[radius_population.ProjectedActiveRate, ...]:
         logins = db.scalars(
             select(Subscription.login)
+            .join(
+                SpeedScheduleState,
+                SpeedScheduleState.subscription_id == Subscription.id,
+            )
             .where(
+                SpeedScheduleState.error == _PENDING,
                 Subscription.id.in_(ids),
                 Subscription.status == SubscriptionStatus.active,
                 Subscription.access_state == AccessState.active.value,
@@ -201,6 +347,71 @@ def project_page(
             actor="scheduler",
             scope=_COMMAND.concern,
             reason=f"Project scheduled rates for {len(ids)} subscriptions",
+        ),
+        operation=operation,
+    )
+
+
+def finish_idle_page(
+    db: Session,
+    *,
+    receipts: tuple[radius_population.ProjectedActiveRate, ...],
+) -> frozenset[UUID]:
+    """Finish confirmed idle logins together. Uncertain lines take the live path."""
+    if not receipts:
+        return frozenset()
+    if len(receipts) > PAGE_SIZE:
+        raise ValueError("Too many projected rates")
+
+    def operation() -> frozenset[UUID]:
+        live = enforcement.open_session_logins(
+            db=db,
+            query=enforcement.OpenSessionQuery(
+                usernames=frozenset(r.username for r in receipts)
+            ),
+        )
+        idle = {
+            r.subscription_id: r.username for r in receipts if r.username not in live
+        }
+        if not idle:
+            return frozenset()
+        rows = db.execute(
+            select(
+                Subscription.id, Subscription.login, SpeedScheduleState, CatalogOffer
+            )
+            .join(
+                SpeedScheduleState,
+                SpeedScheduleState.subscription_id == Subscription.id,
+            )
+            .join(CatalogOffer, CatalogOffer.id == Subscription.offer_id)
+            .where(
+                Subscription.id.in_(idle.keys()),
+                Subscription.status == SubscriptionStatus.active,
+                Subscription.access_state == AccessState.active.value,
+                SpeedScheduleState.error == _PENDING,
+            )
+            .order_by(Subscription.id)
+            .with_for_update(of=Subscription)
+        ).all()
+        now = datetime.now(UTC)
+        completed: set[UUID] = set()
+        versions: dict[UUID, str] = {}
+        for line_id, login, state, offer in rows:
+            if offer.id not in versions:
+                versions[offer.id] = _fingerprint(offer, now)
+            if login != idle[line_id] or state.fingerprint != versions[offer.id]:
+                continue
+            _record(db, state=state, now=now, desired=state.fingerprint, error=None)
+            completed.add(line_id)
+        return frozenset(completed)
+
+    return execute_owner_command(
+        db,
+        definition=_COMMAND,
+        context=CommandContext.system(
+            actor="scheduler",
+            scope=_COMMAND.concern,
+            reason=f"Confirm idle scheduled rates for up to {len(receipts)} lines",
         ),
         operation=operation,
     )
@@ -250,54 +461,18 @@ def reconcile_speed_schedule(
             return Outcome.unchanged
         offer = db.get(CatalogOffer, sub.offer_id)
         state = db.get(SpeedScheduleState, sub.id)
-        if offer is None or (offer.speed_schedule is None and state is None):
+        if offer is None or state is None or state.error != _PENDING:
             return Outcome.unchanged
         now = datetime.now(UTC)
         desired = _fingerprint(offer, now)
-        same = state is not None and state.fingerprint == desired
-        if same and state is not None:
-            retry_at = state.retry_at
-            if retry_at is not None and retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=UTC)
-            if not state.error or (retry_at and retry_at > now):
-                return Outcome.unchanged
         try:
             error = _project(db, sub, now, projected)
+        except enforcement.UnsupportedSessionRouter:
+            error = "unsupported_router"
         except Exception as exc:
             # Transport errors may contain bind values. Store only the class.
             error = type(exc).__name__
-        changed = state is None or state.fingerprint != desired or state.error != error
-        if not error and offer.speed_schedule is None:
-            if state is not None:
-                db.delete(state)
-        else:
-            if state is None:
-                state = SpeedScheduleState(subscription_id=sub.id)
-                db.add(state)
-            failures = (state.failures or 0) if same else 0
-            state.failures = min(failures + 1, 7) if error else 0
-            state.retry_at = (
-                (now + timedelta(minutes=min(60, 2 ** (state.failures - 1))))
-                if error
-                else None
-            )
-            state.fingerprint = desired
-            state.updated_at = now
-            state.error = error
-        outcome = Outcome.retry if error else Outcome.applied
-        if changed:
-            emit_event(
-                db,
-                EventType.speed_schedule_reconciled,
-                {
-                    "schema_version": 1,
-                    "subscription_id": str(sub.id),
-                    "outcome": outcome.value,
-                },
-                actor="scheduler",
-                subscription_id=sub.id,
-            )
-        return outcome
+        return _record(db, state=state, now=now, desired=desired, error=error)
 
     return execute_owner_command(
         db,
@@ -309,3 +484,42 @@ def reconcile_speed_schedule(
         ),
         operation=operation,
     )
+
+
+def _record(
+    db: Session,
+    *,
+    state: SpeedScheduleState,
+    now: datetime,
+    desired: str,
+    error: str | None,
+) -> Outcome:
+    """Clear the durable marker only with the final result in this transaction."""
+    key = state.subscription_id
+    failures = (state.failures or 0) if state.fingerprint == desired else 0
+    outcome = Outcome.retry if error else Outcome.applied
+    if not error and desired == _REMOVED:
+        db.delete(state)
+    else:
+        state.failures = min(failures + 1, 7) if error else 0
+        state.retry_at = (
+            (now + timedelta(minutes=min(60, 2 ** (state.failures - 1))))
+            if error
+            else None
+        )
+        state.fingerprint = desired
+        state.updated_at = now
+        state.error = error
+    if not error or not failures:
+        emit_event(
+            db,
+            EventType.speed_schedule_reconciled,
+            {
+                "schema_version": 1,
+                "subscription_id": str(key),
+                "outcome": outcome.value,
+            },
+            actor="scheduler",
+            subscription_id=key,
+        )
+    return outcome

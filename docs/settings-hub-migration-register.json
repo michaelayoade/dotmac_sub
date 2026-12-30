@@ -9034,7 +9034,7 @@
         "app/services/ai_intake_rollout_readiness.py:1357",
         "app/services/autopay.py:97",
         "app/services/billing/collection_accounts.py:39",
-        "app/services/catalog_speed_schedule.py:206",
+        "app/services/catalog_speed_schedule.py:241",
         "app/services/channel_health_contracts.py:111",
         "app/services/channel_health_contracts.py:125",
         "app/services/channel_health_contracts.py:139",
@@ -9203,7 +9203,9 @@
         "app/services/web_walled_garden_settings.py:98",
         "app/tasks/ont_bulk.py:109",
         "app/tasks/ont_bulk.py:89",
-        "app/web/admin/catalog_speed_schedules.py:67",
+        "app/web/admin/catalog_speed_schedules.py:193",
+        "app/web/admin/catalog_speed_schedules.py:236",
+        "app/web/admin/catalog_speed_schedules.py:69",
         "app/web/admin/inbox.py:4324",
         "app/web/admin/inbox.py:4328",
         "app/web/admin/inbox.py:4339",
@@ -9225,8 +9227,8 @@
         "app/web/admin/system.py:1340",
         "app/web/admin/system.py:1571",
         "app/web/public/referrals.py:24",
-        "templates/admin/catalog/speed_schedules.html:22",
-        "templates/admin/catalog/speed_schedules.html:50",
+        "templates/admin/catalog/speed_schedules.html:42",
+        "templates/admin/catalog/speed_schedules.html:79",
         "templates/admin/customers/detail.html:1378",
         "templates/admin/inbox/email_routes.html:441",
         "templates/admin/inbox/email_routes.html:442",
@@ -10936,7 +10938,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:226"
+        "app/services/enforcement.py:237"
       ]
     },
     {
@@ -11087,7 +11089,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:287",
+        "app/services/enforcement.py:298",
         "app/services/web_system_settings_views.py:118"
       ]
     },
@@ -11186,7 +11188,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:244"
+        "app/tasks/radius.py:270"
       ]
     },
     {
@@ -11212,7 +11214,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:247"
+        "app/tasks/radius.py:273"
       ]
     },
     {
@@ -11261,7 +11263,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:239"
+        "app/tasks/radius.py:265"
       ]
     },
     {
@@ -17805,7 +17807,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/radius_population.py:728",
-        "app/tasks/radius.py:467"
+        "app/tasks/radius.py:493"
       ]
     },
     {
@@ -17828,7 +17830,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:181",
+        "app/services/enforcement.py:192",
         "app/services/radius_auth.py:114"
       ]
     },
@@ -17901,7 +17903,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/radius_population.py:740",
-        "app/tasks/radius.py:469"
+        "app/tasks/radius.py:495"
       ]
     },
     {
@@ -18009,7 +18011,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:178",
+        "app/services/enforcement.py:189",
         "app/services/web_system_settings_views.py:107"
       ]
     },
@@ -18035,7 +18037,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:199",
+        "app/services/enforcement.py:210",
         "app/services/web_system_settings_views.py:109"
       ]
     },
@@ -18061,7 +18063,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/enforcement.py:187",
+        "app/services/enforcement.py:198",
         "app/services/web_system_settings_views.py:108"
       ]
     },
@@ -18254,7 +18256,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:455"
+        "app/tasks/radius.py:481"
       ]
     },
     {
@@ -18279,7 +18281,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:439"
+        "app/tasks/radius.py:465"
       ]
     },
     {
@@ -18304,7 +18306,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/tasks/radius.py:447"
+        "app/tasks/radius.py:473"
       ]
     },
     {
@@ -18756,7 +18758,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/radius_population.py:734",
-        "app/tasks/radius.py:468"
+        "app/tasks/radius.py:494"
       ]
     },
     {
@@ -19622,10 +19624,10 @@
         "app/services/web_customer_actions.py:2821",
         "app/services/web_subscriber_actions.py:128",
         "app/services/workforce_attendance.py:110",
-        "app/web/admin/catalog_speed_schedules.py:42",
+        "app/web/admin/catalog_speed_schedules.py:44",
         "app/web/admin/customers.py:1176",
         "app/web/admin/inbox_sla.py:50",
-        "templates/admin/catalog/speed_schedules.html:63",
+        "templates/admin/catalog/speed_schedules.html:92",
         "templates/admin/notifications/oncall_form.html:55",
         "templates/admin/notifications/oncall_rotations.html:142",
         "templates/admin/notifications/oncall_rotations.html:143",
