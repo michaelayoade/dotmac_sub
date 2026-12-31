@@ -7440,9 +7440,9 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/access_rate_profile.py:1048",
-        "app/services/access_rate_profile.py:393",
-        "app/services/access_rate_profile.py:830",
+        "app/services/access_rate_profile.py:1113",
+        "app/services/access_rate_profile.py:399",
+        "app/services/access_rate_profile.py:895",
         "app/services/collections/_core.py:1195",
         "app/services/collections/_core.py:640"
       ]
@@ -8644,10 +8644,10 @@
         "app/services/events/handlers/notification.py:636",
         "app/services/events/handlers/notification.py:643",
         "app/services/field/expense_requests.py:759",
-        "app/services/fup_enforcement.py:853",
-        "app/services/fup_enforcement.py:854",
-        "app/services/fup_enforcement.py:855",
-        "app/services/fup_enforcement.py:856",
+        "app/services/fup_enforcement.py:917",
+        "app/services/fup_enforcement.py:918",
+        "app/services/fup_enforcement.py:919",
+        "app/services/fup_enforcement.py:920",
         "app/services/geocoding.py:137",
         "app/services/geocoding.py:150",
         "app/services/geocoding.py:172",
@@ -18651,7 +18651,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/access_rate_profile.py:79",
+        "app/services/access_rate_profile.py:82",
         "app/services/access_rate_switch.py:991",
         "app/services/radius_population.py:1249"
       ]
@@ -20481,7 +20481,7 @@
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
         "app/services/enforcement_event_policy.py:163",
-        "app/services/fup_enforcement.py:293",
+        "app/services/fup_enforcement.py:301",
         "app/services/web_system_settings_views.py:115"
       ]
     },
@@ -20697,7 +20697,7 @@
       },
       "disposition": "Mapped to hub; preserve registered type, validation, tenant scope and owner-command writes",
       "source_references": [
-        "app/services/fup_enforcement.py:283",
+        "app/services/fup_enforcement.py:291",
         "app/services/usage.py:1319",
         "app/services/usage_summary.py:279",
         "app/services/web_system_settings_views.py:113"

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models.catalog import Subscription, SubscriptionStatus
 from app.models.domain_settings import SettingDomain
-from app.models.fup import FupPolicy
+from app.models.fup import FupAction, FupDirection, FupPolicy
 from app.models.fup_state import FupActionStatus, FupState
 from app.models.usage import QuotaBucket
 from app.services import control_registry, settings_spec
@@ -23,7 +23,7 @@ from app.services import fup_state as fup_state_service
 from app.services.db_session_adapter import db_session_adapter
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
-from app.services.fup_state import ApplyFupRuntimeState
+from app.services.fup_state import ApplyFupRuntimeState, FupBoost, SetFupBoost
 from app.services.owner_commands import (
     CommandContext,
     OwnerCommandDefinition,
@@ -213,15 +213,18 @@ def _candidate_subscription_ids(
     )
     query = (
         db.query(Subscription)
-        .join(FupPolicy, FupPolicy.offer_id == Subscription.offer_id)
+        .outerjoin(FupPolicy, FupPolicy.offer_id == Subscription.offer_id)
         .outerjoin(FupState, FupState.subscription_id == Subscription.id)
         .filter(
             or_(
-                Subscription.status == SubscriptionStatus.active,
-                FupState.action_status.in_(enforced_states),
+                FupState.boost_until.isnot(None),
+                FupPolicy.is_active.is_(True)
+                & or_(
+                    Subscription.status == SubscriptionStatus.active,
+                    FupState.action_status.in_(enforced_states),
+                ),
             )
         )
-        .filter(FupPolicy.is_active.is_(True))
     )
     if subscription_uuid_filter is not None:
         query = query.filter(Subscription.id.in_(subscription_uuid_filter))
@@ -272,6 +275,11 @@ def _requires_quota_bucket(db: Session, offer_id) -> bool:
     active = [rule for rule in policy.rules if rule.is_active]
     if not active:
         return True
+    if any(
+        rule.action == FupAction.increase_speed and rule.threshold_amount == 0
+        for rule in active
+    ):
+        return False
     return any(period_value(rule.consumption_period) == "monthly" for rule in active)
 
 
@@ -322,6 +330,25 @@ def _emit_enforcement_event(
     )
 
 
+def _sync_boost(
+    db: Session,
+    *,
+    subscription: Subscription,
+    state: FupState | None,
+    boost: FupBoost | None,
+) -> bool:
+    if boost is None and (state is None or state.boost_until is None):
+        return False
+    if boost is not None and state is not None and boost.matches(state):
+        return False
+    return fup_state_service.fup_state.set_boost(
+        db=db,
+        command=SetFupBoost(
+            subscription_id=subscription.id, offer_id=subscription.offer_id, boost=boost
+        ),
+    )
+
+
 def _evaluate_subscription(
     db: Session,
     command: EvaluateFupSubscriptionCommand,
@@ -331,6 +358,16 @@ def _evaluate_subscription(
 
     subscription = _subscription_for_evaluation(db, command.subscription_id)
     state = fup_state_service.fup_state.get_for_update(db, subscription.id)
+    if (
+        state is not None
+        and state.boost_until is not None
+        and (
+            subscription.status != SubscriptionStatus.active
+            or state.offer_id != subscription.offer_id
+        )
+    ):
+        _sync_boost(db, subscription=subscription, state=state, boost=None)
+        return FupSubscriptionOutcome(reset=1)
     if state and state.cap_resets_at and command.evaluated_at >= state.cap_resets_at:
         from app.services.enforcement import lift_fup_enforcement
 
@@ -361,6 +398,7 @@ def _evaluate_subscription(
         )
         return FupSubscriptionOutcome(reset=int(bool(result.get("lifted"))))
     if bucket is None and _requires_quota_bucket(db, subscription.offer_id):
+        _sync_boost(db, subscription=subscription, state=state, boost=None)
         # A monthly rule measures against the billing bucket, so without one
         # there is nothing to compare and skipping is correct.
         return FupSubscriptionOutcome()
@@ -384,6 +422,10 @@ def _evaluate_subscription(
         current_usage,
         ((bucket.period_start, bucket.period_end) if bucket is not None else None),
     )
+    if bucket is None:
+        # A clock-only increase can coexist with monthly rules on an unmetered plan.
+        # Never substitute a measured zero for a missing monthly reading.
+        usage_by_period.pop("monthly", None)
     prior_status = state.action_status.value if state else "none"
     # Time-of-day windows are wall-clock facts about the customer's night, and
     # the daily consumption windows above are already aligned to this same
@@ -446,6 +488,26 @@ def _evaluate_subscription(
     enforced = 0
     throttle_unconfigured = 0
     triggered = [row for row in results if row.get("triggered")]
+    # In descending rule order, apply one increase to the base rate. Existing
+    # and newly triggered restrictions take priority regardless of sort order.
+    boosts = [row for row in triggered if row.get("action") == "increase_speed"]
+    triggered = [row for row in triggered if row.get("action") != "increase_speed"]
+    boost = None
+    if (
+        boosts
+        and subscription.status == SubscriptionStatus.active
+        and prior_status not in {"blocked", "throttled"}
+        and not any(row.get("action") in {"block", "reduce_speed"} for row in triggered)
+    ):
+        winner = max(boosts, key=lambda row: (row["sort_order"], row["rule_id"]))
+        boost = FupBoost(
+            rule_id=UUID(str(winner["rule_id"])),
+            direction=FupDirection(winner["direction"]),
+            percent=float(winner["speed_increase_percent"]),
+            until=datetime.fromisoformat(winner["window_end"]),
+        )
+    if _sync_boost(db, subscription=subscription, state=state, boost=boost):
+        enforced += 1
     if triggered:
         for rule_result in reversed(triggered):
             # A sub-monthly rule carries its own window_end; the billing period
@@ -600,7 +662,9 @@ def _evaluate_subscription(
         ratios = [
             (row["usage_percent"] / 100.0, row)
             for row in results
-            if row.get("threshold_gb") and row.get("usage_percent") is not None
+            if row.get("threshold_gb")
+            and row.get("usage_percent") is not None
+            and row.get("speed_increase_percent") is None
         ]
         if ratios:
             ratio, nearest_rule = max(ratios, key=lambda item: item[0])

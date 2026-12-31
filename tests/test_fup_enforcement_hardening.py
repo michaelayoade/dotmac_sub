@@ -54,7 +54,7 @@ def _run_evaluate(*, throttle_profile, should_enforce=True):
     sub = _sub()
     session = MagicMock()
     query = session.query.return_value
-    joined = query.join.return_value.outerjoin.return_value
+    joined = query.outerjoin.return_value.outerjoin.return_value
     joined.filter.return_value = joined
     joined.all.return_value = [sub]
     fup_state_mock = MagicMock()
@@ -141,6 +141,7 @@ def test_new_renewal_bucket_lifts_old_cycle_throttle():
     evaluated_at = datetime(2026, 9, 14, 12, tzinfo=UTC)
     sub = _sub()
     state = MagicMock(
+        boost_until=None,
         action_status=FupActionStatus.throttled,
         last_evaluated_at=evaluated_at - timedelta(minutes=1),
         cap_resets_at=evaluated_at + timedelta(days=16),

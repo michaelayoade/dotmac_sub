@@ -48,6 +48,7 @@ HANDLED_EVENT_TYPES = frozenset(
         EventType.subscription_expired,
         EventType.subscription_activated,
         EventType.subscription_resumed,
+        EventType.fup_runtime_state_changed,
         EventType.subscription_upgraded,
         EventType.subscription_downgraded,
         EventType.subscriber_throttled,
@@ -108,6 +109,17 @@ class EnforcementHandler:
             EventType.subscription_downgraded,
         ):
             self._handle_subscription_speed_change(db, event)
+        elif event.event_type == EventType.fup_runtime_state_changed:
+            if (
+                event.subscription_id
+                and event.payload.get("transition") == "boost_changed"
+            ):
+                subscription = db.get(Subscription, event.subscription_id)
+                if (
+                    subscription is not None
+                    and subscription.status == SubscriptionStatus.active
+                ):
+                    self._handle_subscription_speed_change(db, event)
         elif event.event_type == EventType.subscriber_throttled:
             self._handle_account_throttle(db, event)
         elif event.event_type == EventType.subscriber_unthrottled:

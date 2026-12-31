@@ -1598,6 +1598,105 @@ DOMAIN = DomainSOT(
         *CAPTIVE_ACCESS_SERVICES,
         *RATE_SWITCH_SERVICES,
         SOTService(
+            name="access.rate_profile",
+            module="app.services.access_rate_profile",
+            owns=("effective access limit",),
+            depends_on=(
+                "service_intent.catalog_policy",
+                "access.fup_runtime_state",
+                "control.settings_spec",
+                "financial.dunning",
+                "service_intent.subscription_change_execution",
+                "access.subscription_lifecycle",
+            ),
+            notes=(
+                "Resolve the ordinary or restricted rate for RADIUS and live sessions. "
+                "Only eligible active subscriptions can receive a timed FUP increase."
+            ),
+            contract=ServiceContract(
+                concerns=(
+                    ConcernContract(
+                        name="effective access limit",
+                        role=OwnerRole.RESOLVER,
+                        input_names=(
+                            "plan rate",
+                            "FUP state",
+                            "rate control settings",
+                            "collections marker",
+                            "staged plan",
+                            "subscription status",
+                        ),
+                    ),
+                ),
+                authoritative_inputs=(
+                    AuthorityInput(
+                        name="plan rate",
+                        owner="service_intent.catalog_policy",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Offer speed and linked RADIUS profile",
+                    ),
+                    AuthorityInput(
+                        name="FUP state",
+                        owner="access.fup_runtime_state",
+                        kind=AuthorityKind.DERIVED_PROJECTION,
+                        source=(
+                            "FupState restriction and separate boost rule, percent, "
+                            "direction and expiry evaluated at RateContext.as_of"
+                        ),
+                    ),
+                    AuthorityInput(
+                        name="rate control settings",
+                        owner="control.settings_spec",
+                        kind=AuthorityKind.CONTROL_INPUT,
+                        source="Collections throttle profile configuration",
+                    ),
+                    AuthorityInput(
+                        name="collections marker",
+                        owner="financial.dunning",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Credential pre-throttle profile marker",
+                    ),
+                    AuthorityInput(
+                        name="staged plan",
+                        owner="service_intent.subscription_change_execution",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="In-flight remote plan change",
+                    ),
+                    AuthorityInput(
+                        name="subscription status",
+                        owner="access.subscription_lifecycle",
+                        kind=AuthorityKind.AUTHORITATIVE_RECORD,
+                        source="Subscription status and current offer identity",
+                    ),
+                ),
+                transaction=TransactionContract(
+                    mode=TransactionMode.READ_ONLY,
+                    boundary="Derive a rate from the caller's loaded subscription and rate context.",
+                    locking="Read only. Callers own row locks.",
+                    idempotency="Equal inputs at the same instant yield the same effective rate.",
+                    retries="Reload inputs and evaluate at the new instant.",
+                ),
+                errors=ErrorContract(
+                    domain_codes=(),
+                    mapping_owner="access.rate_profile",
+                    fail_closed_on=(
+                        "ambiguous plan or unparseable base rate for an increase",
+                        "missing rule link, expired boost or conflicting offer",
+                    ),
+                ),
+                migration=MigrationContract(
+                    state=AuthorityMigrationState.NATIVE,
+                    new_owner="access.rate_profile",
+                ),
+                steward="network access",
+                design_refs=("docs/designs/FUP_CONSUMPTION_WINDOWS.md",),
+                test_refs=(
+                    "tests/test_fup_increase_enforcement.py",
+                    "tests/architecture/test_rate_owner_boundary.py",
+                ),
+            ),
+        ),
+        SOTService(
             name="access.radius_state",
             module="app.services.radius_access_state",
             owns=("pure desired RADIUS access-state mapping",),
@@ -1653,6 +1752,7 @@ DOMAIN = DomainSOT(
                 "access.radius_reject",
                 "access.radius_target_registry",
                 "access.test_connection",
+                "access.rate_profile",
                 "control.settings_spec",
             ),
             notes=(
@@ -2197,7 +2297,7 @@ DOMAIN = DomainSOT(
             owns=("FUP per-subscription runtime state rows",),
             depends_on=("events.dispatcher",),
             notes=(
-                "State store only: get/apply/clear/list. Decisions live in "
+                "One writer for restrictions, notifications and independent timed increases. Decisions live in "
                 "the rule engine and the enforcement sweep."
             ),
             contract=ServiceContract(
@@ -2225,8 +2325,8 @@ DOMAIN = DomainSOT(
                         owner="access.fup_enforcement_sweep",
                         kind=AuthorityKind.DERIVED_PROJECTION,
                         source=(
-                            "rule, action, cap-reset, and evaluation-time "
-                            "evidence from the FUP sweep"
+                            "Rule, action, cap reset, evaluation time and optional boost "
+                            "rule, percentage, direction and expiry from the FUP sweep"
                         ),
                     ),
                     AuthorityInput(
@@ -2265,6 +2365,7 @@ DOMAIN = DomainSOT(
                         "access.fup_runtime_state.invalid_subscription_id",
                         "access.fup_runtime_state.invalid_evaluated_at",
                         "access.fup_runtime_state.invalid_cap_resets_at",
+                        "access.fup_runtime_state.invalid_boost_until",
                         "access.fup_runtime_state.invalid_before",
                         "access.fup_runtime_state.invalid_event_evidence",
                         "access.fup_runtime_state.subscription_not_found",
@@ -2288,7 +2389,8 @@ DOMAIN = DomainSOT(
                     delivery_owner="events.dispatcher",
                     compatibility=(
                         "Version 1 is additive and contains subscription, offer, "
-                        "transition, and action vocabulary without usage values."
+                        "transition, and action vocabulary without usage values. "
+                        "The boost_changed transition requests projection from current state."
                     ),
                     replay=(
                         "Exact transition replay is idempotent. The current row "
@@ -2305,13 +2407,13 @@ DOMAIN = DomainSOT(
                             "applied access consequence evidence",
                         ),
                         writer="access.fup_runtime_state",
-                        freshness="FupState.last_evaluated_at",
+                        freshness="FupState.last_evaluated_at for usage, FupState.boost_until for speed increases",
                         stale_behavior=(
                             "Never relax access from stale state; expose the stale "
                             "projection and request enforcement reconciliation."
                         ),
                         drift_signal=(
-                            "Compare runtime action/profile/reset evidence with "
+                            "Compare runtime action/profile/reset and boost evidence with "
                             "canonical rules, usage window, access locks, and "
                             "RADIUS projection."
                         ),
@@ -2350,6 +2452,7 @@ DOMAIN = DomainSOT(
                 ),
                 test_refs=(
                     "tests/test_fup_runtime_state_owner.py",
+                    "tests/test_fup_increase_enforcement.py",
                     "tests/architecture/test_fup_runtime_state_boundary.py",
                     "tests/test_fup_lift_enforcement.py",
                     "tests/test_fup_evaluate_commits.py",
@@ -2744,7 +2847,8 @@ DOMAIN = DomainSOT(
             notes=(
                 "Celery tasks keep only the advisory-lock plumbing, task "
                 "names, and queue chaining; the sweep owns every "
-                "enforce/warn/reset/repeat-upsell decision."
+                "enforce/warn/reset/repeat-upsell decision and the selection or "
+                "withdrawal of a single timed increase."
             ),
             contract=ServiceContract(
                 concerns=(
@@ -2803,7 +2907,7 @@ DOMAIN = DomainSOT(
                         kind=AuthorityKind.DERIVED_PROJECTION,
                         source=(
                             "ordered rule evaluation including action, threshold, "
-                            "window, usage authority, reset, and cooldown evidence"
+                            "window, usage authority, reset, cooldown and timed increase evidence"
                         ),
                     ),
                     AuthorityInput(
@@ -2821,7 +2925,7 @@ DOMAIN = DomainSOT(
                         kind=AuthorityKind.AUTHORITATIVE_RECORD,
                         source=(
                             "locked per-subscription action, active rule, cooldown, "
-                            "and cap-reset state"
+                            "cap reset and current boost evidence"
                         ),
                     ),
                     AuthorityInput(
@@ -2909,7 +3013,7 @@ DOMAIN = DomainSOT(
                     retryable_codes=(),
                     fail_closed_on=(
                         "missing locked subscription or conflicting runtime state",
-                        "missing authoritative usage bucket or non-authoritative window",
+                        "missing authoritative usage observation for a consumption threshold",
                         "missing throttle profile for a reduce-speed decision",
                         "active caller transaction or manifest mismatch",
                     ),
@@ -2960,6 +3064,7 @@ DOMAIN = DomainSOT(
                     "tests/test_fup_evaluate_commits.py",
                     "tests/test_fup_contention_isolation.py",
                     "tests/test_fup_enforcement_hardening.py",
+                    "tests/test_fup_increase_enforcement.py",
                     "tests/test_fup_hysteresis.py",
                     "tests/test_fup_notifications.py",
                     "tests/architecture/test_fup_enforcement_boundary.py",

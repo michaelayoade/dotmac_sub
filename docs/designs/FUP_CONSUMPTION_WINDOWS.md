@@ -60,3 +60,35 @@ enforcement event with rule id, period, used/threshold GB, source, window, reset
 
 ## Delivery order
 A1 → A2 → A3 → A4 → A5 → A6 (PR 1), then B1 → B2 → B3 → B4 → B5 (follow-up PRs).
+
+
+## Increase Speed in Add New Rule
+
+Choose **Increase Speed** in the existing FUP Action field. Select the direction,
+enter a positive percentage up to 1,000 and set both local times. Leaving
+Threshold Amount blank (stored as zero) skips metering for this action.
+A positive threshold keeps the ordinary consumption window and its controls.
+An increase never satisfies a prerequisite for a usage action.
+
+A 100% increase doubles the ordinary rate. With Upload + Download selected,
+20/20 Mbps becomes 40/40 Mbps. Monday 22:00 to 05:00 ends on Tuesday at
+05:00 in the subscriber's time zone. Start is inclusive and end exclusive.
+The highest sort order wins among increases, with the greatest rule UUID
+breaking a tie. Increases never compound. Blocks, throttles, staged changes
+and collections take priority.
+
+The existing FUP sweep evaluates rules on its configured interval. The FUP
+runtime participant records the winning rule, direction, percentage and expiry
+on the subscription's existing state, independently of warnings and restrictions.
+Only changed boost evidence emits a boost_changed transition. After commit the
+enforcement handler reconciles RADIUS and refreshes sessions through the same
+path as plan speed changes, including its reauthentication fallback. Delivery
+depends on the sweep interval and outbox backlog. Replaying the event derives
+the current rate. The rate owner ignores expired or mismatched evidence even
+before the next sweep clears it. Disabled and removed rules are reconciled on
+the next sweep, including when the policy is gone.
+
+Apply revision 716_fup_increase_speed before deploying the readers. Wait until
+all workers are upgraded before creating rules. To roll back, disable increases,
+verify normal RADIUS rates and cleared boost fields after the sweep, then remove
+increase rules before downgrade. The unused PostgreSQL enum value remains.

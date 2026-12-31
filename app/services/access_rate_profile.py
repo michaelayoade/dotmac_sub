@@ -53,6 +53,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -66,8 +67,10 @@ from app.models.catalog import (
     OfferRadiusProfile,
     RadiusProfile,
     Subscription,
+    SubscriptionStatus,
 )
 from app.models.domain_settings import SettingDomain
+from app.models.fup import MAX_SPEED_INCREASE_PERCENT, FupDirection
 from app.models.fup_state import FupActionStatus, FupState
 from app.models.subscription_change import (
     SubscriptionChangeExecutionState,
@@ -104,6 +107,7 @@ class AccessState(enum.Enum):
 class RateLayer(enum.Enum):
     """Which layer of the owner decided the rate."""
 
+    fup_boost = "fup_boost"
     fup_throttle = "fup_throttle"
     collections_throttle = "collections_throttle"
     plan_change_staged = "plan_change_staged"
@@ -321,6 +325,7 @@ class RateContext:
         default_factory=dict
     )
     collections_profile_id: uuid.UUID | None = None
+    as_of: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @classmethod
     def load(
@@ -352,7 +357,8 @@ class RateContext:
         }
 
         fup_statement = select(FupState).where(
-            FupState.action_status == FupActionStatus.throttled
+            (FupState.action_status == FupActionStatus.throttled)
+            | (FupState.boost_until > ctx.as_of)
         )
         staged_statement = (
             select(SubscriptionChangeRequest)
@@ -712,6 +718,43 @@ def plan_profile_for(
     return ctx.profiles.get(chosen), True
 
 
+def _increased_limit(
+    base: str | None, *, state: FupState, as_of: datetime
+) -> str | None:
+    """Scale the ordinary NAS ceiling once. Preserve priority, burst and CIR fields."""
+    until = state.boost_until
+    percent = state.boost_percent
+    direction = state.boost_direction
+    if (
+        not base
+        or not until
+        or not direction
+        or not state.boost_rule_id
+        or not percent
+        or not 0 < percent <= MAX_SPEED_INCREASE_PERCENT
+        or state.action_status in (FupActionStatus.throttled, FupActionStatus.blocked)
+    ):
+        return None
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    if as_of >= until:
+        return None
+    pair = parse_rate_limit_speed_mbps(base)
+    if not pair or not pair.upload_mbps or not pair.download_mbps:
+        return None
+    factor = 1 + Decimal(str(percent)) / 100
+    upload = pair.upload_mbps * (factor if direction != FupDirection.down else 1)
+    download = pair.download_mbps * (factor if direction != FupDirection.up else 1)
+
+    def token(rate: Decimal) -> str:
+        return f"{int(rate)}M" if rate == int(rate) else str(int(rate * 1_000_000))
+
+    if min(upload, download) < Decimal("0.000001"):
+        return None
+    suffix = base.split(maxsplit=1)[1:]
+    return " ".join([f"{token(upload)}/{token(download)}", *suffix])
+
+
 def derive(
     ctx: RateContext,
     subscription: Subscription,
@@ -785,6 +828,28 @@ def derive(
                 plan=plan,
                 plan_ambiguous=ambiguous,
             )
+
+        if (
+            fup_state is not None
+            and fup_state.offer_id == subscription.offer_id
+            and subscription.status == SubscriptionStatus.active
+            and not ambiguous
+            and staged is None
+            and (
+                credential is None or credential.pre_throttle_radius_profile_id is None
+            )
+        ):
+            boosted = _increased_limit(
+                rate_limit_for(plan_profile, offer), state=fup_state, as_of=ctx.as_of
+            )
+            if boosted:
+                return EffectiveRate(
+                    profile=plan_profile,
+                    rate_limit=boosted,
+                    layer=RateLayer.fup_boost,
+                    source_ref=f"fup_states:{fup_state.id}",
+                    plan=plan,
+                )
 
     links = ctx.links_by_offer.get(subscription.offer_id, [])
     return EffectiveRate(
