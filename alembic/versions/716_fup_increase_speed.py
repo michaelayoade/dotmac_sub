@@ -23,18 +23,19 @@ def _limit_ddl() -> None:
 
 def upgrade() -> None:
     _limit_ddl()
+    # Fresh installs already include these fields via revision 001 create_all.
     # Only the upgraded application uses the label, after this transaction commits.
     op.execute("ALTER TYPE fupaction ADD VALUE IF NOT EXISTS 'increase_speed'")
     op.execute(
-        "ALTER TABLE fup_rules ADD COLUMN speed_increase_percent double precision"
+        "ALTER TABLE fup_rules ADD COLUMN IF NOT EXISTS speed_increase_percent double precision"
     )
     op.execute(
         """
         ALTER TABLE fup_states
-            ADD COLUMN boost_rule_id uuid REFERENCES fup_rules(id) ON DELETE SET NULL,
-            ADD COLUMN boost_percent double precision,
-            ADD COLUMN boost_direction fupdirection,
-            ADD COLUMN boost_until timestamptz
+            ADD COLUMN IF NOT EXISTS boost_rule_id uuid REFERENCES fup_rules(id) ON DELETE SET NULL,
+            ADD COLUMN IF NOT EXISTS boost_percent double precision,
+            ADD COLUMN IF NOT EXISTS boost_direction fupdirection,
+            ADD COLUMN IF NOT EXISTS boost_until timestamptz
         """
     )
 
