@@ -20,7 +20,7 @@ def _fake_sub():
 
 def _set_query_subscriptions(session, subs):
     query = session.query.return_value
-    joined = query.join.return_value.outerjoin.return_value
+    joined = query.outerjoin.return_value.outerjoin.return_value
     joined.filter.return_value = joined
     joined.all.return_value = subs
 
@@ -126,8 +126,9 @@ def test_targeted_run_filters_to_changed_subscription_ids():
 
     assert result["processed"] == 1
     assert result["targeted"] == 1
-    joined = session.query.return_value.join.return_value.outerjoin.return_value
-    assert joined.filter.call_count == 3
+    joined = session.query.return_value.outerjoin.return_value.outerjoin.return_value
+    assert joined.filter.call_count == 2
+    assert "subscriptions.id IN" in str(joined.filter.call_args.args[0])
 
 
 def test_lifts_existing_fup_state_after_cap_reset_even_if_not_active():
@@ -136,7 +137,7 @@ def test_lifts_existing_fup_state_after_cap_reset_even_if_not_active():
     lock_session.bind.dialect.name = "sqlite"
     session = MagicMock()
     _set_query_subscriptions(session, [sub])
-    state = MagicMock()
+    state = MagicMock(boost_until=None)
     state.cap_resets_at = datetime.now(UTC) - timedelta(minutes=1)
     fup_state_mock = MagicMock()
     fup_state_mock.get_for_update.return_value = state

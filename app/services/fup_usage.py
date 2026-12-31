@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.models.fup import FupConsumptionPeriod
+from app.models.fup import FupAction, FupConsumptionPeriod
 
 
 @dataclass(frozen=True)
@@ -302,7 +302,12 @@ def build_usage_by_period(
 
     policy = FupPolicies.get_by_offer(db, offer_id)
     periods = (
-        {period_value(r.consumption_period) for r in policy.rules if r.is_active}
+        {
+            period_value(r.consumption_period)
+            for r in policy.rules
+            if r.is_active
+            and not (r.action == FupAction.increase_speed and r.threshold_amount == 0)
+        }
         if policy
         else set()
     )

@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.models.fup import FupDirection
 
 
 class FupActionStatus(enum.Enum):
@@ -69,6 +70,21 @@ class FupState(Base):
     )
     speed_reduction_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # Keep boost evidence separate so notification and restriction state survive.
+    # Rule deletion clears the link while the remaining fields still signal cleanup.
+    boost_rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("fup_rules.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    boost_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    boost_direction: Mapped[FupDirection | None] = mapped_column(
+        Enum(FupDirection, name="fupdirection", create_constraint=False), nullable=True
+    )
+    boost_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # RADIUS profile applied before throttle (to restore on reset)
     original_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -108,6 +124,6 @@ class FupState(Base):
 
     subscription = relationship("Subscription", backref="fup_state", uselist=False)
     offer = relationship("CatalogOffer")
-    active_rule = relationship("FupRule")
+    active_rule = relationship("FupRule", foreign_keys=[active_rule_id])
     original_profile = relationship("RadiusProfile", foreign_keys=[original_profile_id])
     throttle_profile = relationship("RadiusProfile", foreign_keys=[throttle_profile_id])

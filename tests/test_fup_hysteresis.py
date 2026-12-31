@@ -19,13 +19,13 @@ def _run(prior_action_status):
     lock_session.bind.dialect.name = "sqlite"
     session = MagicMock()
     query = session.query.return_value
-    joined = query.join.return_value.outerjoin.return_value
+    joined = query.outerjoin.return_value.outerjoin.return_value
     joined.filter.return_value = joined
     joined.all.return_value = [sub]
 
     state = None
     if prior_action_status is not None:
-        state = MagicMock()
+        state = MagicMock(boost_until=None)
         state.action_status.value = prior_action_status
         state.cap_resets_at = None  # no period reset
         state.last_evaluated_at = None

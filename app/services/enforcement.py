@@ -756,12 +756,18 @@ def _send_coa_update(
 
 
 def update_subscription_sessions(
-    db: Session, subscription_id: str, reason: str | None = None
+    db: Session,
+    subscription_id: str,
+    reason: str | None = None,
+    *,
+    require_complete: bool = False,
 ) -> int:
     """Send CoA-Update to active sessions to apply new profile in-place.
 
     Falls back to disconnect+reconnect if CoA-Update is not supported
     or fails. Uses credential-level profile override if available.
+    Durable speed events can require every open session to be accounted for.
+    Zero targets is a successful no-op. Partial delivery must be retried.
     """
     subscription = db.get(Subscription, coerce_uuid(subscription_id))
     if not subscription:
@@ -853,6 +859,14 @@ def update_subscription_sessions(
                         effect=EnforcementEffect.session_kick,
                         outcome=kick_outcome,
                     )
+    if require_complete and count < len(sessions):
+        # Finish the batch before failing. The durable handler will resolve
+        # the current rate again on replay, even after the window closes.
+        raise SessionEnforcementError(
+            code="access.session_enforcement.incomplete_speed_refresh",
+            message=f"Updated {count} of {len(sessions)} open sessions.",
+            details={"targeted": len(sessions), "updated": count},
+        )
     if count:
         logger.info(
             "Updated %s active sessions for subscription %s (%s).",

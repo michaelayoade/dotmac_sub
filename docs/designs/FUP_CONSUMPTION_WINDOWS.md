@@ -60,3 +60,61 @@ enforcement event with rule id, period, used/threshold GB, source, window, reset
 
 ## Delivery order
 A1 → A2 → A3 → A4 → A5 → A6 (PR 1), then B1 → B2 → B3 → B4 → B5 (follow-up PRs).
+
+
+## Increase Speed in Add New Rule
+
+Choose **Increase Speed** in the existing FUP Action field. Select the direction,
+enter a positive percentage up to 1,000 and set both local times. Leaving
+Threshold Amount blank (stored as zero) skips metering for this action.
+A positive threshold keeps the ordinary consumption window and its controls.
+An increase never satisfies a prerequisite for a usage action.
+
+A 100% increase doubles the ordinary rate. With Upload + Download selected,
+20/20 Mbps becomes 40/40 Mbps. Monday 22:00 to 05:00 ends on Tuesday at
+05:00 in the subscriber's time zone. Start is inclusive and end exclusive.
+The highest sort order wins among increases, with the greatest rule UUID
+breaking a tie. Increases never compound. Blocks, throttles, staged changes
+and collections take priority.
+
+The existing FUP sweep evaluates rules on its configured interval. The FUP
+runtime participant records the winning rule, direction, percentage and expiry
+on the subscription's existing state, independently of warnings and restrictions.
+Only changed boost evidence emits a boost_changed transition. After commit the
+enforcement handler reconciles RADIUS and refreshes sessions through the same
+path as plan speed changes, including its reauthentication fallback. Delivery
+depends on the sweep interval and outbox backlog. Replaying the event derives
+the current rate. The rate owner ignores expired or mismatched evidence even
+before the next sweep clears it. Disabled and removed rules are reconciled on
+the next sweep, including when the policy is gone.
+
+### Timing, recovery and rollout checks
+
+The add and edit forms display the configured sweep interval, subject to the
+same 60-second minimum as the scheduler. A window lasting one interval or less
+can be missed. Allow for queue delays and check that the evaluation runner is
+enabled. The separate reset task can clear an overdue increase if the main
+sweep stalls. It rechecks both expiry times under the subscription and state
+locks, preserving a renewed increase or a restriction that is still in force.
+
+For increases and restorations, the existing delivery handler treats zero open
+sessions as success. An unresolved router, a missing usable rate or a partial
+refresh fails the handler. The event retry process recomputes the current
+rate for all currently open sessions. Check failed enforcement events after a
+router outage, including events that have exhausted retries. Compare the live
+session rate with the effective rate and use the existing event replay process
+once connectivity is restored. A successful fallback may reconnect the line.
+
+Before widening a rollout, compare normal billing job latency, pending events,
+retry counts, duration of the FUP sweep and observed start and restore delays
+on controlled lines. Stagger the start and end times across offers if a burst
+delays normal work. Pause expansion if the backlog persists through the next
+sweep or live rates fail to return to normal. The local delivery exercise in
+`tests/test_fup_transition_load.py` uses simulated persistence and routers.
+Production capacity depends on actual router latency, worker availability and
+the number of open sessions per subscriber.
+
+Apply revision 716_fup_increase_speed before deploying the readers. Wait until
+all workers are upgraded before creating rules. To roll back, disable increases,
+verify normal RADIUS rates and cleared boost fields after the sweep, then remove
+increase rules before downgrade. The unused PostgreSQL enum value remains.

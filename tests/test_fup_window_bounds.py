@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from app.models.fup import FupConsumptionPeriod
+from app.models.fup import FupAction, FupConsumptionPeriod
 from app.services.fup_usage import (
     build_usage_by_period,
     fup_window_bounds,
@@ -62,6 +62,7 @@ def test_monthly_usage_can_follow_exact_quota_bucket_window(monkeypatch):
             rules=[
                 SimpleNamespace(
                     is_active=True,
+                    action=FupAction.notify,
                     consumption_period=FupConsumptionPeriod.monthly,
                 )
             ]

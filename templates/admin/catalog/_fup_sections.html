@@ -1,3 +1,36 @@
+{% macro speed_increase_input(rule=none) %}
+<div x-show="ruleAction === 'increase_speed'" x-cloak>
+    {% set control_id = "speed_increase_" ~ (rule.id if rule else "new") %}
+    <label for="{{ control_id }}" class="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Speed Increase %</label>
+    <input id="{{ control_id }}" type="number" name="speed_increase_percent" placeholder="100"
+           value="{{ rule.speed_increase_percent if rule and rule.speed_increase_percent is not none else '' }}"
+           step="any" min="0" max="{{ max_speed_increase_percent }}"
+           :disabled="ruleAction !== 'increase_speed'" :required="ruleAction === 'increase_speed'"
+           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">100 doubles the selected direction. Choose Upload + Download for both.</p>
+</div>
+{% endmacro %}
+{% macro increase_timing() %}
+    windowStart: NaN,
+    windowEnd: NaN,
+    get shortWindow() {
+        const day = 86400000;
+        const duration = (this.windowEnd - this.windowStart + day) % day;
+        return duration > 0 && duration <= {{ fup_evaluation_interval_seconds }} * 1000;
+    },
+{% endmacro %}
+{% macro increase_help() %}
+<p x-show="ruleAction === 'increase_speed'" x-cloak class="text-sm text-slate-600 dark:text-slate-300">
+    Leave the threshold blank for a time-only increase. Set both times in the subscriber’s local time.
+    Active days select when a window starts. A 22:00–05:00 window ends the following morning.
+    Usage limits and payment restrictions still apply.
+    FUP checks are scheduled every {{ fup_evaluation_interval_seconds }} seconds.
+    Speed changes can lag the selected times until the next successful check.
+    <strong x-show="shortWindow" role="status" class="mt-1 block text-amber-800 dark:text-amber-300">
+        This window lasts one check interval or less. The worker may miss it entirely.
+    </strong>
+</p>
+{% endmacro %}
 <div class="space-y-6">
     <div x-data="{ open: true }" class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <button @click="open = !open" type="button" class="flex w-full items-center justify-between border-b border-slate-200 px-6 py-4 text-left dark:border-slate-700">
@@ -110,7 +143,7 @@
     <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div class="border-b border-slate-200 px-6 py-4 dark:border-slate-700">
             <h2 class="font-semibold text-slate-900 dark:text-white">FUP Rules</h2>
-            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Define threshold-based actions for traffic consumption.</p>
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Manage usage limits and timed speed increases.</p>
         </div>
 
         <div class="p-6">
@@ -139,12 +172,14 @@
                                 </td>
                             </template>
                             <template x-if="!editing">
-                                <td class="px-3 py-3 text-sm font-mono tabular-nums text-slate-700 dark:text-slate-300">{{ rule.threshold_amount }} {{ data_unit_labels.get(rule.threshold_unit.value, rule.threshold_unit.value) }}</td>
+                                <td class="px-3 py-3 text-sm font-mono tabular-nums text-slate-700 dark:text-slate-300">{% if rule.action.value == 'increase_speed' and not rule.threshold_amount %}Time only{% else %}{{ rule.threshold_amount }} {{ data_unit_labels.get(rule.threshold_unit.value, rule.threshold_unit.value) }}{% endif %}</td>
                             </template>
                             <template x-if="!editing">
                                 <td class="px-3 py-3 text-sm">
                                     {% if rule.action.value == 'reduce_speed' %}
                                     <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">Throttle {{ rule.speed_reduction_percent or '' }}%</span>
+                                    {% elif rule.action.value == 'increase_speed' %}
+                                    <span class="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">Increase +{{ rule.speed_increase_percent }}%</span>
                                     {% elif rule.action.value == 'block' %}
                                     <span class="inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-medium text-rose-800 dark:bg-rose-900 dark:text-rose-200">Block</span>
                                     {% else %}
@@ -211,10 +246,11 @@
 
                             <template x-if="editing">
                                 <td colspan="7" class="px-3 py-3">
-                                    <form method="post" action="/admin/catalog/offers/{{ offer.id }}/fup/rules/{{ rule.id }}/update" class="space-y-4">
+                                    <form method="post" action="/admin/catalog/offers/{{ offer.id }}/fup/rules/{{ rule.id }}/update" x-data="{ {{ increase_timing() }} ruleAction: '{{ rule.action.value }}' }" class="space-y-4">
                                         {% include "components/forms/csrf_input.html" %}
                                         <input type="hidden" name="return_to" value="{{ fup_return_to or ('/admin/catalog/offers/' ~ offer.id ~ '/fup') }}">
-                                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                        {{ increase_help() }}
+                                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Rule Name</label>
                                                 <input type="text" name="name" value="{{ rule.name }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
@@ -227,10 +263,18 @@
                                                     {% endfor %}
                                                 </select>
                                             </div>
+                                            <div>
+                                                <label for="direction_{{ rule.id }}" class="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">Direction</label>
+                                                <select id="direction_{{ rule.id }}" name="direction" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                    {% for opt in directions %}
+                                                    <option value="{{ opt.value }}" {% if rule.direction.value == opt.value %}selected{% endif %}>{{ opt.label }}</option>
+                                                    {% endfor %}
+                                                </select>
+                                            </div>
                                             <div class="grid grid-cols-2 gap-2">
                                                 <div>
                                                     <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Threshold</label>
-                                                    <input type="number" name="threshold_amount" value="{{ rule.threshold_amount }}" step="0.01" min="0" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                    <input type="number" name="threshold_amount" value="{{ rule.threshold_amount or '' }}" step="0.01" min="0" :required="ruleAction !== 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                                 </div>
                                                 <div>
                                                     <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Unit</label>
@@ -243,7 +287,7 @@
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Action</label>
-                                                <select name="action" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <select name="action" x-model="ruleAction" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                                     {% for opt in actions %}
                                                     <option value="{{ opt.value }}" {% if rule.action.value == opt.value %}selected{% endif %}>{{ opt.label }}</option>
                                                     {% endfor %}
@@ -251,24 +295,25 @@
                                             </div>
                                         </div>
                                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                                            <div>
+                                            {{ speed_increase_input(rule) }}
+                                            <div x-show="ruleAction === 'reduce_speed'">
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1" title="How much to cut, as a share of the subscriber's own speed — not the speed they keep. 50 halves it.">Speed Reduction %</label>
-                                                <input type="number" name="speed_reduction_percent" value="{{ rule.speed_reduction_percent if rule.speed_reduction_percent is not none else '' }}" step="1" min="0" max="100" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <input type="number" name="speed_reduction_percent" :disabled="ruleAction !== 'reduce_speed'" value="{{ rule.speed_reduction_percent if rule.speed_reduction_percent is not none else '' }}" step="1" min="0" max="100" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Time Start</label>
-                                                <input type="time" name="time_start" value="{{ rule.time_start.strftime('%H:%M') if rule.time_start else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <input type="time" name="time_start" x-init="windowStart = $el.valueAsNumber" @input="windowStart = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" value="{{ rule.time_start.strftime('%H:%M') if rule.time_start else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Time End</label>
-                                                <input type="time" name="time_end" value="{{ rule.time_end.strftime('%H:%M') if rule.time_end else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <input type="time" name="time_end" x-init="windowEnd = $el.valueAsNumber" @input="windowEnd = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" value="{{ rule.time_end.strftime('%H:%M') if rule.time_end else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Requires Rule</label>
                                                 <select name="enabled_by_rule_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                                     <option value="">None (always active)</option>
                                                     {% for other_rule in fup_policy.rules %}
-                                                    {% if other_rule.id != rule.id %}
+                                                    {% if other_rule.id != rule.id and other_rule.action.value != 'increase_speed' %}
                                                     <option value="{{ other_rule.id }}" {% if rule.enabled_by_rule_id and rule.enabled_by_rule_id == other_rule.id %}selected{% endif %}>{{ other_rule.name }}</option>
                                                     {% endif %}
                                                     {% endfor %}
@@ -312,7 +357,7 @@
             <div class="text-center py-12">
                 <svg class="mx-auto h-12 w-12 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 <h3 class="mt-2 text-sm font-semibold text-slate-900 dark:text-white">No FUP rules</h3>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Add your first rule below to define traffic usage thresholds.</p>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Add a usage rule or a timed speed increase below.</p>
             </div>
             {% endif %}
         </div>
@@ -320,11 +365,25 @@
 
     <div x-data="{
             showForm: false,
+            {{ increase_timing() }}
+            ruleAction: 'reduce_speed',
+            directionChosen: false,
+            changeAction(action) {
+                if (!this.directionChosen) {
+                    const direction = document.getElementById('new_rule_direction');
+                    direction.value = action === 'increase_speed' ? 'up_down' : direction.options[0].value;
+                }
+                this.previewImpact();
+            },
+            previewVersion: 0,
             preview: null,
             previewLoading: false,
             async previewImpact() {
                 const amount = document.getElementById('new_rule_threshold').value;
-                if (!amount || parseFloat(amount) <= 0) { this.preview = null; return; }
+                const version = ++this.previewVersion;
+                this.preview = null;
+                const increase = document.getElementById('new_rule_action').value === 'increase_speed';
+                if (!increase && (!amount || parseFloat(amount) <= 0)) return;
                 this.previewLoading = true;
                 const params = new URLSearchParams({
                     threshold_amount: amount,
@@ -335,9 +394,10 @@
                 });
                 try {
                     const resp = await fetch('/admin/catalog/offers/{{ offer.id }}/fup/rule-impact-preview?' + params.toString());
-                    this.preview = await resp.json();
+                    const result = await resp.json();
+                    if (version === this.previewVersion) this.preview = result;
                 } catch(e) {
-                    this.preview = {error: e.message};
+                    if (version === this.previewVersion) this.preview = {error: e.message};
                 }
                 this.previewLoading = false;
             }
@@ -369,7 +429,7 @@
                     </div>
                     <div>
                         <label for="new_rule_direction" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Direction</label>
-                        <select id="new_rule_direction" name="direction" @change="previewImpact()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <select id="new_rule_direction" name="direction" @change="directionChosen = true; previewImpact()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                             {% for opt in directions %}
                             <option value="{{ opt.value }}">{{ opt.label }}</option>
                             {% endfor %}
@@ -380,7 +440,7 @@
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                         <label for="new_rule_threshold" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Threshold Amount</label>
-                        <input type="number" id="new_rule_threshold" name="threshold_amount" required step="0.01" min="0" placeholder="100" @input.debounce.400ms="previewImpact()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <input type="number" id="new_rule_threshold" name="threshold_amount" :required="ruleAction !== 'increase_speed'" step="0.01" min="0" :placeholder="ruleAction === 'increase_speed' ? 'Optional' : '100'" @input.debounce.400ms="previewImpact()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     </div>
                     <div>
                         <label for="new_rule_unit" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Unit</label>
@@ -392,15 +452,16 @@
                     </div>
                     <div>
                         <label for="new_rule_action" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Action</label>
-                        <select id="new_rule_action" name="action" @change="previewImpact()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <select id="new_rule_action" name="action" x-model="ruleAction" @change="changeAction($event.target.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                             {% for opt in actions %}
                             <option value="{{ opt.value }}">{{ opt.label }}</option>
                             {% endfor %}
                         </select>
                     </div>
-                    <div>
+                    {{ speed_increase_input() }}
+                    <div x-show="ruleAction === 'reduce_speed'">
                         <label for="new_rule_speed_pct" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Speed Reduction %</label>
-                        <input type="number" id="new_rule_speed_pct" name="speed_reduction_percent" step="1" min="0" max="100" placeholder="50" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <input type="number" id="new_rule_speed_pct" name="speed_reduction_percent" :disabled="ruleAction !== 'reduce_speed'" step="1" min="0" max="100" placeholder="50" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                         <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                             How much to <strong>cut</strong>, as a share of the subscriber's
                             own speed &mdash; not the speed they are left with.
@@ -413,14 +474,15 @@
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Time Start</label>
-                        <input type="time" name="time_start" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="Leave empty for always">
+                        <input type="time" name="time_start" x-init="windowStart = $el.valueAsNumber" @input="windowStart = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white" :placeholder="ruleAction === 'increase_speed' ? 'Required' : 'Leave empty for always'">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Time End</label>
-                        <input type="time" name="time_end" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <input type="time" name="time_end" x-init="windowEnd = $el.valueAsNumber" @input="windowEnd = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     </div>
                     <div class="sm:col-span-2">
-                        <p class="text-xs text-slate-500 dark:text-slate-400">
+                        {{ increase_help() }}
+                        <p x-show="ruleAction !== 'increase_speed'" class="text-xs text-slate-500 dark:text-slate-400">
                             The hours in which this rule <strong>enforces</strong>. Outside
                             them the rule does not fire, and an action it already applied is
                             released &mdash; so 05:00 &rarr; 22:00 lifts a throttle at 22:00
@@ -432,7 +494,7 @@
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Requires Rule (Chain)</label>
                         <select name="enabled_by_rule_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                             <option value="">None (always active)</option>
-                            {% for existing_rule in fup_policy.rules %}
+                            {% for existing_rule in fup_policy.rules if existing_rule.action.value != 'increase_speed' %}
                             <option value="{{ existing_rule.id }}">{{ existing_rule.name }}</option>
                             {% endfor %}
                         </select>
@@ -479,10 +541,13 @@
                     <template x-if="preview && preview.error">
                         <span x-text="preview.error"></span>
                     </template>
-                    <template x-if="preview && !preview.error">
+                    <template x-if="preview && preview.time_only">
+                        <span>Up to <strong x-text="preview.total_active_on_offer"></strong> active subscriptions on this plan may receive the increase during the selected hours.</span>
+                    </template>
+                    <template x-if="preview && !preview.error && !preview.time_only">
                         <span>
                             <span class="font-medium">Impact preview:</span>
-                            This rule would immediately affect
+                            The usage threshold currently matches
                             <span class="font-semibold" x-text="preview.matched_count"></span>
                             of
                             <span class="font-semibold" x-text="preview.total_active_on_offer"></span>

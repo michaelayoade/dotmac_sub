@@ -36,10 +36,14 @@ class FupDirection(enum.Enum):
     up_down = "up_down"
 
 
+MAX_SPEED_INCREASE_PERCENT = 1000
+
+
 class FupAction(enum.Enum):
     reduce_speed = "reduce_speed"
     block = "block"
     notify = "notify"
+    increase_speed = "increase_speed"
 
 
 class FupDataUnit(enum.Enum):
@@ -106,7 +110,7 @@ class FupPolicy(Base):
 
 
 class FupRule(Base):
-    """Individual FUP rule - triggers action on consumption threshold."""
+    """An offer rule for a consumption threshold or a timed speed increase."""
 
     __tablename__ = "fup_rules"
 
@@ -151,6 +155,7 @@ class FupRule(Base):
         default=FupAction.reduce_speed,
     )
     speed_reduction_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed_increase_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Rule chaining: rules can require a prior rule to have fired
     # and can specify a follow-up rule to evaluate next.

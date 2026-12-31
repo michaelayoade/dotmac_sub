@@ -9,6 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SERVICES = PROJECT_ROOT / "app" / "services"
 OWNER = SERVICES / "fup_state.py"
 STATE_FIELDS = {
+    "boost_rule_id",
+    "boost_percent",
+    "boost_direction",
+    "boost_until",
     "active_rule_id",
     "action_status",
     "speed_reduction_percent",
@@ -60,6 +64,7 @@ def test_fup_runtime_participant_has_only_named_service_callers() -> None:
             ):
                 continue
             if node.func.attr in {
+                "set_boost",
                 "apply_action",
                 "clear",
             } and "fup_state" in ast.unparse(node.func.value):

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from celery.schedules import crontab
+from sqlalchemy.orm import Session
 
 from app.models.domain_settings import SettingDomain
 from app.models.scheduler import ScheduledTask, ScheduleType
@@ -533,10 +534,9 @@ def build_beat_schedule() -> dict:
             session, SettingDomain.usage, "usage_metering_interval_seconds"
         )
         usage_metering_interval_seconds = max(usage_metering_interval_seconds, 60)
-        fup_evaluation_interval_seconds = resolve_integer(
-            session, SettingDomain.usage, "fup_evaluation_interval_seconds"
-        )
-        fup_evaluation_interval_seconds = max(fup_evaluation_interval_seconds, 60)
+        # Keep the cadence shown in the FUP editor aligned with the interval
+        # passed to the evaluation runner, including the scheduler minimum.
+        fup_interval = fup_evaluation_interval_seconds(session)
         _sync_scheduled_task(
             session,
             name="usage_rating_runner",
@@ -726,7 +726,7 @@ def build_beat_schedule() -> dict:
             name="fup_evaluation_runner",
             task_name="app.tasks.usage.evaluate_fup_rules",
             enabled=usage_admission_enabled,
-            interval_seconds=fup_evaluation_interval_seconds,
+            interval_seconds=fup_interval,
         )
         # Queue-independent backstop: lift FUP enforcement whose reset boundary
         # has passed even if the billing queue (where evaluate_fup_rules runs) is
@@ -2537,3 +2537,10 @@ def build_beat_schedule() -> dict:
     finally:
         session.close()
     return schedule
+
+
+def fup_evaluation_interval_seconds(db: Session) -> int:
+    """Configured cadence of the FUP sweep, including its minimum interval."""
+    return max(
+        resolve_integer(db, SettingDomain.usage, "fup_evaluation_interval_seconds"), 60
+    )

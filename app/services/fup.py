@@ -1,10 +1,11 @@
-"""Fair Usage Policy service for traffic-based speed reduction policies."""
+"""Fair Usage Policy service for traffic and time-based access rules."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
+from math import isfinite
 from typing import TypeVar
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.catalog import CatalogOffer
 from app.models.fup import (
+    MAX_SPEED_INCREASE_PERCENT,
     FupAction,
     FupConsumptionPeriod,
     FupDataUnit,
@@ -96,6 +98,7 @@ class FupRuleSpec:
     cooldown_minutes: int = 0
     days_of_week: list[int] | None = None
     is_active: bool = True
+    speed_increase_percent: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +118,7 @@ class FupRulePatch:
     cooldown_minutes: int | None = None
     days_of_week: list[int] | None = None
     is_active: bool | None = None
+    speed_increase_percent: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,11 +176,52 @@ def _validate_days(days: list[int] | None) -> list[int] | None:
     return sorted(set(days))
 
 
+def _validate_trigger(db: Session, rule: FupRule) -> None:
+    """Validate the final values after add, partial update or cloning."""
+    from app.services import control_registry
+
+    threshold = rule.threshold_amount
+    increase = rule.speed_increase_percent
+    start, end = rule.time_start, rule.time_end
+    if rule.action is not FupAction.increase_speed:
+        if not isfinite(threshold) or threshold <= 0:
+            raise _error("invalid_rule", "FUP threshold must be positive.")
+        if increase is not None:
+            raise _error("invalid_rule", "Only Increase Speed accepts an increase.")
+        return
+    if not isfinite(threshold) or threshold < 0:
+        raise _error(
+            "invalid_rule", "Increase Speed requires a non-negative threshold."
+        )
+    if increase is None or not 0 < increase <= MAX_SPEED_INCREASE_PERCENT:
+        raise _error(
+            "invalid_rule",
+            f"Speed increase must be greater than 0 and at most {MAX_SPEED_INCREASE_PERCENT} percent.",
+        )
+    if rule.speed_reduction_percent is not None:
+        raise _error("invalid_rule", "Increase Speed cannot also reduce speed.")
+    if start is None or end is None or start == end or start.tzinfo or end.tzinfo:
+        raise _error(
+            "invalid_rule",
+            "Increase Speed requires distinct local start and end times.",
+        )
+
+    if (
+        rule.is_active
+        and threshold > 0
+        and rule.consumption_period
+        in {FupConsumptionPeriod.daily, FupConsumptionPeriod.weekly}
+        and not control_registry.is_enabled(db, "usage.fup_submonthly_rules")
+    ):
+        raise _error(
+            "invalid_rule",
+            "Daily/weekly usage thresholds require the usage.fup_submonthly_rules feature.",
+        )
+
+
 def _validate_spec(spec: FupRuleSpec) -> None:
     if not spec.name.strip():
         raise _error("invalid_rule", "FUP rule name is required.")
-    if spec.threshold_amount <= 0:
-        raise _error("invalid_rule", "FUP threshold must be positive.")
     if spec.sort_order is not None and spec.sort_order < 0:
         raise _error("invalid_rule", "FUP sort order cannot be negative.")
     if spec.cooldown_minutes < 0:
@@ -250,6 +295,10 @@ def _resolve_prerequisite(
         raise _error(
             "invalid_rule_chain",
             "FUP prerequisite must be another rule in the same policy.",
+        )
+    if prerequisite.action == FupAction.increase_speed:
+        raise _error(
+            "invalid_rule_chain", "Increase Speed cannot activate another rule."
         )
     return prerequisite.id
 
@@ -462,6 +511,7 @@ class FupPolicies:
                 ),
                 action=_enum(spec.action, FupAction, "action"),
                 speed_reduction_percent=spec.speed_reduction_percent,
+                speed_increase_percent=spec.speed_increase_percent,
                 time_start=spec.time_start,
                 time_end=spec.time_end,
                 enabled_by_rule_id=_resolve_prerequisite(
@@ -473,6 +523,7 @@ class FupPolicies:
                 days_of_week=_validate_days(spec.days_of_week),
                 is_active=spec.is_active,
             )
+            _validate_trigger(db, rule)
             db.add(rule)
             db.flush()
             _emit_change(
@@ -530,7 +581,7 @@ class FupPolicies:
                     raise _error("invalid_rule", "FUP direction is required.")
                 rule.direction = _enum(patch.direction, FupDirection, "direction")
             if "threshold_amount" in fields:
-                if patch.threshold_amount is None or patch.threshold_amount <= 0:
+                if patch.threshold_amount is None:
                     raise _error("invalid_rule", "FUP threshold must be positive.")
                 rule.threshold_amount = patch.threshold_amount
             if "threshold_unit" in fields:
@@ -542,7 +593,27 @@ class FupPolicies:
             if "action" in fields:
                 if patch.action is None:
                     raise _error("invalid_rule", "FUP action is required.")
-                rule.action = _enum(patch.action, FupAction, "action")
+                action = _enum(patch.action, FupAction, "action")
+                if action == FupAction.increase_speed:
+                    if (
+                        rule.action != action
+                        and db.scalar(
+                            select(FupRule.id)
+                            .where(FupRule.enabled_by_rule_id == rule.id)
+                            .limit(1)
+                        )
+                        is not None
+                    ):
+                        raise _error(
+                            "invalid_rule_chain",
+                            "Remove dependent rules before switching to Increase Speed.",
+                        )
+                    rule.speed_reduction_percent = None
+                else:
+                    rule.speed_increase_percent = None
+                rule.action = action
+            if "speed_increase_percent" in fields:
+                rule.speed_increase_percent = patch.speed_increase_percent
             if "speed_reduction_percent" in fields:
                 if patch.speed_reduction_percent is not None and not (
                     0 < patch.speed_reduction_percent < 100
@@ -556,6 +627,7 @@ class FupPolicies:
                 rule.time_start = patch.time_start
             if "time_end" in fields:
                 rule.time_end = patch.time_end
+            _validate_trigger(db, rule)
             if "enabled_by_rule_id" in fields:
                 rule.enabled_by_rule_id = _resolve_prerequisite(
                     db,
@@ -600,6 +672,23 @@ class FupPolicies:
         def operation() -> None:
             rule = _rule(db, command.rule_id, for_update=True)
             _assert_not_last_enforcing_rule(db, rule, verb="delete")
+            # ON DELETE SET NULL would turn a conditional boost into an
+            # unconditional one, including after a disabled rule is reenabled.
+            if (
+                db.scalar(
+                    select(FupRule.id)
+                    .where(
+                        FupRule.enabled_by_rule_id == rule.id,
+                        FupRule.action == FupAction.increase_speed,
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                raise _error(
+                    "invalid_rule_chain",
+                    "Remove dependent speed increases before deleting their prerequisite.",
+                )
             policy_id = rule.policy_id
             offer_id = rule.policy.offer_id
             rule_id = rule.id
@@ -665,6 +754,7 @@ class FupPolicies:
                     threshold_unit=source_rule.threshold_unit,
                     action=source_rule.action,
                     speed_reduction_percent=source_rule.speed_reduction_percent,
+                    speed_increase_percent=source_rule.speed_increase_percent,
                     cooldown_minutes=source_rule.cooldown_minutes,
                     time_start=source_rule.time_start,
                     time_end=source_rule.time_end,
@@ -675,6 +765,7 @@ class FupPolicies:
                     ),
                     is_active=source_rule.is_active,
                 )
+                _validate_trigger(db, rule)
                 db.add(rule)
                 cloned.append(rule)
                 rule_map[str(source_rule.id)] = rule
@@ -683,7 +774,10 @@ class FupPolicies:
                 cloned_rule = rule_map[str(source_rule.id)]
                 if source_rule.enabled_by_rule_id:
                     prerequisite = rule_map.get(str(source_rule.enabled_by_rule_id))
-                    if prerequisite is None:
+                    if (
+                        prerequisite is None
+                        or prerequisite.action == FupAction.increase_speed
+                    ):
                         raise _error(
                             "invalid_rule_chain",
                             "Source FUP rule chain is inconsistent.",
@@ -776,6 +870,26 @@ def _day_in_list(
     return local.weekday() in days
 
 
+def _increase_window(
+    now: datetime, *, start: time | None, end: time | None, tz: ZoneInfo | None
+) -> tuple[datetime, datetime] | None:
+    """Return the local [start, end) span, anchored to the selected start day."""
+    if start is None or end is None or start == end:
+        return None
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    local = now.astimezone(tz) if tz is not None else now
+    day = local.date()
+    if start > end and local.time() < end:
+        day -= timedelta(days=1)
+    last_day = day + timedelta(days=1) if start > end else day
+    opened = datetime.combine(day, start, tzinfo=local.tzinfo)
+    closes = datetime.combine(last_day, end, tzinfo=local.tzinfo)
+    if not opened <= local < closes:
+        return None
+    return opened, closes
+
+
 def evaluate_rules(
     db: Session,
     offer_id: str,
@@ -800,7 +914,7 @@ def evaluate_rules(
     Returns a list of rule evaluation results (in sort_order):
     - rule_id, name, sort_order
     - threshold_gb, triggered (bool)
-    - action, speed_reduction_percent
+    - action, speed_reduction_percent, speed_increase_percent, direction
     - reason: why triggered or skipped
     - blocked_by: rule that needs to fire first (if chained)
 
@@ -816,6 +930,8 @@ def evaluate_rules(
     results: list[dict] = []
 
     for rule in policy.rules:
+        increase = rule.action == FupAction.increase_speed
+        increase_percent = rule.speed_increase_percent if increase else None
         if not rule.is_active:
             results.append(
                 {
@@ -826,6 +942,7 @@ def evaluate_rules(
                     "triggered": False,
                     "action": rule.action.value,
                     "speed_reduction_percent": rule.speed_reduction_percent,
+                    "speed_increase_percent": increase_percent,
                     "reason": "Rule is disabled",
                     "status": "disabled",
                 }
@@ -861,6 +978,7 @@ def evaluate_rules(
                     "triggered": False,
                     "action": rule.action.value,
                     "speed_reduction_percent": rule.speed_reduction_percent,
+                    "speed_increase_percent": increase_percent,
                     "reason": "Waiting for prerequisite rule to fire",
                     "blocked_by": str(rule.enabled_by_rule_id),
                     "status": "waiting",
@@ -880,7 +998,17 @@ def evaluate_rules(
         time_start = rule.time_start
         time_end = rule.time_end
 
-        if not _time_in_window(current_time, time_start, time_end, tz=tz):
+        span = (
+            _increase_window(current_time, start=time_start, end=time_end, tz=tz)
+            if increase
+            else None
+        )
+        active_now = (
+            span is not None
+            if increase
+            else _time_in_window(current_time, time_start, time_end, tz=tz)
+        )
+        if not active_now:
             results.append(
                 {
                     "rule_id": str(rule.id),
@@ -890,6 +1018,7 @@ def evaluate_rules(
                     "triggered": False,
                     "action": rule.action.value,
                     "speed_reduction_percent": rule.speed_reduction_percent,
+                    "speed_increase_percent": increase_percent,
                     "reason": f"Outside time window ({time_start}-{time_end})",
                     "status": "time_skip",
                 }
@@ -897,8 +1026,14 @@ def evaluate_rules(
             continue
 
         # Check day-of-week
-        days = rule.days_of_week or policy.traffic_days_of_week
-        if not _day_in_list(current_time, days, tz=tz):
+        # A boost is independent of traffic accounting. A Monday overnight
+        # window stays on until Tuesday morning even if Tuesday is unchecked.
+        days = (
+            rule.days_of_week
+            if increase
+            else rule.days_of_week or policy.traffic_days_of_week
+        )
+        if not _day_in_list(span[0] if span else current_time, days, tz=tz):
             day_names = {
                 0: "Mon",
                 1: "Tue",
@@ -918,6 +1053,7 @@ def evaluate_rules(
                     "triggered": False,
                     "action": rule.action.value,
                     "speed_reduction_percent": rule.speed_reduction_percent,
+                    "speed_increase_percent": increase_percent,
                     "reason": f"Not active today (active: {allowed})",
                     "status": "day_skip",
                 }
@@ -925,10 +1061,41 @@ def evaluate_rules(
             continue
 
         # Check threshold (against this rule's own consumption window)
-        triggered = rule_usage_gb >= threshold
-
-        if triggered:
+        time_only = increase and rule.threshold_amount == 0
+        missing_usage = (
+            increase
+            and not time_only
+            and usage_by_period is not None
+            and (usage_window is None or usage_window.source == "no_data")
+        )
+        triggered = time_only or (not missing_usage and rule_usage_gb >= threshold)
+        if triggered and not increase:
             fired_rule_ids.add(str(rule.id))
+
+        window_start = usage_window.window.start if usage_window else None
+        window_end = usage_window.window.end if usage_window else None
+        if span:
+            window_start = span[0].astimezone(UTC)
+            stop = span[1].astimezone(UTC)
+            if time_only or window_end is None:
+                window_end = stop
+            else:
+                # Test backends can return naive UTC billing-bucket timestamps.
+                reset = (
+                    window_end if window_end.tzinfo else window_end.replace(tzinfo=UTC)
+                )
+                window_end = min(stop, reset.astimezone(UTC))
+        usage_source = usage_window.source if usage_window else None
+        if time_only:
+            usage_source = "schedule"
+            reason = "Inside the scheduled speed increase window"
+        elif missing_usage:
+            usage_source = "no_data"
+            reason = "No usage data available for this period"
+        elif triggered:
+            reason = f"Usage {rule_usage_gb:.1f} GB >= threshold {threshold:.1f} GB"
+        else:
+            reason = f"Usage {rule_usage_gb:.1f} GB < threshold {threshold:.1f} GB"
 
         results.append(
             {
@@ -936,17 +1103,17 @@ def evaluate_rules(
                 "name": rule.name,
                 "sort_order": rule.sort_order,
                 "threshold_gb": threshold,
-                "current_usage_gb": round(rule_usage_gb, 2),
+                "current_usage_gb": None
+                if time_only or missing_usage
+                else round(rule_usage_gb, 2),
                 "triggered": triggered,
                 "action": rule.action.value if triggered else None,
                 "speed_reduction_percent": rule.speed_reduction_percent
                 if triggered
                 else None,
-                "reason": (
-                    f"Usage {rule_usage_gb:.1f} GB >= threshold {threshold:.1f} GB"
-                    if triggered
-                    else f"Usage {rule_usage_gb:.1f} GB < threshold {threshold:.1f} GB"
-                ),
+                "speed_increase_percent": increase_percent,
+                "direction": rule.direction.value if triggered and increase else None,
+                "reason": reason,
                 "status": "triggered" if triggered else "ok",
                 "usage_percent": round(rule_usage_gb / threshold * 100, 1)
                 if threshold > 0
@@ -956,16 +1123,12 @@ def evaluate_rules(
                     if rule.consumption_period
                     else "monthly"
                 ),
-                "window_start": (
-                    usage_window.window.start.isoformat() if usage_window else None
-                ),
-                "window_end": (
-                    usage_window.window.end.isoformat() if usage_window else None
-                ),
-                "usage_source": usage_window.source if usage_window else None,
-                "is_authoritative": (
-                    usage_window.is_authoritative if usage_window else None
-                ),
+                "window_start": window_start.isoformat() if window_start else None,
+                "window_end": window_end.isoformat() if window_end else None,
+                "usage_source": usage_source,
+                "is_authoritative": usage_window.is_authoritative
+                if usage_window and not time_only
+                else None,
                 "cooldown_minutes": rule.cooldown_minutes or 0,
             }
         )
@@ -987,7 +1150,7 @@ def simulate_fup(
 
     Returns a complete simulation result with:
     - rules: list of rule evaluation results
-    - summary: overall status (ok/warning/throttled/blocked)
+    - summary: overall status (ok/warning/boosted/throttled/blocked)
     - projection: estimated usage at end of cycle
     """
     if current_time is None:
@@ -996,8 +1159,6 @@ def simulate_fup(
         # Override the day-of-week for simulation
         # Find next date with the target weekday
         while current_time.weekday() != current_day:
-            from datetime import timedelta
-
             current_time += timedelta(days=1)
 
     rules = evaluate_rules(
@@ -1018,6 +1179,8 @@ def simulate_fup(
         status = "blocked"
     elif any(r["action"] == "reduce_speed" for r in triggered_rules):
         status = "throttled"
+    elif any(r["action"] == "increase_speed" for r in triggered_rules):
+        status = "boosted"
     elif any(r["action"] == "notify" for r in triggered_rules):
         status = "warning"
     else:

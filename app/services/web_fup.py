@@ -13,6 +13,7 @@ from sqlalchemy import func
 from starlette.datastructures import FormData
 
 from app.models.fup import (
+    MAX_SPEED_INCREASE_PERCENT,
     FupAction,
     FupConsumptionPeriod,
     FupDataUnit,
@@ -21,7 +22,7 @@ from app.models.fup import (
     FupRule,
 )
 from app.services import catalog as catalog_service
-from app.services import control_registry
+from app.services import control_registry, scheduler_config
 from app.services.common import coerce_uuid, validate_enum
 from app.services.db_session_adapter import db_session_adapter
 from app.services.fup import (
@@ -29,6 +30,7 @@ from app.services.fup import (
     CloneFupRulesCommand,
     DeleteFupRuleCommand,
     FupPolicySettings,
+    FupRuleEngineError,
     FupRulePatch,
     FupRuleSpec,
     UpdateFupPolicyCommand,
@@ -65,6 +67,7 @@ DATA_UNIT_LABELS = {
 
 ACTION_LABELS = {
     "reduce_speed": "Reduce Speed",
+    "increase_speed": "Increase Speed",
     "block": "Block",
     "notify": "Notify Only",
 }
@@ -133,6 +136,10 @@ def fup_context(request: Request, db: Session, offer_id: str) -> dict:
         "direction_labels": DIRECTION_LABELS,
         "data_unit_labels": DATA_UNIT_LABELS,
         "action_labels": ACTION_LABELS,
+        "max_speed_increase_percent": MAX_SPEED_INCREASE_PERCENT,
+        "fup_evaluation_interval_seconds": scheduler_config.fup_evaluation_interval_seconds(
+            db=db
+        ),
     }
 
 
@@ -259,6 +266,26 @@ def _guard_submonthly_period(db: Session, consumption_period: str) -> None:
         )
 
 
+def _time_only(action: str, raw: str) -> bool:
+    """Only a boost may explicitly opt out of usage accounting."""
+    if action != FupAction.increase_speed.value:
+        return False
+    value = raw.strip()
+    return not value or (
+        value.count(".") <= 1 and "0" in value and not value.strip("0.")
+    )
+
+
+def _parse_speed_increase(raw: str) -> float:
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise FupRuleEngineError(
+            code="access.fup_rule_engine.invalid_rule",
+            message="Enter a numeric speed increase percentage.",
+        ) from exc
+
+
 def _parse_threshold_amount(raw: str) -> float:
     """Parse a FUP threshold, rejecting anything non-positive.
 
@@ -318,14 +345,26 @@ def handle_add_rule(
     """
     name = str(form.get("name", "")).strip()
     consumption_period = str(form.get("consumption_period", "monthly"))
-    _guard_submonthly_period(db, consumption_period)
     direction = str(form.get("direction", "up_down"))
     threshold_amount_raw = str(form.get("threshold_amount", "0"))
     threshold_unit = str(form.get("threshold_unit", "gb"))
     action = str(form.get("action", "reduce_speed"))
     speed_reduction_raw = str(form.get("speed_reduction_percent", ""))
 
-    threshold_amount = _parse_threshold_amount(threshold_amount_raw)
+    # The rule owner checks the final active increase on create, edit and clone.
+    if action != FupAction.increase_speed.value:
+        _guard_submonthly_period(db, consumption_period)
+    threshold_amount = (
+        0.0
+        if _time_only(action, threshold_amount_raw)
+        else _parse_threshold_amount(threshold_amount_raw)
+    )
+
+    speed_increase_percent = (
+        _parse_speed_increase(str(form.get("speed_increase_percent", "")))
+        if action == FupAction.increase_speed.value
+        else None
+    )
 
     speed_reduction_percent: float | None = None
     if action == "reduce_speed" and speed_reduction_raw:
@@ -355,6 +394,7 @@ def handle_add_rule(
                 threshold_unit=threshold_unit,
                 action=action,
                 speed_reduction_percent=speed_reduction_percent,
+                speed_increase_percent=speed_increase_percent,
                 sort_order=sort_order,
                 time_start=time_start,
                 time_end=time_end,
@@ -386,26 +426,35 @@ def handle_update_rule(
     if name:
         kwargs["name"] = name
 
+    action = str(form.get("action", ""))
+    threshold_amount_raw = str(form.get("threshold_amount", ""))
+    time_only = "threshold_amount" in form and _time_only(action, threshold_amount_raw)
     consumption_period = str(form.get("consumption_period", ""))
     if consumption_period:
-        _guard_submonthly_period(db, consumption_period)
+        if action != FupAction.increase_speed.value:
+            _guard_submonthly_period(db, consumption_period)
         kwargs["consumption_period"] = consumption_period
 
     direction = str(form.get("direction", ""))
     if direction:
         kwargs["direction"] = direction
 
-    threshold_amount_raw = str(form.get("threshold_amount", ""))
-    if threshold_amount_raw:
+    if time_only:
+        kwargs["threshold_amount"] = 0.0
+    elif threshold_amount_raw:
         kwargs["threshold_amount"] = _parse_threshold_amount(threshold_amount_raw)
 
     threshold_unit = str(form.get("threshold_unit", ""))
     if threshold_unit:
         kwargs["threshold_unit"] = threshold_unit
 
-    action = str(form.get("action", ""))
     if action:
         kwargs["action"] = action
+        kwargs["speed_increase_percent"] = (
+            _parse_speed_increase(str(form.get("speed_increase_percent", "")))
+            if action == FupAction.increase_speed.value
+            else None
+        )
 
     speed_reduction_raw = str(form.get("speed_reduction_percent", ""))
     if action == "reduce_speed" and speed_reduction_raw:
@@ -445,6 +494,7 @@ def handle_update_rule(
                 threshold_unit=kwargs.get("threshold_unit"),
                 action=kwargs.get("action"),
                 speed_reduction_percent=kwargs.get("speed_reduction_percent"),
+                speed_increase_percent=kwargs.get("speed_increase_percent"),
                 time_start=kwargs.get("time_start"),
                 time_end=kwargs.get("time_end"),
                 enabled_by_rule_id=kwargs.get("enabled_by_rule_id"),
@@ -565,7 +615,8 @@ def preview_rule_impact(
 ) -> dict[str, object]:
     """Read-only blast-radius preview for a draft FUP rule (no side effects).
 
-    Counts how many ACTIVE subscribers on ``offer_id`` already meet/exceed the
+    Time-only increases report potential reach without a usage scan.
+    For threshold rules, counts how many ACTIVE subscribers already meet the
     draft threshold in the rule's consumption window RIGHT NOW — i.e. how many
     the rule would immediately throttle/block/notify the moment it is saved. This
     surfaces the known footgun (a bad threshold that hits everyone) before save.
@@ -581,10 +632,11 @@ def preview_rule_impact(
     # Soft-validate the draft params so the UI can render the message inline
     # instead of a hard 4xx (mirrors ``simulate_offer_fup``'s {"error": ...}).
     try:
-        amount = float(threshold_amount)
+        time_only = _time_only(action, threshold_amount)
+        amount = 0.0 if time_only else float(threshold_amount)
     except (TypeError, ValueError):
         return {"error": f"Threshold must be a number (got {threshold_amount!r})."}
-    if not math.isfinite(amount) or amount <= 0:
+    if not math.isfinite(amount) or (amount <= 0 and not time_only):
         return {"error": "Threshold must be a positive number."}
     try:
         validate_enum(threshold_unit, FupDataUnit, "threshold_unit")
@@ -605,6 +657,16 @@ def preview_rule_impact(
         .filter(Subscription.status == SubscriptionStatus.active)
         .scalar()
     ) or 0
+
+    if time_only:
+        # Potential reach only. Local time, prerequisites and restrictions are
+        # checked by enforcement. No usage scan is needed for this rule.
+        return {
+            "time_only": True,
+            "total_active_on_offer": int(total_active),
+            "action": action,
+            "direction": direction,
+        }
 
     # Bounded scan: evaluate at most ``scan_cap`` subs so a huge offer can't hang.
     subs = (

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import Subscription
+from app.models.fup import FupDirection
 from app.models.fup_state import FupActionStatus, FupState
 from app.services.domain_errors import DomainError
 from app.services.events import EventType, emit_event
@@ -45,6 +46,35 @@ def _aware(value: datetime, *, field: str) -> datetime:
             f"{field.replace('_', ' ').title()} must be timezone-aware.",
         )
     return value
+
+
+@dataclass(frozen=True, slots=True)
+class FupBoost:
+    rule_id: UUID
+    percent: float
+    direction: FupDirection
+    until: datetime
+
+    def __post_init__(self) -> None:
+        _aware(self.until, field="boost_until")
+
+    def matches(self, state: FupState) -> bool:
+        until = state.boost_until
+        if until is not None and until.tzinfo is None:
+            until = until.replace(tzinfo=UTC)
+        return (
+            state.boost_rule_id,
+            state.boost_percent,
+            state.boost_direction,
+            until,
+        ) == (self.rule_id, self.percent, self.direction, self.until)
+
+
+@dataclass(frozen=True, slots=True)
+class SetFupBoost:
+    subscription_id: UUID
+    offer_id: UUID
+    boost: FupBoost | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,11 +114,14 @@ def _locked_subscription(db: Session, subscription_id: UUID) -> Subscription:
     return subscription
 
 
-def _locked_state(db: Session, subscription_id: UUID) -> FupState | None:
+def _locked_state(
+    db: Session, subscription_id: UUID, *, refresh: bool = False
+) -> FupState | None:
     return db.scalar(
         select(FupState)
         .where(FupState.subscription_id == subscription_id)
         .with_for_update()
+        .execution_options(populate_existing=refresh)
     )
 
 
@@ -106,6 +139,19 @@ def _get_or_create(
     state = _locked_state(db, subscription.id)
     if state is not None:
         if state.offer_id != offer_id:
+            # A previous offer's clock-only row can be reused after restoration.
+            # Never overwrite evidence of a restriction or usage action.
+            if (
+                state.action_status == FupActionStatus.none
+                and state.boost_until is None
+                and state.active_rule_id is None
+                and state.original_profile_id is None
+                and state.throttle_profile_id is None
+                and state.cap_resets_at is None
+                and state.last_evaluated_at is None
+            ):
+                state.offer_id = offer_id
+                return state
             raise _error(
                 "state_offer_mismatch",
                 "Existing FUP runtime state has conflicting offer evidence.",
@@ -152,11 +198,42 @@ class FupStateManager:
         )
 
     @staticmethod
-    def get_for_update(db: Session, subscription_id: UUID | str) -> FupState | None:
+    def get_for_update(
+        db: Session, subscription_id: UUID | str, *, refresh: bool = False
+    ) -> FupState | None:
         """Lock the subscription and its existing state for an owner decision."""
         resolved_id = _uuid(subscription_id, field="subscription_id")
         _locked_subscription(db, resolved_id)
-        return _locked_state(db, resolved_id)
+        # Discovery can leave a cached instance from before another sweep
+        # committed. Decide using the current row under the subscription lock.
+        return _locked_state(db, resolved_id, refresh=refresh)
+
+    @staticmethod
+    def set_boost(db: Session, command: SetFupBoost) -> bool:
+        """Project only a changed entitlement, independently of usage warnings."""
+        subscription = _locked_subscription(db, command.subscription_id)
+        boost = command.boost
+        if boost is None:
+            state = _locked_state(db, subscription.id)
+            if state is None or state.boost_until is None:
+                return False
+            state.boost_rule_id = None
+            state.boost_percent = None
+            state.boost_direction = None
+            state.boost_until = None
+        else:
+            state = _get_or_create(
+                db, subscription=subscription, offer_id=command.offer_id
+            )
+            if boost.matches(state):
+                return False
+            state.boost_rule_id = boost.rule_id
+            state.boost_percent = boost.percent
+            state.boost_direction = boost.direction
+            state.boost_until = boost.until
+        _emit_transition(db, state, transition="boost_changed")
+        db.flush()
+        return True
 
     @staticmethod
     def apply_action(db: Session, command: ApplyFupRuntimeState) -> FupState:
@@ -255,12 +332,16 @@ class FupStateManager:
 
     @staticmethod
     def list_pending_reset(db: Session, before: datetime) -> list[FupState]:
-        """List active states whose canonical cap reset is due."""
+        """Discover each due subscription once, even if both clocks expired."""
         _aware(before, field="before")
         stmt = select(FupState).where(
-            FupState.cap_resets_at.isnot(None),
-            FupState.cap_resets_at <= before,
-            FupState.action_status != FupActionStatus.none,
+            or_(
+                FupState.boost_until <= before,
+                and_(
+                    FupState.cap_resets_at <= before,
+                    FupState.action_status != FupActionStatus.none,
+                ),
+            )
         )
         return list(db.scalars(stmt).all())
 
