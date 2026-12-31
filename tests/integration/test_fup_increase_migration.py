@@ -1,10 +1,8 @@
 """Exercise the FUP increase expansion on the real PostgreSQL predecessor."""
 
-from collections.abc import Callable
 from pathlib import Path
 
 import psycopg
-import pytest
 from alembic.config import Config
 from sqlalchemy.engine import URL
 
@@ -13,29 +11,35 @@ from alembic import command
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("existing_install", [False, True])
 def test_fup_increase_migration_preserves_actions_and_restoration_links(
-    cloned_database: Callable[[str], URL],
-    existing_install: bool,
+    fresh_migration_database: URL,
 ) -> None:
-    target = cloned_database("715_bulk_history_query_indexes")
-    dsn = target.set(drivername="postgresql").render_as_string(hide_password=False)
-    if existing_install:
-        # Revision 001 builds from current metadata. Recreate pre-upgrade columns.
-        with psycopg.connect(dsn) as db:
-            db.execute(
-                "ALTER TABLE fup_rules DROP COLUMN IF EXISTS speed_increase_percent"
-            )
-            db.execute(
-                """ALTER TABLE fup_states
-                DROP COLUMN IF EXISTS boost_rule_id,
-                DROP COLUMN IF EXISTS boost_percent,
-                DROP COLUMN IF EXISTS boost_direction,
-                DROP COLUMN IF EXISTS boost_until"""
-            )
+    dsn = fresh_migration_database.set(drivername="postgresql").render_as_string(
+        hide_password=False
+    )
     config = Config(str(ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(ROOT / "alembic"))
     command.upgrade(config, "716_fup_increase_speed")
+    _assert_schema(dsn)
+
+    # The fresh chain starts from current metadata. Remove the expansion
+    # before repeating the upgrade from an existing pre-increase schema.
+    command.downgrade(config, "715_bulk_history_query_indexes")
+    with psycopg.connect(dsn) as db:
+        assert (
+            db.execute(
+                """SELECT column_name FROM information_schema.columns
+               WHERE table_schema='public' AND
+               ((table_name='fup_rules' AND column_name='speed_increase_percent')
+               OR (table_name='fup_states' AND column_name LIKE 'boost_%'))"""
+            ).fetchall()
+            == []
+        )
+    command.upgrade(config, "716_fup_increase_speed")
+    _assert_schema(dsn)
+
+
+def _assert_schema(dsn: str) -> None:
     with psycopg.connect(dsn) as db:
         assert db.execute(
             "SELECT unnest(enum_range(NULL::fupaction))::text"

@@ -19,8 +19,11 @@ import os
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from uuid import uuid4
 
+import psycopg
 import pytest
+from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
@@ -199,3 +202,33 @@ def cloned_database(
         for clone in clones:
             assert clone.database
             template_database.drop_database(template_base_url, clone.database)
+
+
+@pytest.fixture
+def fresh_migration_database(
+    template_base_url: URL, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[URL]:
+    """Replay the real chain from an empty disposable PostgreSQL database."""
+    from app import config as app_config
+
+    name = "dotmac_test_migration_" + uuid4().hex
+    maintenance = template_base_url.set(drivername="postgresql", database="postgres")
+    with psycopg.connect(
+        maintenance.render_as_string(hide_password=False), autocommit=True
+    ) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    target = template_base_url.set(database=name)
+    monkeypatch.setattr(
+        app_config,
+        "settings",
+        replace(
+            app_config.settings,
+            database_url=target.render_as_string(hide_password=False),
+            migration_database_url=target.render_as_string(hide_password=False),
+        ),
+    )
+    try:
+        template_database.bootstrap_database_local_prerequisites(target)
+        yield target
+    finally:
+        template_database.drop_database(template_base_url, name)
