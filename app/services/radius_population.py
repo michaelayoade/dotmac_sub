@@ -20,12 +20,10 @@ import hmac
 import json
 import logging
 import sys
-from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
-from uuid import UUID
 
 import psycopg
 from sqlalchemy import (
@@ -40,7 +38,7 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import joinedload
 
 from app.db import SessionLocal
 from app.models.catalog import (
@@ -678,7 +676,6 @@ def populate(
     source_db=None,
     include_expected_fingerprints: bool = False,
     include_projection_plan: bool = False,
-    _active_rates: list[ProjectedActiveRate] | None = None,
 ) -> dict[str, object]:
     """Project the authoritative subscriber state to every configured target.
 
@@ -785,14 +782,6 @@ def populate(
                 Subscription.login.in_(requested_usernames)
             )
         rows = db.execute(subscription_statement).unique().scalars().all()
-        # A deterministic winner for authentication does not establish which
-        # subscription owns a live session when a login has multiple candidates.
-        excluded_rates: set[str] = set()
-        if _active_rates is not None:
-            candidates = Counter(row.login for row in rows if row.login)
-            excluded_rates.update(
-                name for name, count in candidates.items() if count > 1
-            )
         stats["subscriptions_considered"] = len(rows)
         logger.info(
             "considering %d active/blocked subscriptions with a login", len(rows)
@@ -833,7 +822,6 @@ def populate(
         rate_owner_ctx = access_rate_profile.RateContext.load(
             db, cohort_subscription_ids if scoped else None
         )
-        rate_evaluated_at = datetime.now(UTC)
 
         # Pre-fetch additional routed IP blocks,
         # keyed by subscriber_id, so each user's Framed-Routes are O(1) in the
@@ -1167,18 +1155,7 @@ def populate(
             # Credential-level profile (throttle/FUP) takes precedence over the
             # subscription profile, so an applied throttle actually shapes the
             # radreply instead of being reverted to full offer speed each sweep.
-            owner_rate = access_rate_profile.derive(
-                rate_owner_ctx,
-                sub,
-                cred,
-                now=rate_evaluated_at,
-                include_schedule=not normal_projection.blocked,
-            )
-            if _active_rates is not None and (
-                owner_rate.plan_ambiguous
-                or owner_rate.layer != access_rate_profile.RateLayer.plan
-            ):
-                excluded_rates.add(login)
+            owner_rate = access_rate_profile.derive(rate_owner_ctx, sub, cred)
             plan_owner_rate = access_rate_profile.derive(
                 rate_owner_ctx, sub, cred, include_enforcement=False
             )
@@ -1378,13 +1355,6 @@ def populate(
     if any(not outcome["ok"] for outcome in outcomes):
         raise RadiusProjectionIncomplete(outcomes)
 
-    if _active_rates is not None:
-        # Publish evidence only after every target committed. An unbuildable
-        # customer affects that login alone, even if other logins succeeded.
-        _active_rates.extend(
-            _active_rate_evidence(work, excluded=excluded_rates | unbuildable_usernames)
-        )
-
     log_stats = {
         key: value
         for key, value in stats.items()
@@ -1392,65 +1362,6 @@ def populate(
     }
     logger.info("done: %s", log_stats)
     return stats
-
-
-@dataclass(frozen=True, slots=True)
-class ProjectLoginRates:
-    """Scope one projection to a nonempty set of exact logins."""
-
-    usernames: frozenset[str]
-
-    def __post_init__(self) -> None:
-        if not self.usernames or any(not name.strip() for name in self.usernames):
-            raise ValueError("Nonempty logins are required for rate projection")
-
-
-@dataclass(frozen=True, slots=True)
-class ProjectedActiveRate:
-    """Evidence for an ordinary active login after all targets succeeded."""
-
-    username: str
-    subscription_id: UUID
-    rate_limit: str
-
-
-def _active_rate_evidence(
-    work: Iterable[RadiusProjectionWorkItem], *, excluded: set[str]
-) -> tuple[ProjectedActiveRate, ...]:
-    receipts: list[ProjectedActiveRate] = []
-    for item in work:
-        if (
-            item.username in excluded
-            or item.blocked
-            or item.status != SubscriptionStatus.active
-            or item.mode != "active"
-            or item.test_access is not None
-            or not item.subscription_id
-        ):
-            continue
-        rate = _reply_rate(item.reply_attrs)
-        if not rate:
-            continue
-        try:
-            subscription_id = UUID(item.subscription_id)
-        except ValueError:
-            continue
-        receipts.append(ProjectedActiveRate(item.username, subscription_id, rate))
-    return tuple(receipts)
-
-
-def project_login_rates(
-    db: Session, *, command: ProjectLoginRates
-) -> tuple[ProjectedActiveRate, ...]:
-    """Project the cohort once. Only returned logins qualify for live changes."""
-    receipts: list[ProjectedActiveRate] = []
-    populate(
-        dry_run=False,
-        only_usernames=set(command.usernames),
-        source_db=db,
-        _active_rates=receipts,
-    )
-    return tuple(receipts)
 
 
 def reconcile_usernames(

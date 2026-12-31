@@ -18,9 +18,6 @@ from app.services.settings_spec import (
     resolve_integer,
     resolve_string,
 )
-from app.services.speed_schedule import (
-    RECOVERY_SECONDS as SPEED_SCHEDULE_RECOVERY_SECONDS,
-)
 from app.timezone import APP_TIMEZONE_NAME
 
 logger = logging.getLogger(__name__)
@@ -720,13 +717,6 @@ def build_beat_schedule() -> dict:
             task_name="app.tasks.usage.meter_usage_into_quota",
             enabled=usage_admission_enabled,
             interval_seconds=usage_metering_interval_seconds,
-        )
-        _sync_scheduled_task(
-            session,
-            name="speed_schedule_reconciliation",
-            task_name="app.tasks.radius.reconcile_speed_schedules",
-            enabled=True,
-            interval_seconds=SPEED_SCHEDULE_RECOVERY_SECONDS,
         )
         # Evaluate FUP rules against the metered usage and apply / auto-lift
         # throttle/block. Keep this separate from daily usage rating; capped

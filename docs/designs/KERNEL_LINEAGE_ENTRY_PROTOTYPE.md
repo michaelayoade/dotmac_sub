@@ -14,10 +14,9 @@ caller-owned transaction; the participant never completes it.
 
 ## Bound source and artifact
 
-The disposable entry fixture requires Sub head `716_catalog_speed_schedule`.
-That revision adds the offer speed schedule, per-subscription reconciliation
-state and retry index. The preceding revision 715 added the bulk-history
-indexes. The original source and
+The disposable entry fixture requires Sub head `715_bulk_history_query_indexes`.
+That revision adds the bulk-history job ledger where absent and two lookup
+indexes without changing the Kernel table collision set. The original source and
 artifact measurements below describe the lineage proof at its initial checkpoint.
 
 The source checkpoint is Sub

@@ -53,11 +53,9 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import ValidationError
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
@@ -68,7 +66,6 @@ from app.models.catalog import (
     OfferRadiusProfile,
     RadiusProfile,
     Subscription,
-    SubscriptionStatus,
 )
 from app.models.domain_settings import SettingDomain
 from app.models.fup_state import FupActionStatus, FupState
@@ -76,7 +73,6 @@ from app.models.subscription_change import (
     SubscriptionChangeExecutionState,
     SubscriptionChangeRequest,
 )
-from app.services.speed_schedule import MAX_SPEED_MBPS, SpeedSchedule, adjusted_mbps
 
 logger = logging.getLogger(__name__)
 
@@ -716,49 +712,12 @@ def plan_profile_for(
     return ctx.profiles.get(chosen), True
 
 
-def _scheduled_ceiling(base: str, schedule: SpeedSchedule, now: datetime) -> str:
-    """Change only the NAS upload/download ceiling, preserving burst and CIR."""
-    if not schedule.active_at(now):
-        return base
-    speed = parse_rate_limit_speed_mbps(base)
-    if speed is None or speed.upload_mbps is None or speed.download_mbps is None:
-        return base
-    tokens: list[str] = []
-    for rate, amount in (
-        (speed.upload_mbps, schedule.upload),
-        (speed.download_mbps, schedule.download),
-    ):
-        if rate <= 0:
-            return base
-        target = Decimal(str(adjusted_mbps(float(rate), amount, schedule.method)))
-        # A later tariff change may have overtaken a previously valid fixed boost.
-        if (
-            not target.is_finite()
-            or target < rate
-            or target > Decimal(str(MAX_SPEED_MBPS))
-        ):
-            return base
-        bps = int(target * 1_000_000)
-        if bps <= 0 or bps < rate * 1_000_000:
-            return base
-        if bps % 1_000_000 == 0:
-            tokens.append(f"{bps // 1_000_000}M")
-        elif bps % 1_000 == 0:
-            tokens.append(f"{bps // 1_000}k")
-        else:
-            tokens.append(str(bps))
-    adjusted = base.replace(base.split()[0], "/".join(tokens), 1)
-    return adjusted if len(adjusted) <= 255 else base
-
-
 def derive(
     ctx: RateContext,
     subscription: Subscription,
     credential: AccessCredential | None,
     *,
     include_enforcement: bool = True,
-    include_schedule: bool = True,
-    now: datetime | None = None,
 ) -> EffectiveRate:
     """Pure derivation of the effective rate from recorded state."""
     offer = subscription.offer
@@ -828,27 +787,9 @@ def derive(
             )
 
     links = ctx.links_by_offer.get(subscription.offer_id, [])
-    ceiling = rate_limit_for(plan_profile, offer, RateLayer.plan)
-    if (
-        include_enforcement
-        and include_schedule
-        and not ambiguous
-        and ceiling
-        and offer is not None
-        and getattr(offer, "speed_schedule", None)
-        and subscription.status == SubscriptionStatus.active
-        and fup_state is None
-        and staged is None
-    ):
-        try:
-            schedule = SpeedSchedule.model_validate(offer.speed_schedule)
-        except ValidationError:
-            logger.warning("Invalid speed schedule for offer %s", subscription.offer_id)
-        else:
-            ceiling = _scheduled_ceiling(ceiling, schedule, now or datetime.now(UTC))
     return EffectiveRate(
         profile=plan_profile,
-        rate_limit=ceiling,
+        rate_limit=rate_limit_for(plan_profile, offer, RateLayer.plan),
         layer=RateLayer.plan,
         source_ref=(
             f"offer_radius_profiles:{subscription.offer_id}"
@@ -939,20 +880,13 @@ def resolve_effective_rate(
     credential: AccessCredential | None = None,
     *,
     include_enforcement: bool = True,
-    include_schedule: bool = True,
-    now: datetime | None = None,
 ) -> EffectiveRate:
     """Derive one subscription's effective rate (read-only, flush-free)."""
     if credential is None and include_enforcement:
         credential = active_credential_for(db, subscription)
     ctx = RateContext.load(db, [subscription.id])
     return derive(
-        ctx,
-        subscription,
-        credential,
-        include_enforcement=include_enforcement,
-        include_schedule=include_schedule,
-        now=now,
+        ctx, subscription, credential, include_enforcement=include_enforcement
     )
 
 

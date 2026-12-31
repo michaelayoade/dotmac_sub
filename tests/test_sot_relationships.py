@@ -889,16 +889,7 @@ def test_domain_sot_relationships_encode_cross_domain_dependencies() -> None:
         "access.radius_reject",
         "access.radius_target_registry",
         "access.test_connection",
-        "access.rate_profile",
         "control.settings_spec",
-    )
-    assert sot_relationships.dependencies_for("access.rate_profile") == (
-        "catalog.speed_schedule",
-        "service_intent.catalog_policy",
-        "access.fup_runtime_state",
-        "control.settings_spec",
-        "financial.dunning",
-        "service_intent.subscription_change_execution",
     )
     assert sot_relationships.dependencies_for("communications.intents") == (
         "communications.channel_policy",

@@ -1,7 +1,5 @@
 import logging
-from datetime import UTC, datetime, timedelta
-from time import monotonic
-from uuid import UUID
+from datetime import UTC, datetime
 
 from sqlalchemy.exc import OperationalError
 
@@ -12,120 +10,6 @@ from app.tasks._postgres_lock import postgres_session_advisory_lock
 
 logger = logging.getLogger(__name__)
 SessionLocal = db_session_adapter.create_session
-
-
-def _wake_speed_worker(when: datetime, *, retry_only: bool, until: int | None) -> None:
-    from app.services.queue_adapter import enqueue_task
-
-    result = enqueue_task(
-        task_name="app.tasks.radius.reconcile_speed_schedules",
-        kwargs={"retry_only": retry_only, "until": until},
-        eta=when,
-    )
-    if not result.queued:
-        logger.warning("Speed wake-up unavailable; scheduled recovery remains active")
-
-
-@celery_app.task(name="app.tasks.radius.reconcile_speed_schedules")
-def reconcile_speed_schedules(
-    *, retry_only: bool = False, until: int | None = None
-) -> dict[str, int]:
-    """Handle a committed edit, boundary, retry or periodic recovery."""
-    from app.services import speed_schedule_worker as worker
-    from app.services.speed_schedule import RECOVERY_SECONDS
-    from app.services.speed_schedule_wakeup import next_speed_wakeup
-
-    with postgres_session_advisory_lock(0x535045454453) as acquired:
-        now = datetime.now(UTC)
-        if not acquired:
-            # A long sweep can straddle the end of a boost. Revisit earlier pages.
-            _wake_speed_worker(
-                now + timedelta(seconds=30), retry_only=retry_only, until=until
-            )
-            return {"overlap": 1}
-        with db_session_adapter.read_session() as db:
-            sweep = worker.plan_sweep(db=db, now=now, retry_only=retry_only)
-            boundary = next_speed_wakeup(db=db, now=now) if sweep.expected else None
-        # Bound each ETA chain to the recovery interval that started it.
-        horizon = (
-            until if until is not None else int(now.timestamp()) + RECOVERY_SECONDS
-        )
-        if boundary is not None and boundary.timestamp() <= horizon:
-            _wake_speed_worker(boundary, retry_only=False, until=horizon)
-
-        started = monotonic()
-        candidates = failed = idle_count = 0
-        after: UUID | None = None
-        while True:
-            with db_session_adapter.read_session() as db:
-                page = worker.pending_subscriptions(db=db, sweep=sweep, after=after)
-            if not page:
-                break
-            after = page[-1]
-            candidates += len(page)
-            try:
-                with db_session_adapter.owner_command_session() as db:
-                    prepared = worker.prepare_page(db=db, ids=page)
-            except Exception as exc:
-                logger.error("Speed preparation failed (%s)", type(exc).__name__)
-                failed += len(page)
-                continue
-            if not prepared:
-                continue
-            try:
-                with db_session_adapter.owner_command_session() as db:
-                    receipts = worker.project_page(db=db, ids=prepared)
-            except Exception as exc:
-                logger.error("Speed projection failed (%s)", type(exc).__name__)
-                receipts = ()
-            idle: frozenset[UUID] = frozenset()
-            if receipts:
-                try:
-                    with db_session_adapter.owner_command_session() as db:
-                        idle = worker.finish_idle_page(db=db, receipts=receipts)
-                except Exception as exc:
-                    logger.warning(
-                        "Rechecking speed sessions individually (%s)",
-                        type(exc).__name__,
-                    )
-            idle_count += len(idle)
-            evidence = {item.subscription_id: item for item in receipts}
-            for subscription_id in prepared:
-                if subscription_id in idle:
-                    continue
-                try:
-                    with db_session_adapter.owner_command_session() as db:
-                        outcome = worker.reconcile_speed_schedule(
-                            db=db,
-                            subscription_id=subscription_id,
-                            projected=evidence.get(subscription_id),
-                        )
-                    failed += int(outcome == worker.Outcome.retry)
-                except Exception as exc:
-                    logger.error(
-                        "Speed reconciliation failed for %s (%s)",
-                        subscription_id,
-                        type(exc).__name__,
-                    )
-                    failed += 1
-            if len(page) < worker.PAGE_SIZE:
-                break
-        if failed:
-            logger.warning("Speed schedules awaiting retry: %d", failed)
-        if candidates or not retry_only:
-            with db_session_adapter.read_session() as db:
-                retry = worker.next_retry(db=db, now=datetime.now(UTC))
-            if retry is not None:
-                _wake_speed_worker(retry, retry_only=True, until=None)
-        if candidates:
-            logger.info(
-                "Speed reconciliation candidates=%d idle=%d failed=%d seconds_per_1000=%.3f",
-                candidates,
-                idle_count,
-                failed,
-                (monotonic() - started) * 1000 / candidates,
-            )
-        return {"candidates": candidates, "failed": failed}
 
 
 @celery_app.task(name="app.tasks.radius.reap_radacct_ghosts")

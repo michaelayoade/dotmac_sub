@@ -966,9 +966,3 @@ def test_notification_guidance_explains_bulk_history_and_recipient_filters() -> 
     assert "provider acceptance is not confirmed delivery" in text
     assert "Filters apply before pagination" in text
     assert "summary totals always cover the complete send" in text
-
-
-def test_catalog_speed_schedule_instructions() -> None:
-    guide = guidance_for_path("/admin/catalog/speed-schedules")
-    assert guide is not None
-    assert any("Speed Schedules" in step for step in guide.steps)

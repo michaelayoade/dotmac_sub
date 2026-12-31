@@ -43,7 +43,7 @@ def _radius_auth_writers() -> set[str]:
             continue
         src = path.read_text(encoding="utf-8", errors="replace")
         if _RAW_SQL_WRITE.search(src) or _CORE_WRITE.search(src):
-            writers.add(path.relative_to(PROJECT_ROOT).as_posix())
+            writers.add(str(path.relative_to(PROJECT_ROOT)))
     return writers
 
 

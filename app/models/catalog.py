@@ -613,9 +613,6 @@ class CatalogOffer(Base):
     )
     with_vat: Mapped[bool] = mapped_column(Boolean, default=False)
     vat_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
-    speed_schedule: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB(none_as_null=True), nullable=True
-    )
     speed_download_mbps: Mapped[int | None] = mapped_column(Integer)
     speed_upload_mbps: Mapped[int | None] = mapped_column(Integer)
     guaranteed_speed_limit_at: Mapped[int | None] = mapped_column(Integer)
@@ -1586,30 +1583,6 @@ class RadiusAttribute(Base):
     value: Mapped[str] = mapped_column(String(255), nullable=False)
 
     profile = relationship("RadiusProfile", back_populates="attributes")
-
-
-class SpeedScheduleState(Base):
-    """Last attempted projection. Never the source of a subscriber's speed."""
-
-    __tablename__ = "speed_schedule_states"
-
-    subscription_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("subscriptions.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC),
-        nullable=False,
-    )
-    error: Mapped[str | None] = mapped_column(Text)
-    failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    retry_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), index=True
-    )
 
 
 class OfferRadiusProfile(Base):
