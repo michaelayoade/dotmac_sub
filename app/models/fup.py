@@ -41,9 +41,9 @@ MAX_SPEED_INCREASE_PERCENT = 1000
 
 class FupAction(enum.Enum):
     reduce_speed = "reduce_speed"
-    increase_speed = "increase_speed"
     block = "block"
     notify = "notify"
+    increase_speed = "increase_speed"
 
 
 class FupDataUnit(enum.Enum):
