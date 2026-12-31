@@ -955,18 +955,47 @@ def _emit_fup_notifications(session: Session, pending: list[dict]) -> int:
     return sent
 
 
+def _reset_due(deadline: datetime | None, evaluated_at: datetime) -> bool:
+    if deadline is None:
+        return False
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=UTC)
+    return deadline <= evaluated_at
+
+
 def _lift_expired_subscription(
     db: Session,
     command: LiftExpiredFupSubscriptionCommand,
 ) -> bool:
     from app.services.enforcement import lift_fup_enforcement
 
+    # The discovery read is outside the command. Recheck each independent
+    # deadline under lock so a renewal or a later restriction survives.
+    state = fup_state_service.fup_state.get_for_update(
+        db=db, subscription_id=command.subscription_id, refresh=True
+    )
+    if state is None:
+        return False
+    removed_boost = False
+    if _reset_due(state.boost_until, command.evaluated_at):
+        removed_boost = fup_state_service.fup_state.set_boost(
+            db=db,
+            command=SetFupBoost(
+                subscription_id=command.subscription_id,
+                offer_id=state.offer_id,
+                boost=None,
+            ),
+        )
+    if state.action_status is FupActionStatus.none or not _reset_due(
+        state.cap_resets_at, command.evaluated_at
+    ):
+        return removed_boost
     result = lift_fup_enforcement(
         db,
         str(command.subscription_id),
         evaluated_at=command.evaluated_at,
     )
-    return bool(result.get("lifted"))
+    return removed_boost or bool(result.get("lifted"))
 
 
 def lift_expired_fup_subscription(

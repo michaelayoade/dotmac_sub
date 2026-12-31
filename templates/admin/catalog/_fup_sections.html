@@ -10,11 +10,25 @@
     <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">100 doubles the selected direction. Choose Upload + Download for both.</p>
 </div>
 {% endmacro %}
+{% macro increase_timing() %}
+    windowStart: NaN,
+    windowEnd: NaN,
+    get shortWindow() {
+        const day = 86400000;
+        const duration = (this.windowEnd - this.windowStart + day) % day;
+        return duration > 0 && duration <= {{ fup_evaluation_interval_seconds }} * 1000;
+    },
+{% endmacro %}
 {% macro increase_help() %}
 <p x-show="ruleAction === 'increase_speed'" x-cloak class="text-sm text-slate-600 dark:text-slate-300">
     Leave the threshold blank for a time-only increase. Set both times in the subscriber’s local time.
     Active days select when a window starts. A 22:00–05:00 window ends the following morning.
     Usage limits and payment restrictions still apply.
+    FUP checks are scheduled every {{ fup_evaluation_interval_seconds }} seconds.
+    Speed changes can lag the selected times until the next successful check.
+    <strong x-show="shortWindow" role="status" class="mt-1 block text-amber-800 dark:text-amber-300">
+        This window lasts one check interval or less. The worker may miss it entirely.
+    </strong>
 </p>
 {% endmacro %}
 <div class="space-y-6">
@@ -232,7 +246,7 @@
 
                             <template x-if="editing">
                                 <td colspan="7" class="px-3 py-3">
-                                    <form method="post" action="/admin/catalog/offers/{{ offer.id }}/fup/rules/{{ rule.id }}/update" x-data="{ ruleAction: '{{ rule.action.value }}' }" class="space-y-4">
+                                    <form method="post" action="/admin/catalog/offers/{{ offer.id }}/fup/rules/{{ rule.id }}/update" x-data="{ {{ increase_timing() }} ruleAction: '{{ rule.action.value }}' }" class="space-y-4">
                                         {% include "components/forms/csrf_input.html" %}
                                         <input type="hidden" name="return_to" value="{{ fup_return_to or ('/admin/catalog/offers/' ~ offer.id ~ '/fup') }}">
                                         {{ increase_help() }}
@@ -288,11 +302,11 @@
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Time Start</label>
-                                                <input type="time" name="time_start" :required="ruleAction === 'increase_speed'" value="{{ rule.time_start.strftime('%H:%M') if rule.time_start else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <input type="time" name="time_start" x-init="windowStart = $el.valueAsNumber" @input="windowStart = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" value="{{ rule.time_start.strftime('%H:%M') if rule.time_start else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Time End</label>
-                                                <input type="time" name="time_end" :required="ruleAction === 'increase_speed'" value="{{ rule.time_end.strftime('%H:%M') if rule.time_end else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                                <input type="time" name="time_end" x-init="windowEnd = $el.valueAsNumber" @input="windowEnd = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" value="{{ rule.time_end.strftime('%H:%M') if rule.time_end else '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Requires Rule</label>
@@ -351,6 +365,7 @@
 
     <div x-data="{
             showForm: false,
+            {{ increase_timing() }}
             ruleAction: 'reduce_speed',
             directionChosen: false,
             changeAction(action) {
@@ -459,11 +474,11 @@
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Time Start</label>
-                        <input type="time" name="time_start" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white" :placeholder="ruleAction === 'increase_speed' ? 'Required' : 'Leave empty for always'">
+                        <input type="time" name="time_start" x-init="windowStart = $el.valueAsNumber" @input="windowStart = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white" :placeholder="ruleAction === 'increase_speed' ? 'Required' : 'Leave empty for always'">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Time End</label>
-                        <input type="time" name="time_end" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                        <input type="time" name="time_end" x-init="windowEnd = $el.valueAsNumber" @input="windowEnd = $el.valueAsNumber" :required="ruleAction === 'increase_speed'" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                     </div>
                     <div class="sm:col-span-2">
                         {{ increase_help() }}

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import Subscription
@@ -114,11 +114,14 @@ def _locked_subscription(db: Session, subscription_id: UUID) -> Subscription:
     return subscription
 
 
-def _locked_state(db: Session, subscription_id: UUID) -> FupState | None:
+def _locked_state(
+    db: Session, subscription_id: UUID, *, refresh: bool = False
+) -> FupState | None:
     return db.scalar(
         select(FupState)
         .where(FupState.subscription_id == subscription_id)
         .with_for_update()
+        .execution_options(populate_existing=refresh)
     )
 
 
@@ -195,11 +198,15 @@ class FupStateManager:
         )
 
     @staticmethod
-    def get_for_update(db: Session, subscription_id: UUID | str) -> FupState | None:
+    def get_for_update(
+        db: Session, subscription_id: UUID | str, *, refresh: bool = False
+    ) -> FupState | None:
         """Lock the subscription and its existing state for an owner decision."""
         resolved_id = _uuid(subscription_id, field="subscription_id")
         _locked_subscription(db, resolved_id)
-        return _locked_state(db, resolved_id)
+        # Discovery can leave a cached instance from before another sweep
+        # committed. Decide using the current row under the subscription lock.
+        return _locked_state(db, resolved_id, refresh=refresh)
 
     @staticmethod
     def set_boost(db: Session, command: SetFupBoost) -> bool:
@@ -325,12 +332,16 @@ class FupStateManager:
 
     @staticmethod
     def list_pending_reset(db: Session, before: datetime) -> list[FupState]:
-        """List active states whose canonical cap reset is due."""
+        """Discover each due subscription once, even if both clocks expired."""
         _aware(before, field="before")
         stmt = select(FupState).where(
-            FupState.cap_resets_at.isnot(None),
-            FupState.cap_resets_at <= before,
-            FupState.action_status != FupActionStatus.none,
+            or_(
+                FupState.boost_until <= before,
+                and_(
+                    FupState.cap_resets_at <= before,
+                    FupState.action_status != FupActionStatus.none,
+                ),
+            )
         )
         return list(db.scalars(stmt).all())
 

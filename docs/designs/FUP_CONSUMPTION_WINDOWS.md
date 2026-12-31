@@ -88,6 +88,32 @@ the current rate. The rate owner ignores expired or mismatched evidence even
 before the next sweep clears it. Disabled and removed rules are reconciled on
 the next sweep, including when the policy is gone.
 
+### Timing, recovery and rollout checks
+
+The add and edit forms display the configured sweep interval, subject to the
+same 60-second minimum as the scheduler. A window lasting one interval or less
+can be missed. Allow for queue delays and check that the evaluation runner is
+enabled. The separate reset task can clear an overdue increase if the main
+sweep stalls. It rechecks both expiry times under the subscription and state
+locks, preserving a renewed increase or a restriction that is still in force.
+
+For increases and restorations, the existing delivery handler treats zero open
+sessions as success. An unresolved router, a missing usable rate or a partial
+refresh fails the handler. The event retry process recomputes the current
+rate for all currently open sessions. Check failed enforcement events after a
+router outage, including events that have exhausted retries. Compare the live
+session rate with the effective rate and use the existing event replay process
+once connectivity is restored. A successful fallback may reconnect the line.
+
+Before widening a rollout, compare normal billing job latency, pending events,
+retry counts, duration of the FUP sweep and observed start and restore delays
+on controlled lines. Stagger the start and end times across offers if a burst
+delays normal work. Pause expansion if the backlog persists through the next
+sweep or live rates fail to return to normal. The local delivery exercise in
+`tests/test_fup_transition_load.py` uses simulated persistence and routers.
+Production capacity depends on actual router latency, worker availability and
+the number of open sessions per subscriber.
+
 Apply revision 716_fup_increase_speed before deploying the readers. Wait until
 all workers are upgraded before creating rules. To roll back, disable increases,
 verify normal RADIUS rates and cleared boost fields after the sweep, then remove

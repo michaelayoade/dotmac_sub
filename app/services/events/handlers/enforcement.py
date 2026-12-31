@@ -408,6 +408,8 @@ class EnforcementHandler:
                 db,
                 str(subscription_id),
                 reason=event.event_type.value,
+                require_complete=event.event_type
+                == EventType.fup_runtime_state_changed,
             )
             logger.info(
                 "Speed change enforcement: %s sessions updated for subscription %s.",

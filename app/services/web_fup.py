@@ -22,7 +22,7 @@ from app.models.fup import (
     FupRule,
 )
 from app.services import catalog as catalog_service
-from app.services import control_registry
+from app.services import control_registry, scheduler_config
 from app.services.common import coerce_uuid, validate_enum
 from app.services.db_session_adapter import db_session_adapter
 from app.services.fup import (
@@ -137,6 +137,9 @@ def fup_context(request: Request, db: Session, offer_id: str) -> dict:
         "data_unit_labels": DATA_UNIT_LABELS,
         "action_labels": ACTION_LABELS,
         "max_speed_increase_percent": MAX_SPEED_INCREASE_PERCENT,
+        "fup_evaluation_interval_seconds": scheduler_config.fup_evaluation_interval_seconds(
+            db=db
+        ),
     }
 
 

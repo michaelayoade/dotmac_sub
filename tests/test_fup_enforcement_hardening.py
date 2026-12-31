@@ -187,6 +187,11 @@ def _run_safety_net(*, lift_results):
     states = [MagicMock(subscription_id=uuid4()) for _ in lift_results]
     fup_state_mock = MagicMock()
     fup_state_mock.list_pending_reset.return_value = states
+    fup_state_mock.get_for_update.return_value = MagicMock(
+        action_status=FupActionStatus.throttled,
+        cap_resets_at=datetime.now(UTC) - timedelta(minutes=1),
+        boost_until=None,
+    )
     lift_mock = MagicMock(side_effect=lift_results)
 
     with (

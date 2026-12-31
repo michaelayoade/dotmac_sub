@@ -8,8 +8,10 @@ from starlette.datastructures import FormData
 from starlette.requests import Request
 
 from app.models.catalog import CatalogOffer
+from app.models.domain_settings import DomainSetting, SettingDomain
 from app.models.fup import FupAction, FupDirection
-from app.services import web_fup
+from app.models.subscription_engine import SettingValueType
+from app.services import scheduler_config, web_fup
 from app.services.fup import FupRuleEngineError, fup_policies
 from app.web.admin.catalog import templates
 from tests.fup_helpers import fup_command_context
@@ -59,6 +61,10 @@ def test_time_only_boost_round_trips_through_existing_form(
         request=request, **context
     )
     assert html.count('value="increase_speed"') == 2
+    assert html.count("FUP checks are scheduled every 60 seconds.") == 2
+    assert html.count('x-show="shortWindow"') == 2
+    assert html.count('x-init="windowStart = $el.valueAsNumber"') == 2
+    assert html.count('@input="windowEnd = $el.valueAsNumber"') == 2
     assert 'value="increase_speed" selected>Increase Speed' in html
     assert 'name="speed_increase_percent"' in html
     assert "if (!this.directionChosen)" in html
@@ -151,3 +157,42 @@ def test_time_only_impact_has_no_usage_requirement(
     assert result["time_only"] is True
     assert result["total_active_on_offer"] == 0
     assert "sample" not in result
+
+
+def test_fup_form_uses_configured_sweep_interval(
+    db_session: Session, catalog_offer: CatalogOffer
+) -> None:
+    db_session.add(
+        DomainSetting(
+            domain=SettingDomain.usage,
+            key="fup_evaluation_interval_seconds",
+            value_type=SettingValueType.integer,
+            value_text="300",
+            is_active=True,
+        )
+    )
+    db_session.commit()
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    context = web_fup.fup_context(
+        request=request, db=db_session, offer_id=str(catalog_offer.id)
+    )
+    html = templates.env.get_template("admin/catalog/_fup_sections.html").render(
+        request=request, **context
+    )
+    assert "FUP checks are scheduled every 300 seconds." in html
+    assert "duration <= 300 * 1000" in html
+    assert "(this.windowEnd - this.windowStart + day) % day" in html
+    assert "The worker may miss it entirely." in html
+
+
+def test_fup_form_and_scheduler_share_the_minimum_interval(
+    db_session: Session,
+    catalog_offer: CatalogOffer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler_config, "resolve_integer", lambda db, domain, key: 15)
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    context = web_fup.fup_context(
+        request=request, db=db_session, offer_id=str(catalog_offer.id)
+    )
+    assert context["fup_evaluation_interval_seconds"] == 60
